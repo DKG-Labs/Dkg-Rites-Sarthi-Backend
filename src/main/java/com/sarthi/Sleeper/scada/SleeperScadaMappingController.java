@@ -16,8 +16,10 @@ import java.util.*;
  * Sleeper SCADA topic setup. Each plant row gives the gateway codes; the 9 topics per line are
  * SPLR/&lt;vendorShortName&gt;/&lt;plantShortName&gt;/&lt;lineId&gt;/&lt;STAGE&gt;.
  */
-@RestController
-@RequestMapping("/api/sleeper/scada-mapping")
+// Disabled: SCADA plants are now hardcoded in the frontend (SleeperScadaMonitor.jsx).
+// Uncomment the two annotations below to re-enable /api/sleeper/scada-mapping.
+// @RestController
+// @RequestMapping("/api/sleeper/scada-mapping")
 @RequiredArgsConstructor
 public class SleeperScadaMappingController {
 
