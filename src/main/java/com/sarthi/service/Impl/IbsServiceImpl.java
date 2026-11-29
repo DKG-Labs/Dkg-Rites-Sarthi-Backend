@@ -3213,11 +3213,93 @@ public class IbsServiceImpl implements IbsService {
             list.add(dto);
         }
 
+        if ("ERC".equalsIgnoreCase(productType)) {
+            convertErcToMt(list);   // before charges: material value uses the PO's unit
+        }
         applyRejectionCharges(list);
         if ("RAILPAD".equalsIgnoreCase(productType)) {
             enrichRailpadDiversion(list);
         }
         return list;
+    }
+
+    /**
+     * ERC Process / Final calls on a PO item ordered in MT are sent to IBS in MT (pieces x clip weight / 1000,
+     * 3 decimals), as on the IC; SARTHI stores ERC quantities in pieces.
+     * Clip weight per piece as on the ICs: MK-V 1.088 kg, MK-III 0.91 kg, J-type 0.915 kg;
+     * Process "processed" (offered) qty uses MK-V 1.14 kg like the Process IC.
+     * Nos PO items, unknown clip types and values that are already not whole pieces are left unchanged.
+     * One PO lookup for the whole list.
+     */
+    private void convertErcToMt(List<IbsInspectionDto> list) {
+        List<IbsInspectionDto> finals = new ArrayList<>();
+        Set<String> caseNos = new LinkedHashSet<>();
+        for (IbsInspectionDto d : list) {
+            boolean finalOrProcess = "F".equalsIgnoreCase(d.getTypeOfCall()) || "P".equalsIgnoreCase(d.getTypeOfCall());
+            if (finalOrProcess && d.getCaseNumber() != null && !d.getCaseNumber().isBlank()) {
+                finals.add(d);
+                caseNos.add(d.getCaseNumber().trim());
+            }
+        }
+        if (finals.isEmpty()) return;
+
+        // case_no -> item rows [item_sr_no, uom, uom_cd, item_desc]
+        Map<String, List<Object[]>> itemsByCase = new HashMap<>();
+        for (Object[] r : poHeaderRepository.findItemUomByCaseNos(caseNos)) {
+            if (r[0] != null) itemsByCase.computeIfAbsent(safeString(r[0]).trim(), k -> new ArrayList<>()).add(r);
+        }
+
+        for (IbsInspectionDto d : finals) {
+            List<Object[]> items = itemsByCase.get(d.getCaseNumber().trim());
+            if (items == null || items.isEmpty()) continue;
+            Object[] item = null;
+            if (d.getPoItemSerialNumbers() != null) {
+                outer:
+                for (String s : d.getPoItemSerialNumbers()) {
+                    String sr = s == null ? "" : (s.contains("/") ? s.substring(s.lastIndexOf('/') + 1) : s).trim();
+                    for (Object[] r : items) {
+                        if (r[1] != null && sameSerial(safeString(r[1]), sr)) { item = r; break outer; }
+                    }
+                }
+            }
+            if (item == null) item = items.get(0);
+            if (!isMtUom(item[2] == null ? null : safeString(item[2]), item[3] == null ? null : safeString(item[3]))) continue;
+
+            String desc = item[4] == null ? "" : safeString(item[4]);
+            double kgPerPiece = ercKgPerPiece(desc);
+            if (kgPerPiece <= 0) {
+                log.warn("[IBS] ERC {} {}: PO item is in MT but clip type is unknown - quantities sent in Nos",
+                        d.getTypeOfCall(), d.getCallNumber());
+                continue;
+            }
+            // Process IC converts the processed (offered) qty with the heavier MK-V weight 1.14 kg
+            double offeredKg = ("P".equalsIgnoreCase(d.getTypeOfCall()) && kgPerPiece == 1.088) ? 1.14 : kgPerPiece;
+            d.setQuantityOffered(piecesToMt(d.getQuantityOffered(), offeredKg));
+            d.setQuantityPassed(piecesToMt(d.getQuantityPassed(), kgPerPiece));
+            d.setQuantityRejected(piecesToMt(d.getQuantityRejected(), kgPerPiece));
+        }
+    }
+
+    /** PO unit is metric tonnes: code 15, or "MT" / "Mts." / "M.T." / tonnes */
+    private static boolean isMtUom(String uom, String uomCd) {
+        if (uomCd != null && "15".equals(uomCd.trim())) return true;
+        String u = uom == null ? "" : uom.trim().toUpperCase();
+        return u.startsWith("MT") || u.startsWith("M.T") || u.contains("METRIC") || u.contains("TON");
+    }
+
+    /** ERC clip weight (kg per piece) from the PO item description, as on the IC; 0 when not recognised. */
+    private static double ercKgPerPiece(String desc) {
+        String s = desc.toUpperCase();
+        if (s.matches(".*\\bMK[\\s.\\-]*III\\b.*") || s.contains("3701")) return 0.91;
+        if (s.matches(".*\\bMK[\\s.\\-]*V\\b.*") || s.contains("5919")) return 1.088;
+        if (s.matches(".*\\bJ[\\s\\-]*TYPE\\b.*") || s.matches(".*\\bERC[\\s\\-]*J\\b.*") || s.contains("4158")) return 0.915;
+        return 0;
+    }
+
+    /** Whole pieces -> MT (3 decimals, same rounding as the IC). Null, 0 and non-whole values are returned unchanged. */
+    private static Double piecesToMt(Double pieces, double kgPerPiece) {
+        if (pieces == null || pieces <= 0 || pieces != Math.rint(pieces)) return pieces;
+        return Math.round(((pieces * kgPerPiece) / 1000.0) * 1000.0) / 1000.0;
     }
 
     /**
