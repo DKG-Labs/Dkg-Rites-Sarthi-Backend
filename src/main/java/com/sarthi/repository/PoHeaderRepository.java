@@ -343,4 +343,14 @@ AND UPPER(p.itemCatDescr) = 'ELASTIC RAIL CLIPS'
     """, nativeQuery = true)
     List<Object[]> findItemRatesByCaseNos(@Param("caseNos") java.util.Collection<String> caseNos);
 
+    /** PO item unit and description for many cases in one query: [case_no, item_sr_no, uom, uom_cd, item_desc]. */
+    @Query(value = """
+    SELECT h.case_no, i.item_sr_no, i.uom, i.uom_cd, i.item_desc
+    FROM po_item i
+    JOIN po_header h ON h.id = i.po_header_id
+    WHERE h.case_no IN (:caseNos)
+    ORDER BY h.id DESC, i.id
+    """, nativeQuery = true)
+    List<Object[]> findItemUomByCaseNos(@Param("caseNos") java.util.Collection<String> caseNos);
+
 }
