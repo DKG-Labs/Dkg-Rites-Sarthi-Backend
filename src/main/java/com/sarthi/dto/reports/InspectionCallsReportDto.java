@@ -44,4 +44,5 @@ public class InspectionCallsReportDto {
     private String icNumber;
 
     private Integer annexureCount;
+    private com.sarthi.dto.CallIeStatusSnapshotDto latestIeSnapshot;
 }

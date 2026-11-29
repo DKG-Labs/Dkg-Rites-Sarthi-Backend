@@ -43,6 +43,9 @@ public class InspectionCallServiceImpl implements InspectionCallService {
     private final com.sarthi.repository.SarthiIbsPoiMappingRepository ibsPoiMappingRepository;
     private final ErcDiversionRequestRepository ercDiversionRequestRepository;
 
+    @Autowired(required = false)
+    private ErcCallDuplicateValidator ercCallDuplicateValidator;
+
     @Autowired
     public InspectionCallServiceImpl(
             InspectionCallRepository inspectionCallRepository,
@@ -82,6 +85,10 @@ public class InspectionCallServiceImpl implements InspectionCallService {
                     AppConstant.ERROR_TYPE_ERROR,
                     "Call raising is blocked for vendor (" + icRequest.getVendorId()
                     + ") due to pending cancellation charges. Please clear outstanding payment in Payment Details module."));
+        }
+
+        if (ercCallDuplicateValidator != null) {
+            ercCallDuplicateValidator.validateNoDuplicateActiveCall(icRequest);
         }
 
         // Block if IBS Vendor Code is not configured for this place of inspection

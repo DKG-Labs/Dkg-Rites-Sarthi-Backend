@@ -37,6 +37,9 @@ public class ProcessInspectionCallServiceImpl implements ProcessInspectionCallSe
     private final com.sarthi.service.WorkflowService workflowService;
     private final ErcDiversionRequestRepository ercDiversionRequestRepository;
 
+    @Autowired(required = false)
+    private ErcCallDuplicateValidator ercCallDuplicateValidator;
+
     @Autowired
     public ProcessInspectionCallServiceImpl(
             InspectionCallRepository inspectionCallRepository,
@@ -63,6 +66,10 @@ public class ProcessInspectionCallServiceImpl implements ProcessInspectionCallSe
         logger.info("IC Request: {}", icRequest);
         logger.info("ERC Type from Request: {}", icRequest.getErcType());
         logger.info("Process Details Count: {}", processDetailsList != null ? processDetailsList.size() : 0);
+
+        if (ercCallDuplicateValidator != null) {
+            ercCallDuplicateValidator.validateNoDuplicateActiveCall(icRequest);
+        }
 
         // ================== 1. CREATE INSPECTION CALL ==================
         InspectionCall inspectionCall = new InspectionCall();

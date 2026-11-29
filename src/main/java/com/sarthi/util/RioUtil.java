@@ -233,7 +233,7 @@ public final class RioUtil {
         if (p.equals("SLEEPER") || p.startsWith("SF") || p.startsWith("SR") || p.startsWith("SP") || p.contains("SLEEPER")) {
             return "SLEEPER";
         }
-        if (p.equals("RAILPAD") || p.equals("RAIL PAD") || p.startsWith("RP") || p.contains("RAIL")) {
+        if (p.equals("RAILPAD") || p.equals("RAIL PAD") || p.startsWith("RP") || p.startsWith("RF") || p.startsWith("RR") || p.contains("RAIL")) {
             return "RAILPAD";
         }
         return p;
@@ -244,11 +244,12 @@ public final class RioUtil {
             return "";
         }
         String r = ieRoleStr.trim().toUpperCase().replace("_", " ").replace("-", " ");
-        if (r.contains("PROCESS") || r.equals("EP") || r.equals("RPP") || r.equals("SP")) {
+        if (r.contains("PROCESS") || r.equals("EP") || r.equals("RPP") || r.equals("RP") || r.equals("SP")) {
             return "PROCESS_IE";
         }
         if (r.contains("MAIN") || r.contains("FINAL") || r.contains("RAW") || r.equals("ER")
-                || r.equals("EF") || r.equals("SF") || r.equals("SR") || r.equals("RPF") || r.equals("IE")) {
+                || r.equals("EF") || r.equals("SF") || r.equals("SR") || r.equals("RPF")
+                || r.equals("RF") || r.equals("RR") || r.equals("IE")) {
             return "MAIN_IE";
         }
         return r;

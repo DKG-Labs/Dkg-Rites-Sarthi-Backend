@@ -1848,9 +1848,21 @@ ORDER BY month
         ic.created_at AS callDate,
 
         COALESCE(
-            (SELECT GROUP_CONCAT(DISTINCT CONCAT(ieu.full_name, ' - ', ieu.employee_code) SEPARATOR ', ')
-             FROM workflow_transition wa JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
-             WHERE wa.requestid = ic.ic_number),
+            CASE
+                WHEN ic.ic_number LIKE 'EP%' THEN (
+                    SELECT GROUP_CONCAT(DISTINCT CONCAT(ieu.full_name, ' - ', ieu.employee_code) SEPARATOR ', ')
+                    FROM workflow_transition wa JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
+                    WHERE wa.requestid = ic.ic_number
+                )
+                ELSE (
+                    SELECT CONCAT(ieu.full_name, ' - ', ieu.employee_code)
+                    FROM workflow_transition wa JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
+                    WHERE wa.requestid = ic.ic_number
+                      AND wa.assigned_to_user IS NOT NULL
+                    ORDER BY wa.workflowtransitionid DESC
+                    LIMIT 1
+                )
+            END,
         CASE
                 
                     WHEN ic.ic_number LIKE 'EP%' THEN (
@@ -1892,10 +1904,23 @@ ORDER BY month
                 END) AS ieName,
 
         COALESCE(
-            (SELECT GROUP_CONCAT(DISTINCT CONCAT(cmu.employee_code, ' - ', cmu.full_name) SEPARATOR ', ')
-             FROM workflow_transition wa JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
-             JOIN user_master cmu ON cmu.userid = ieu.controlling_manager_id
-             WHERE wa.requestid = ic.ic_number),
+            CASE
+                WHEN ic.ic_number LIKE 'EP%' THEN (
+                    SELECT GROUP_CONCAT(DISTINCT CONCAT(cmu.employee_code, ' - ', cmu.full_name) SEPARATOR ', ')
+                    FROM workflow_transition wa JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
+                    JOIN user_master cmu ON cmu.userid = ieu.controlling_manager_id
+                    WHERE wa.requestid = ic.ic_number
+                )
+                ELSE (
+                    SELECT CONCAT(cmu.employee_code, ' - ', cmu.full_name)
+                    FROM workflow_transition wa JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
+                    JOIN user_master cmu ON cmu.userid = ieu.controlling_manager_id
+                    WHERE wa.requestid = ic.ic_number
+                      AND wa.assigned_to_user IS NOT NULL
+                    ORDER BY wa.workflowtransitionid DESC
+                    LIMIT 1
+                )
+            END,
             (CASE WHEN ic.ic_number LIKE 'EP%' THEN (
                  SELECT GROUP_CONCAT(DISTINCT CONCAT(cmu.employee_code, ' - ', cmu.full_name) SEPARATOR ', ')
                  FROM poi_process_ie_mapping ppim
@@ -1912,20 +1937,40 @@ ORDER BY month
                  LIMIT 1)
              END)) AS cmName,
 
-        (
-
-            SELECT ifm.rio
-
-            FROM pincode_poi_mapping ppm
-
-            JOIN ie_fields_mapping ifm
-                ON ifm.pin_code = ppm.pin_code
-                AND ifm.product = 'ERC'
-
-            WHERE ppm.poi_code = ic.place_of_inspection
-
-            LIMIT 1
-
+        COALESCE(
+            (
+                SELECT ifm.rio
+                FROM pincode_poi_mapping ppm
+                JOIN ie_fields_mapping ifm
+                    ON ifm.pin_code = ppm.pin_code
+                    AND ifm.product = 'ERC'
+                WHERE ppm.poi_code = ic.place_of_inspection
+                   OR TRIM(LEADING ':' FROM ppm.poi_code) = TRIM(LEADING ':' FROM ic.place_of_inspection)
+                LIMIT 1
+            ),
+            (
+                SELECT wt_rio.rio
+                FROM workflow_transition wt_rio
+                WHERE wt_rio.requestid = ic.ic_number AND wt_rio.rio IS NOT NULL AND TRIM(wt_rio.rio) <> ''
+                ORDER BY wt_rio.workflowtransitionid DESC
+                LIMIT 1
+            ),
+            (
+                SELECT um_ie.rio
+                FROM workflow_transition wt_ie
+                JOIN user_master um_ie ON um_ie.userid = wt_ie.assigned_to_user
+                WHERE wt_ie.requestid = ic.ic_number AND um_ie.rio IS NOT NULL AND TRIM(um_ie.rio) <> ''
+                ORDER BY wt_ie.workflowtransitionid DESC
+                LIMIT 1
+            ),
+            (
+                SELECT ip_fallback.rio
+                FROM ie_pincode_poi_mapping ipm
+                JOIN ie_profile ip_fallback ON ip_fallback.employee_code = ipm.employee_code
+                WHERE ipm.poi_code = ic.place_of_inspection
+                   OR TRIM(LEADING ':' FROM ipm.poi_code) = TRIM(LEADING ':' FROM ic.place_of_inspection)
+                LIMIT 1
+            )
         ) AS ritesRio,
 
         (
@@ -2047,9 +2092,21 @@ ORDER BY month
         ic.created_at AS callDate,
 
         COALESCE(
-            (SELECT GROUP_CONCAT(DISTINCT CONCAT(ieu.full_name, ' - ', ieu.employee_code) SEPARATOR ', ')
-             FROM workflow_transition wa JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
-             WHERE wa.requestid = ic.ic_number),
+            CASE
+                WHEN ic.ic_number LIKE 'EP%' THEN (
+                    SELECT GROUP_CONCAT(DISTINCT CONCAT(ieu.full_name, ' - ', ieu.employee_code) SEPARATOR ', ')
+                    FROM workflow_transition wa JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
+                    WHERE wa.requestid = ic.ic_number
+                )
+                ELSE (
+                    SELECT CONCAT(ieu.full_name, ' - ', ieu.employee_code)
+                    FROM workflow_transition wa JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
+                    WHERE wa.requestid = ic.ic_number
+                      AND wa.assigned_to_user IS NOT NULL
+                    ORDER BY wa.workflowtransitionid DESC
+                    LIMIT 1
+                )
+            END,
         CASE
 
             WHEN ic.ic_number LIKE 'EP%' THEN (
@@ -2091,10 +2148,23 @@ ORDER BY month
         END) AS ieName,
 
         COALESCE(
-            (SELECT GROUP_CONCAT(DISTINCT CONCAT(cmu.employee_code, ' - ', cmu.full_name) SEPARATOR ', ')
-             FROM workflow_transition wa JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
-             JOIN user_master cmu ON cmu.userid = ieu.controlling_manager_id
-             WHERE wa.requestid = ic.ic_number),
+            CASE
+                WHEN ic.ic_number LIKE 'EP%' THEN (
+                    SELECT GROUP_CONCAT(DISTINCT CONCAT(cmu.employee_code, ' - ', cmu.full_name) SEPARATOR ', ')
+                    FROM workflow_transition wa JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
+                    JOIN user_master cmu ON cmu.userid = ieu.controlling_manager_id
+                    WHERE wa.requestid = ic.ic_number
+                )
+                ELSE (
+                    SELECT CONCAT(cmu.employee_code, ' - ', cmu.full_name)
+                    FROM workflow_transition wa JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
+                    JOIN user_master cmu ON cmu.userid = ieu.controlling_manager_id
+                    WHERE wa.requestid = ic.ic_number
+                      AND wa.assigned_to_user IS NOT NULL
+                    ORDER BY wa.workflowtransitionid DESC
+                    LIMIT 1
+                )
+            END,
             (CASE WHEN ic.ic_number LIKE 'EP%' THEN (
                  SELECT GROUP_CONCAT(DISTINCT CONCAT(cmu.employee_code, ' - ', cmu.full_name) SEPARATOR ', ')
                  FROM poi_process_ie_mapping ppim
@@ -2111,20 +2181,40 @@ ORDER BY month
                  LIMIT 1)
              END)) AS cmName,
 
-        (
-
-            SELECT ifm.rio
-
-            FROM pincode_poi_mapping ppm
-
-            JOIN ie_fields_mapping ifm
-                ON ifm.pin_code = ppm.pin_code
-                AND ifm.product = 'ERC'
-
-            WHERE ppm.poi_code = ic.place_of_inspection
-
-            LIMIT 1
-
+        COALESCE(
+            (
+                SELECT ifm.rio
+                FROM pincode_poi_mapping ppm
+                JOIN ie_fields_mapping ifm
+                    ON ifm.pin_code = ppm.pin_code
+                    AND ifm.product = 'ERC'
+                WHERE ppm.poi_code = ic.place_of_inspection
+                   OR TRIM(LEADING ':' FROM ppm.poi_code) = TRIM(LEADING ':' FROM ic.place_of_inspection)
+                LIMIT 1
+            ),
+            (
+                SELECT wt_rio.rio
+                FROM workflow_transition wt_rio
+                WHERE wt_rio.requestid = ic.ic_number AND wt_rio.rio IS NOT NULL AND TRIM(wt_rio.rio) <> ''
+                ORDER BY wt_rio.workflowtransitionid DESC
+                LIMIT 1
+            ),
+            (
+                SELECT um_ie.rio
+                FROM workflow_transition wt_ie
+                JOIN user_master um_ie ON um_ie.userid = wt_ie.assigned_to_user
+                WHERE wt_ie.requestid = ic.ic_number AND um_ie.rio IS NOT NULL AND TRIM(um_ie.rio) <> ''
+                ORDER BY wt_ie.workflowtransitionid DESC
+                LIMIT 1
+            ),
+            (
+                SELECT ip_fallback.rio
+                FROM ie_pincode_poi_mapping ipm
+                JOIN ie_profile ip_fallback ON ip_fallback.employee_code = ipm.employee_code
+                WHERE ipm.poi_code = ic.place_of_inspection
+                   OR TRIM(LEADING ':' FROM ipm.poi_code) = TRIM(LEADING ':' FROM ic.place_of_inspection)
+                LIMIT 1
+            )
         ) AS ritesRio,
 
         (

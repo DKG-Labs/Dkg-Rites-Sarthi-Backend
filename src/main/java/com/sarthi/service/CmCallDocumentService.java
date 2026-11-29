@@ -28,6 +28,9 @@ public class CmCallDocumentService {
     private final JdbcTemplate jdbcTemplate;
     private final VendorPoService vendorPoService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CallIeStatusSnapshotService callIeStatusSnapshotService;
+
     public List<InspectionCallsReportDto> enrich(List<InspectionCallsReportDto> list) {
         if (list == null || list.isEmpty()) {
             return list;
@@ -71,7 +74,44 @@ public class CmCallDocumentService {
         } catch (Exception e) {
             log.warn("Failed to enrich CM call documents: {}", e.getMessage());
         }
+        enrichWithLatestSnapshots(list);
         return list;
+    }
+
+    private void enrichWithLatestSnapshots(List<InspectionCallsReportDto> list) {
+        if (callIeStatusSnapshotService == null) {
+            return;
+        }
+        try {
+            java.util.List<String> callNosForSnap = list.stream()
+                    .map(InspectionCallsReportDto::getCallNumber)
+                    .filter(java.util.Objects::nonNull)
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .distinct()
+                    .collect(java.util.stream.Collectors.toList());
+            java.util.Map<String, com.sarthi.dto.CallIeStatusSnapshotDto> snapshotsByCall =
+                    callIeStatusSnapshotService.loadLatestSnapshotsByCallNos(callNosForSnap);
+            for (InspectionCallsReportDto dto : list) {
+                String rawCallNo = dto.getCallNumber() != null ? dto.getCallNumber().trim() : null;
+                com.sarthi.dto.CallIeStatusSnapshotDto snap =
+                        rawCallNo != null ? snapshotsByCall.get(rawCallNo) : null;
+                if (snap != null) {
+                    dto.setLatestIeSnapshot(snap);
+                    if ((dto.getIeName() == null || dto.getIeName().isBlank()) && snap.getIeDisplayName() != null) {
+                        dto.setIeName(snap.getIeDisplayName());
+                    }
+                    if ((dto.getCmName() == null || dto.getCmName().isBlank()) && snap.getCmDisplayName() != null) {
+                        dto.setCmName(snap.getCmDisplayName());
+                    }
+                    if ((dto.getRitesRio() == null || dto.getRitesRio().isBlank()) && snap.getCallRio() != null) {
+                        dto.setRitesRio(snap.getCallRio());
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Failed to enrich CM calls with IE status snapshots: {}", e.getMessage());
+        }
     }
 
     public Map<String, Object> getCallDocuments(String callNo, String poNo) {

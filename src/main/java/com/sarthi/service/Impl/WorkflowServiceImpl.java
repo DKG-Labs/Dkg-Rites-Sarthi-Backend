@@ -69,6 +69,9 @@ public class WorkflowServiceImpl implements WorkflowService {
     private TransitionMasterRepository transitionMasterRepository;
     @Autowired
     private WorkflowTransitionRepository workflowTransitionRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.sarthi.service.CallIeStatusSnapshotService callIeStatusSnapshotService;
     @Autowired
     private RoleMasterRepository roleMasterRepository;
     @Autowired
@@ -1337,6 +1340,9 @@ public class WorkflowServiceImpl implements WorkflowService {
                             pause.setAssignedToUser(current.getProcessIeUserId());
 
                             workflowTransitionRepository.save(pause);
+                            if (callIeStatusSnapshotService != null) {
+                                callIeStatusSnapshotService.captureFromErcTransition(pause);
+                            }
                             return mapWorkflowTransition(pause);
                        // }
                     }
@@ -1599,6 +1605,9 @@ public class WorkflowServiceImpl implements WorkflowService {
 
 
             workflowTransitionRepository.save(next);
+            if (callIeStatusSnapshotService != null) {
+                callIeStatusSnapshotService.captureFromErcTransition(next);
+            }
 
            // workflowTransitionRepository.save(next);
 

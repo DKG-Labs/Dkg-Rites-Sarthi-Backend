@@ -84,6 +84,9 @@ public class FinalInspectionCallServiceImpl implements FinalInspectionCallServic
     @Autowired
     private ErcDiversionRequestRepository ercDiversionRequestRepository;
 
+    @Autowired(required = false)
+    private ErcCallDuplicateValidator ercCallDuplicateValidator;
+
     private Optional<InspectionCall> findInspectionCallByCertOrCallNo(String certOrCallNo) {
         if (certOrCallNo == null || certOrCallNo.trim().isEmpty()) {
             return Optional.empty();
@@ -120,6 +123,10 @@ public class FinalInspectionCallServiceImpl implements FinalInspectionCallServic
         logger.info("IC Request: {}", icRequest);
         logger.info("Final Details: {}", finalDetails);
         logger.info("Lot Details Count: {}", lotDetailsList != null ? lotDetailsList.size() : 0);
+
+        if (ercCallDuplicateValidator != null) {
+            ercCallDuplicateValidator.validateNoDuplicateActiveCall(icRequest);
+        }
 
         // ================== 1. CREATE INSPECTION CALL ==================
         InspectionCall inspectionCall = new InspectionCall();

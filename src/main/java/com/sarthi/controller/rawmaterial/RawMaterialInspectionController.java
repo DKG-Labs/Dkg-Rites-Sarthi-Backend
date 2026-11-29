@@ -11,7 +11,9 @@ import com.sarthi.constant.AppConstant;
 import com.sarthi.dto.IcDtos.CreateInspectionCallRequestDto;
 import com.sarthi.dto.rawmaterial.*;
 import com.sarthi.entity.rawmaterial.InspectionCall;
+import com.sarthi.exception.BusinessException;
 import com.sarthi.exception.ErrorDetails;
+import com.sarthi.service.Impl.ErcCallDuplicateValidator;
 import com.sarthi.service.InspectionCallService;
 import com.sarthi.service.WorkflowService;
 import com.sarthi.service.rawmaterial.RawMaterialInspectionService;
@@ -51,6 +53,9 @@ public class RawMaterialInspectionController {
     private InspectionCallService inspectionCallService;
     @Autowired
     private WorkflowService workflowService;
+
+    @Autowired(required = false)
+    private ErcCallDuplicateValidator ercCallDuplicateValidator;
 
     @Autowired
     public RawMaterialInspectionController(RawMaterialInspectionService rmService) {
@@ -248,15 +253,36 @@ public class RawMaterialInspectionController {
             logger.info("RM Details: {}", request.getRmInspectionDetails());
             logger.info("====================================================");
 
-            // 1️⃣ Save inspection call and trigger workflow (Transactional)
-            InspectionCall ic = inspectionCallService.createInspectionCall(
-                    request.getInspectionCall(),
-                    request.getRmInspectionDetails());
+            // 1️⃣ Save inspection call and trigger workflow (Transactional) with concurrency lock
+            InspectionCall ic = ercCallDuplicateValidator != null
+                    ? ercCallDuplicateValidator.executeWithDuplicateLock(
+                            request.getInspectionCall(),
+                            () -> inspectionCallService.createInspectionCall(
+                                    request.getInspectionCall(),
+                                    request.getRmInspectionDetails()))
+                    : inspectionCallService.createInspectionCall(
+                            request.getInspectionCall(),
+                            request.getRmInspectionDetails());
 
             logger.info("✅ Inspection call created successfully with ID: {}", ic.getId());
             return new ResponseEntity<>(
                     ResponseBuilder.getSuccessResponse(ic),
                     HttpStatus.OK);
+
+        } catch (BusinessException e) {
+            ErrorDetails details = e.getErrorDetails();
+            HttpStatus status = (details != null && details.getErrorCode() == AppConstant.RECORD_ALREADY_EXIST)
+                    ? HttpStatus.CONFLICT
+                    : HttpStatus.INTERNAL_SERVER_ERROR;
+            logger.warn("Inspection call rejected (status={}): {}", status, e.getMessage());
+            ErrorDetails safeDetails = details != null ? details : new ErrorDetails(
+                    AppConstant.INTER_SERVER_ERROR,
+                    AppConstant.ERROR_TYPE_CODE_INTERNAL,
+                    AppConstant.ERROR_TYPE_ERROR,
+                    e.getMessage() != null ? e.getMessage() : "Failed to create inspection call");
+            return new ResponseEntity<>(
+                    ResponseBuilder.getErrorResponse(safeDetails),
+                    status);
 
         } catch (Exception e) {
 

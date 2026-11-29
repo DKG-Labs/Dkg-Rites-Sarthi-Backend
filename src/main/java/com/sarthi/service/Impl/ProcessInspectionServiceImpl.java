@@ -113,6 +113,9 @@ public class ProcessInspectionServiceImpl implements ProcessInspectionService {
     @Value("${azure.storage.images-container-name}")
     private String imagesContainerName;
 
+    @Autowired(required = false)
+    private com.sarthi.service.CallIeStatusSnapshotService callIeStatusSnapshotService;
+
     @Autowired
     private AzureBlobStorageService azureBlobStorageService;
 
@@ -127,6 +130,11 @@ public class ProcessInspectionServiceImpl implements ProcessInspectionService {
 
         // Update Inspection Call Status to COMPLETED
         updateInspectionCallStatus(callNo, "COMPLETED");
+        if (callIeStatusSnapshotService != null) {
+            callIeStatusSnapshotService.captureFromErcInspectionService(
+                    callNo, "Process", com.sarthi.service.CallIeStatusSnapshotService.EVENT_FINISHED,
+                    userId, "PROCESS_INSPECTION", null);
+        }
 
         logger.info("Process Material inspection finished successfully for call: {}", callNo);
         return "Process Material Inspection completed successfully";
@@ -140,6 +148,11 @@ public class ProcessInspectionServiceImpl implements ProcessInspectionService {
 
         // Save all inspection data without changing status
         saveInspectionData(dto, userId);
+        if (callIeStatusSnapshotService != null) {
+            callIeStatusSnapshotService.captureFromErcInspectionService(
+                    callNo, "Process", com.sarthi.service.CallIeStatusSnapshotService.EVENT_PAUSED,
+                    userId, "PROCESS_INSPECTION", null);
+        }
 
         logger.info("Process Material inspection data saved (paused) for call: {}", callNo);
         return "Process Material Inspection data saved successfully";
