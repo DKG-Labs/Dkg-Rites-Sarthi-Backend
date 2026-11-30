@@ -16,7 +16,7 @@ public interface RailpadFinalIcEditRepository extends JpaRepository<RailpadFinal
     @Query(value = """
             SELECT * FROM railpad_final_ic_edit
             WHERE ic_number = :icNumber
-               OR SUBSTRING_INDEX(SUBSTRING_INDEX(ic_number, '/', 2), '/', -1) = :icNumber
+               OR REGEXP_SUBSTR(ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') = :icNumber
                OR ic_number LIKE CONCAT('%/', :icNumber, '/%')
                OR ic_number LIKE CONCAT('%', :icNumber, '%')
                OR :icNumber LIKE CONCAT('%', ic_number, '%')
@@ -57,7 +57,7 @@ public interface RailpadFinalIcEditRepository extends JpaRepository<RailpadFinal
             INNER JOIN rail_inspection_call ic
                     ON CONVERT(ic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(f.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci
                     OR CONVERT(ic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = 
-                       CONVERT(SUBSTRING_INDEX(SUBSTRING_INDEX(f.ic_number, '/', 2), '/', -1) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                       CONVERT(REGEXP_SUBSTR(f.ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') USING utf8mb4) COLLATE utf8mb4_unicode_ci
                     OR CONVERT(ic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = 
                        CONVERT(SUBSTRING_INDEX(f.ic_number, '/', 1) USING utf8mb4) COLLATE utf8mb4_unicode_ci
                     OR CONVERT(f.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', CONVERT(ic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci, '%')
@@ -222,7 +222,7 @@ public interface RailpadFinalIcEditRepository extends JpaRepository<RailpadFinal
                 FROM railpad_final_ic_edit e
                 JOIN (
                     SELECT id, TRIM(ic_number) AS call_key FROM railpad_final_ic_edit
-                    UNION SELECT id, TRIM(SUBSTRING_INDEX(SUBSTRING_INDEX(ic_number, '/', 2), '/', -1)) FROM railpad_final_ic_edit WHERE ic_number LIKE '%/%'
+                    UNION SELECT id, TRIM(REGEXP_SUBSTR(ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+')) FROM railpad_final_ic_edit WHERE ic_number LIKE '%/%'
                     UNION SELECT id, TRIM(SUBSTRING_INDEX(ic_number, '/', 1)) FROM railpad_final_ic_edit WHERE ic_number LIKE '%/%'
                 ) k ON k.id = e.id
             ) f
@@ -268,7 +268,7 @@ public interface RailpadFinalIcEditRepository extends JpaRepository<RailpadFinal
                 FROM rail_final_inspection_lot_results lr
                 WHERE lr.call_no IN (:callNumbers)
                    OR CONVERT(lr.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci IN (
-                        SELECT CONVERT(SUBSTRING_INDEX(SUBSTRING_INDEX(f2.ic_number, '/', 2), '/', -1) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                        SELECT CONVERT(REGEXP_SUBSTR(f2.ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') USING utf8mb4) COLLATE utf8mb4_unicode_ci
                         FROM railpad_final_ic_edit f2
                         WHERE f2.ic_number IN (:callNumbers)
                    )
@@ -304,7 +304,7 @@ public interface RailpadFinalIcEditRepository extends JpaRepository<RailpadFinal
             WHERE (
                 ic.call_no IN (:callNumbers)
                 OR f.ic_number IN (:callNumbers)
-                OR SUBSTRING_INDEX(SUBSTRING_INDEX(f.ic_number, '/', 2), '/', -1) IN (:callNumbers)
+                OR REGEXP_SUBSTR(f.ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') IN (:callNumbers)
             )
             GROUP BY
                 ph.case_no,

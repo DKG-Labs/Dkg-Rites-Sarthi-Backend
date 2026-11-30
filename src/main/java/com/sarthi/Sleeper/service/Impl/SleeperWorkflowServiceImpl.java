@@ -60,6 +60,10 @@ import com.sarthi.Sleeper.entity.VendorPlant;
 @Service
 public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.sarthi.util.IcRailwayResolver icRailwayResolver;
+
+
     @Autowired
     private SleeperWorkflowRepository repository;
 
@@ -1466,7 +1470,7 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
                     SleeperInspectionCompleteDetails details = new SleeperInspectionCompleteDetails();
                     details.setCallNo(ic.getCallNo());
                     details.setPoNo(ic.getPoNo());
-                    details.setCertificateNo(generateCertificateNo(rio, ic.getCallNo(), userShortName));
+                    details.setCertificateNo(generateCertificateNo(rio, icRailwayResolver.railwayOfPo(ic.getPoNo()), ic.getCallNo(), userShortName));
                     details.setCreatedOn(LocalDateTime.now());
 
                     sleeperInspectionCompleteDetailsRepository.save(details);
@@ -1501,14 +1505,9 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
         return mapToResponse(saved);
     }
 
-    private String generateCertificateNo(String rioName, String callNo, String userShortName) {
-        String rioFirstLetter = (rioName != null && !rioName.trim().isEmpty())
-                ? rioName.trim().substring(0, 1).toUpperCase()
-                : "C";
-        String userSuffix = (userShortName != null && !userShortName.trim().isEmpty())
-                ? userShortName.trim().toUpperCase()
-                : "NV";
-        return rioFirstLetter + "/" + callNo + "/" + userSuffix;
+/** IC number "RIO / RAILWAY / CALL / IE", e.g. W/SECR/SF-26112615/ARVIN (railway = PO's rly_short_name). */
+    private String generateCertificateNo(String rioName, String railway, String callNo, String userShortName) {
+        return com.sarthi.util.IcNumbers.build(rioName, railway, callNo, userShortName, "C", "NV");
     }
 
     private String determineJobStatus(String action) {

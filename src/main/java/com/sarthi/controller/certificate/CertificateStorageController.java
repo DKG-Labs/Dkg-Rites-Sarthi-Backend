@@ -68,8 +68,11 @@ public class CertificateStorageController {
 
         String innerToken = clean;
         if (clean.contains("/")) {
+            String call = com.sarthi.util.IcNumbers.callNoOf(clean);
             String[] parts = clean.split("/");
-            if (parts.length >= 2 && !parts[1].trim().isEmpty()) {
+            if (call != null) {
+                innerToken = call;
+            } else if (parts.length >= 2 && !parts[1].trim().isEmpty()) {
                 innerToken = parts[1].trim();
             }
         }

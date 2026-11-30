@@ -62,6 +62,7 @@ public class ErcDiversionServiceImpl implements ErcDiversionService {
     private final WorkflowTransitionRepository workflowTransitionRepository;
     private final IcNumberGenerator icNumberGenerator;
     private final UserMasterRepository userMasterRepository;
+    private final com.sarthi.util.IcRailwayResolver icRailwayResolver;
     private final CertificateStorageRepository certificateStorageRepository;
     private final ProcessLineFinalResultRepository processLineFinalResultRepository;
     private final com.sarthi.repository.PincodePoIMappingRepository pincodePoIMappingRepository;
@@ -770,6 +771,20 @@ public class ErcDiversionServiceImpl implements ErcDiversionService {
             workflowTransitionRepository.save(ieWt);
             log.info("Created INSPECTION_COMPLETE_CONFIRM WT for diversion {} typeOfCall={} userId={}", saved.getRequestNo(), typeOfCall, assignedTo);
 
+            // IC number for the diverted call, created by the backend like a normal finish:
+            // RIO / RAILWAY / CALL / IE (assigned IE; the IE-name sync follows later reassignments)
+            if (completeDetailsRepository.findFirstByCallNoOrderByCreatedOnDesc(saved.getRequestNo()).isEmpty()) {
+                String ieShort = assignedTo == null ? null
+                        : userMasterRepository.findById(assignedTo).map(UserMaster::getShortName).orElse(null);
+                InspectionCompleteDetails icd = new InspectionCompleteDetails();
+                icd.setCallNo(saved.getRequestNo());
+                icd.setPoNo(saved.getTargetPoNo());
+                icd.setCertificateNo(com.sarthi.util.IcNumbers.build(saved.getRioId(),
+                        icRailwayResolver.railwayOfPo(saved.getTargetPoNo()), saved.getRequestNo(), ieShort, "X", "XX"));
+                icd.setCreatedOn(now);
+                completeDetailsRepository.save(icd);
+            }
+
             // 3. Raw Material: save the diverted heats (at the diverted qty) as this call's own RM details,
             //    so the diversion call carries only the heats the vendor selected.
             if (stage == DiversionStage.RAW_MATERIAL) {
@@ -1062,6 +1077,8 @@ public class ErcDiversionServiceImpl implements ErcDiversionService {
             log.warn("Error finding call number for certificate {}: {}", certNo, e.getMessage());
         }
         if (certNo.contains("/")) {
+            String call = com.sarthi.util.IcNumbers.callNoOf(certNo);
+            if (call != null) return call;
             String[] parts = certNo.split("/");
             if (parts.length >= 2) return parts[1];
         }

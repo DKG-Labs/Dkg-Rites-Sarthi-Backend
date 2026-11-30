@@ -3507,6 +3507,8 @@ public class IbsServiceImpl implements IbsService {
             return null;
         }
 
+        String call = com.sarthi.util.IcNumbers.callNoOf(icNumber);
+        if (call != null) return call;
         String[] parts = icNumber.split("/");
 
         return parts.length > 1 ? parts[1] : icNumber;

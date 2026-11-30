@@ -7906,8 +7906,11 @@ public class reportsImpl implements reports {
         public String getRegionByCallNo(String callNo) {
                 String requestId = callNo;
                 if (callNo != null && callNo.contains("/")) {
+                        String call = com.sarthi.util.IcNumbers.callNoOf(callNo);
                         String[] parts = callNo.split("/");
-                        if (parts.length >= 2) {
+                        if (call != null) {
+                                requestId = call;
+                        } else if (parts.length >= 2) {
                                 requestId = parts[1];
                         }
                 }

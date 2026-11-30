@@ -468,7 +468,7 @@ public class ErcDiversionController {
             try {
                 String sql = "SELECT ic_number FROM " + table + " " +
                              "WHERE ic_number = ? " +
-                             "   OR SUBSTRING_INDEX(SUBSTRING_INDEX(ic_number, '/', 2), '/', -1) = ? " +
+                             "   OR REGEXP_SUBSTR(ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') = ? " +
                              "   OR ic_number LIKE CONCAT('%/', ?, '/%') " +
                              "   OR ic_number LIKE CONCAT('%', ?, '%') " +
                              "ORDER BY id DESC LIMIT 1";

@@ -50,6 +50,10 @@ import java.util.Set;
 @AllArgsConstructor
 public class RailWorkflowServiceImpl implements RailWorkflowService {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.sarthi.util.IcRailwayResolver icRailwayResolver;
+
+
 
     private RailModuleRepository railModuleRepository;
     private RailTransitionMasterRepository railTransitionMasterRepository;
@@ -1126,7 +1130,7 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
                 RailInspectionCompleteDetails details = new RailInspectionCompleteDetails();
                 details.setCallNo(ic.getCallNo());
                 details.setPoNo(ic.getPoNo());
-                details.setCertificateNo(generateCertificateNo(rio, ic.getCallNo(), userShortName));
+                details.setCertificateNo(generateCertificateNo(rio, icRailwayResolver.railwayOfPo(ic.getPoNo()), ic.getCallNo(), userShortName));
                 details.setCreatedOn(LocalDateTime.now());
                 
                 railInspectionCompleteDetailsRepository.save(details);
@@ -1137,14 +1141,9 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
         return mapToResponse(saved);
     }
 
-    private String generateCertificateNo(String rioName, String callNo, String userShortName) {
-        String rioFirstLetter = (rioName != null && !rioName.trim().isEmpty())
-                ? rioName.trim().substring(0, 1).toUpperCase()
-                : "X";
-        String userSuffix = (userShortName != null && !userShortName.trim().isEmpty())
-                ? userShortName.trim().toUpperCase()
-                : "XX";
-        return rioFirstLetter + "/" + callNo + "/" + userSuffix;
+/** IC number "RIO / RAILWAY / CALL / IE", e.g. S/SWR/RPF-26112004/ARR (railway = PO's rly_short_name). */
+    private String generateCertificateNo(String rioName, String railway, String callNo, String userShortName) {
+        return com.sarthi.util.IcNumbers.build(rioName, railway, callNo, userShortName, "X", "XX");
     }
 
     private String determineJobStatus(String action) {

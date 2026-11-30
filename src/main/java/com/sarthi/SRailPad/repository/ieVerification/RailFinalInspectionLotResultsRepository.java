@@ -217,7 +217,7 @@ public interface RailFinalInspectionLotResultsRepository extends JpaRepository<R
         FROM railpad_final_ic_edit f
         JOIN rail_inspection_call ic
           ON CONVERT(ic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(f.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci
-          OR CONVERT(ic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(SUBSTRING_INDEX(SUBSTRING_INDEX(f.ic_number, '/', 2), '/', -1) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+          OR CONVERT(ic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(REGEXP_SUBSTR(f.ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') USING utf8mb4) COLLATE utf8mb4_unicode_ci
           OR CONVERT(ic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(SUBSTRING_INDEX(f.ic_number, '/', 1) USING utf8mb4) COLLATE utf8mb4_unicode_ci
         WHERE DATE(f.created_at) BETWEEN :startDate AND :endDate
         GROUP BY CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END

@@ -55,6 +55,10 @@ import static com.sarthi.enums.DiversionRequestStatus.*;
 @Transactional
 public class RailDiversionServiceImpl implements RailDiversionService {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.sarthi.util.IcRailwayResolver icRailwayResolver;
+
+
     private static final Long CALL_WORKFLOW_ID = 2L;
     private static final Pattern CALL_NO = Pattern.compile("(RP[PF]-\\d{6,})", Pattern.CASE_INSENSITIVE);
 
@@ -573,7 +577,7 @@ public class RailDiversionServiceImpl implements RailDiversionService {
         RailInspectionCompleteDetails details = new RailInspectionCompleteDetails();
         details.setCallNo(saved.getCallNo());
         details.setPoNo(saved.getPoNo());
-        details.setCertificateNo(certificateNo(tx.getRio(), saved.getCallNo(), ie.getShortName()));
+        details.setCertificateNo(com.sarthi.util.IcNumbers.build(tx.getRio(), icRailwayResolver.railwayOfPo(saved.getPoNo()), saved.getCallNo(), ie.getShortName(), "X", "XX"));
         details.setCreatedOn(now);
         completeDetailsRepository.save(details);
         return saved;

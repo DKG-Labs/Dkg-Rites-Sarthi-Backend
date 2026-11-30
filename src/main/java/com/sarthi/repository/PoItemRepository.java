@@ -288,7 +288,7 @@ public interface PoItemRepository extends JpaRepository<PoItem, Long> {
                                  ELSE sfr.total_accepted END
                      FROM sleeper_final_result sfr WHERE CONVERT(TRIM(sfr.call_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(TRIM(sic.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci ORDER BY sfr.id DESC LIMIT 1),
                     (SELECT fci.accepted_qty FROM final_call_inspection_header fci WHERE CONVERT(TRIM(fci.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(TRIM(sic.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci ORDER BY fci.id DESC LIMIT 1),
-                    (SELECT CAST(sfie.passed_installment_no AS SIGNED) FROM sleeper_final_ic_edit sfie WHERE CONVERT(TRIM(sfie.ic_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(TRIM(sic.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci OR CONVERT(TRIM(SUBSTRING_INDEX(SUBSTRING_INDEX(sfie.ic_number, '/', 2), '/', -1)) USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(TRIM(sic.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci ORDER BY sfie.id DESC LIMIT 1),
+                    (SELECT CAST(sfie.passed_installment_no AS SIGNED) FROM sleeper_final_ic_edit sfie WHERE CONVERT(TRIM(sfie.ic_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(TRIM(sic.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci OR CONVERT(TRIM(REGEXP_SUBSTR(sfie.ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+')) USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(TRIM(sic.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci ORDER BY sfie.id DESC LIMIT 1),
                     GREATEST(0, COALESCE(sic.total_offered, 0) - COALESCE(sic.total_rejected, 0)),
                     0
                 ) AS callAcceptedQty
@@ -310,7 +310,7 @@ public interface PoItemRepository extends JpaRepository<PoItem, Long> {
               AND (
                   UPPER(COALESCE(swt.status, '')) IN ('SEND_CALL_TO_IBS', 'DSC_SIGN_IC', 'IC_ISSUED', 'CLOSED', 'COMPLETED', 'IC_GENERATED')
                   OR UPPER(COALESCE(swt.action, '')) IN ('DSC_SIGN_IC', 'GENERATE_IC', 'FINISH', 'SEND_CALL_TO_IBS', 'CLOSE_CALL', 'IC_ISSUED')
-                  OR EXISTS (SELECT 1 FROM sleeper_final_ic_edit sfie_chk WHERE CONVERT(TRIM(sfie_chk.ic_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(TRIM(sic.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci OR CONVERT(TRIM(SUBSTRING_INDEX(SUBSTRING_INDEX(sfie_chk.ic_number, '/', 2), '/', -1)) USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(TRIM(sic.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+                  OR EXISTS (SELECT 1 FROM sleeper_final_ic_edit sfie_chk WHERE CONVERT(TRIM(sfie_chk.ic_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(TRIM(sic.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci OR CONVERT(TRIM(REGEXP_SUBSTR(sfie_chk.ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+')) USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(TRIM(sic.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci)
               )
               AND (CASE WHEN sic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(sic.po_no, '/', 1) ELSE sic.po_no END) IN (:poNos)
             GROUP BY sic.call_no, sic.po_no, pi.uom, sic.sleeper_type, sic.total_offered, sic.total_rejected

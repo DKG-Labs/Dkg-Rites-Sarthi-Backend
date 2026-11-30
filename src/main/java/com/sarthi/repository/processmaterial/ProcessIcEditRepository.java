@@ -15,7 +15,7 @@ public interface ProcessIcEditRepository extends JpaRepository<ProcessIcEdit, Lo
     @org.springframework.data.jpa.repository.Query(value = """
             SELECT * FROM process_ic_edit
             WHERE ic_number = :icNumber
-               OR SUBSTRING_INDEX(SUBSTRING_INDEX(ic_number, '/', 2), '/', -1) = :icNumber
+               OR REGEXP_SUBSTR(ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') = :icNumber
                OR ic_number LIKE CONCAT('%/', :icNumber, '/%')
                OR ic_number LIKE CONCAT('%', :icNumber, '%')
                OR :icNumber LIKE CONCAT('%', ic_number, '%')

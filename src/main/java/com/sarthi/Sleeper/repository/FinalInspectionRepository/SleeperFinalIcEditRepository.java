@@ -16,7 +16,7 @@ public interface SleeperFinalIcEditRepository extends JpaRepository<SleeperFinal
     @Query(value = """
             SELECT * FROM sleeper_final_ic_edit
             WHERE ic_number = :icNumber
-               OR SUBSTRING_INDEX(SUBSTRING_INDEX(ic_number, '/', 2), '/', -1) = :icNumber
+               OR REGEXP_SUBSTR(ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') = :icNumber
                OR ic_number LIKE CONCAT('%/', :icNumber, '/%')
                OR ic_number LIKE CONCAT('%', :icNumber, '%')
                OR :icNumber LIKE CONCAT('%', ic_number, '%')
@@ -75,7 +75,7 @@ public interface SleeperFinalIcEditRepository extends JpaRepository<SleeperFinal
             INNER JOIN sleeper_inspection_call sic
                     ON CONVERT(sic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(f.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci
                     OR CONVERT(sic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = 
-                       CONVERT(SUBSTRING_INDEX(SUBSTRING_INDEX(f.ic_number, '/', 2), '/', -1) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                       CONVERT(REGEXP_SUBSTR(f.ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') USING utf8mb4) COLLATE utf8mb4_unicode_ci
                     OR CONVERT(sic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = 
                        CONVERT(SUBSTRING_INDEX(f.ic_number, '/', 1) USING utf8mb4) COLLATE utf8mb4_unicode_ci
                     OR CONVERT(f.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', CONVERT(sic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci, '%')
@@ -265,7 +265,7 @@ public interface SleeperFinalIcEditRepository extends JpaRepository<SleeperFinal
                 FROM sleeper_final_ic_edit e
                 JOIN (
                     SELECT TRIM(ic_number) AS call_key, id FROM sleeper_final_ic_edit
-                    UNION SELECT TRIM(SUBSTRING_INDEX(SUBSTRING_INDEX(ic_number, '/', 2), '/', -1)), id FROM sleeper_final_ic_edit WHERE ic_number LIKE '%/%'
+                    UNION SELECT TRIM(REGEXP_SUBSTR(ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+')), id FROM sleeper_final_ic_edit WHERE ic_number LIKE '%/%'
                     UNION SELECT TRIM(SUBSTRING_INDEX(ic_number, '/', 1)), id FROM sleeper_final_ic_edit WHERE ic_number LIKE '%/%'
                 ) k ON k.id = e.id
             ) f ON f.call_key = sic.call_no

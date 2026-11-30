@@ -151,7 +151,7 @@ public class ProcessInspectionCallServiceImpl implements ProcessInspectionCallSe
             // Extract call number from certificate number if needed
             String callNumber = rmIcNumberFromRequest;
             if (rmIcNumberFromRequest != null && rmIcNumberFromRequest.matches("^[A-Z]/.*")) {
-                java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("^[A-Z]/([^/]+)/");
+                java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("(?i)/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+)/");
                 java.util.regex.Matcher matcher = pattern.matcher(rmIcNumberFromRequest);
                 if (matcher.find()) {
                     callNumber = matcher.group(1);
@@ -231,7 +231,7 @@ public class ProcessInspectionCallServiceImpl implements ProcessInspectionCallSe
                     // Extract call number from certificate format "N/ER-xxxxx/RAJK"
                     String singleCallNo = singleCertNo;
                     if (singleCertNo.matches("^[A-Z]/.*")) {
-                        java.util.regex.Pattern p = java.util.regex.Pattern.compile("^[A-Z]/([^/]+)/");
+                        java.util.regex.Pattern p = java.util.regex.Pattern.compile("(?i)/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+)/");
                         java.util.regex.Matcher m = p.matcher(singleCertNo);
                         if (m.find()) {
                             singleCallNo = m.group(1);
@@ -365,7 +365,7 @@ public class ProcessInspectionCallServiceImpl implements ProcessInspectionCallSe
                     // RM IC changed on modify: keep rm_ic_id in step with rm_ic_number (the request carries only the number)
                     if (lot.getRmIcNumber() != null && !lot.getRmIcNumber().isBlank()) {
                         String rmCallNo = lot.getRmIcNumber().trim();
-                        java.util.regex.Matcher rm = java.util.regex.Pattern.compile("^[A-Z]/([^/]+)/").matcher(rmCallNo);
+                        java.util.regex.Matcher rm = java.util.regex.Pattern.compile("(?i)/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+)/").matcher(rmCallNo);
                         if (rm.find()) rmCallNo = rm.group(1);
                         inspectionCallRepository.findByIcNumber(rmCallNo).ifPresent(r -> lot.setRmIcId(r.getId()));
                     }
@@ -400,7 +400,7 @@ public class ProcessInspectionCallServiceImpl implements ProcessInspectionCallSe
                     if (dto.getRmIcNumber() != null) {
                         String callNo = dto.getRmIcNumber();
                         if (callNo.matches("^[A-Z]/.*")) {
-                            java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("^[A-Z]/([^/]+)/");
+                            java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("(?i)/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+)/");
                             java.util.regex.Matcher matcher = pattern.matcher(callNo);
                             if (matcher.find()) {
                                 callNo = matcher.group(1);
@@ -445,7 +445,7 @@ public class ProcessInspectionCallServiceImpl implements ProcessInspectionCallSe
                     String singleCertNo = rawRmIcEntry.trim();
                     String singleCallNo = singleCertNo;
                     if (singleCertNo.matches("^[A-Z0-9/]+-.*")) {
-                        java.util.regex.Pattern p = java.util.regex.Pattern.compile("[^/]+/([^/]+)/");
+                        java.util.regex.Pattern p = java.util.regex.Pattern.compile("(?i)/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+)/");
                         java.util.regex.Matcher m = p.matcher(singleCertNo);
                         if (m.find()) {
                             singleCallNo = m.group(1);

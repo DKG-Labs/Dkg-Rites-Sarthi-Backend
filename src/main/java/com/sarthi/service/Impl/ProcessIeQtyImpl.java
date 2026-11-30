@@ -386,8 +386,11 @@ public class ProcessIeQtyImpl implements ProcessIeQtyService {
                 if (requestId != null && !requestId.isBlank()) {
                         String cleanReqId = requestId.trim();
                         if (cleanReqId.matches("^[A-Z]/.*")) {
+                                String call = com.sarthi.util.IcNumbers.callNoOf(cleanReqId);
                                 String[] parts = cleanReqId.split("/");
-                                if (parts.length >= 2) {
+                                if (call != null) {
+                                        cleanReqId = call;
+                                } else if (parts.length >= 2) {
                                         cleanReqId = parts[1];
                                 }
                         }
@@ -407,7 +410,7 @@ public class ProcessIeQtyImpl implements ProcessIeQtyService {
                                 if (callOpt.isPresent() && callOpt.get().getSourceIcNo() != null && !callOpt.get().getSourceIcNo().isBlank()) {
                                         String srcIc = callOpt.get().getSourceIcNo().trim();
                                         String[] parts = srcIc.split("/");
-                                        String srcCall = parts.length >= 2 ? parts[1] : srcIc;
+                                        String srcCall = com.sarthi.util.IcNumbers.callNoOf(srcIc) != null ? com.sarthi.util.IcNumbers.callNoOf(srcIc) : (parts.length >= 2 ? parts[1] : srcIc);
                                         Integer srcAccepted = processLineFinalResultRepository
                                                         .sumAcceptedQtyByCallNoAndLotNumberAndHeatNo(srcCall, lotNumber, heatNo);
                                         if (srcAccepted != null && srcAccepted > 0) {

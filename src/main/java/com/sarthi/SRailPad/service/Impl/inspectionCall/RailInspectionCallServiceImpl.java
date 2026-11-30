@@ -1338,7 +1338,10 @@ public class RailInspectionCallServiceImpl implements RailInspectionCallService 
         if (certificateNo != null && !certificateNo.isEmpty()) {
             String[] parts = certificateNo.split("/");
             if (parts.length >= 3) {
-                certificateNo = rioFirstLetter + "/" + parts[1] + "/" + parts[2].toUpperCase();
+                // current RIO letter first, IE (last part) upper case; middle parts (railway, call no.) kept
+                StringBuilder sb = new StringBuilder(rioFirstLetter);
+                for (int i = 1; i < parts.length - 1; i++) sb.append('/').append(parts[i]);
+                certificateNo = sb.append('/').append(parts[parts.length - 1].toUpperCase()).toString();
             } else if (certificateNo.contains("/")) {
                 int lastSlash = certificateNo.lastIndexOf('/');
                 certificateNo = rioFirstLetter + "/"

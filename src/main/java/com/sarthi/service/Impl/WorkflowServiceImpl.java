@@ -57,6 +57,10 @@ import static org.hibernate.query.sqm.tree.SqmNode.log;
 
 @Service
 public class WorkflowServiceImpl implements WorkflowService {
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.sarthi.util.IcRailwayResolver icRailwayResolver;
+
     @Autowired
     private WorkflowMasterRepository workflowMasterRepository;
     @Autowired
@@ -1743,7 +1747,7 @@ public class WorkflowServiceImpl implements WorkflowService {
                 //  PO No
                 details.setPoNo(ic.getPoNo());
 
-                details.setCertificateNo(generateCertificateNo(rio, ic.getIcNumber(),user.getShortName()));
+                details.setCertificateNo(generateCertificateNo(rio, icRailwayResolver.railwayOfPo(ic.getPoNo()), ic.getIcNumber(), user.getShortName()));
 
                 details.setCreatedOn(LocalDateTime.now());
 
@@ -1822,18 +1826,9 @@ public class WorkflowServiceImpl implements WorkflowService {
         }
     }
 
-    private String generateCertificateNo(String rioName,
-                                         String callNo,
-                                         String userShortName) {
-
-
-        String rioFirstLetter = (rioName != null && !rioName.isEmpty())
-                ? rioName.substring(0, 1).toUpperCase()
-                : "X";
-
-        return rioFirstLetter
-                + "/" + callNo
-                + "/" + userShortName.toUpperCase();
+/** IC number "RIO / RAILWAY / CALL / IE", e.g. W/NWR/ER-26112301/DSF (railway = PO's rly_short_name). */
+    private String generateCertificateNo(String rioName, String railway, String callNo, String userShortName) {
+        return com.sarthi.util.IcNumbers.build(rioName, railway, callNo, userShortName, "X", "XX");
     }
 
 

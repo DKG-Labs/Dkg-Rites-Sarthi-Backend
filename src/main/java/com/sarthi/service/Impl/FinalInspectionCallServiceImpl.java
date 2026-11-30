@@ -77,6 +77,8 @@ public class FinalInspectionCallServiceImpl implements FinalInspectionCallServic
     // Cert format: {RIO}/{callNo}/{ieShort}  e.g. N/EP-0907260002/S.K.P
     private static String extractCallNoFromCert(String certNo) {
         if (certNo == null) return certNo;
+        String call = com.sarthi.util.IcNumbers.callNoOf(certNo);
+        if (call != null) return call;
         String[] parts = certNo.split("/");
         return parts.length >= 2 ? parts[1] : certNo;
     }
@@ -99,7 +101,7 @@ public class FinalInspectionCallServiceImpl implements FinalInspectionCallServic
 
         // Try extracting call number from certificate format (e.g. N/EP-0814260008/S.K.P -> EP-0814260008)
         if (clean.matches("^[A-Z0-9/]+-.*")) {
-            java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("[^/]+/([^/]+)/");
+            java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("(?i)/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+)/");
             java.util.regex.Matcher matcher = pattern.matcher(clean);
             if (matcher.find()) {
                 String extractedCallNo = matcher.group(1);

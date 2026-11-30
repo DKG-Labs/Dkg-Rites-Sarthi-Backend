@@ -481,7 +481,7 @@ public interface FinalCumulativeResultsRepository extends JpaRepository<FinalCum
             FROM inspection_calls ic
             LEFT JOIN final_ic_edit f
                    ON CONVERT(f.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(ic.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci
-                   OR CONVERT(SUBSTRING_INDEX(SUBSTRING_INDEX(f.ic_number, '/', 2), '/', -1) USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(ic.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                   OR CONVERT(REGEXP_SUBSTR(f.ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(ic.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci
                    OR CONVERT(SUBSTRING_INDEX(f.ic_number, '/', 1) USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(ic.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci
                    OR CONVERT(f.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', CONVERT(ic.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci, '%')
             LEFT JOIN (
@@ -625,7 +625,7 @@ public interface FinalCumulativeResultsRepository extends JpaRepository<FinalCum
                 FROM final_ic_edit e
                 JOIN (
                     SELECT CONVERT(TRIM(ic_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS call_key, id FROM final_ic_edit
-                    UNION SELECT CONVERT(SUBSTRING_INDEX(SUBSTRING_INDEX(ic_number, '/', 2), '/', -1) USING utf8mb4) COLLATE utf8mb4_unicode_ci, id FROM final_ic_edit WHERE ic_number LIKE '%/%'
+                    UNION SELECT CONVERT(REGEXP_SUBSTR(ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') USING utf8mb4) COLLATE utf8mb4_unicode_ci, id FROM final_ic_edit WHERE ic_number LIKE '%/%'
                     UNION SELECT CONVERT(SUBSTRING_INDEX(ic_number, '/', 1) USING utf8mb4) COLLATE utf8mb4_unicode_ci, id FROM final_ic_edit WHERE ic_number LIKE '%/%'
                 ) k ON k.id = e.id
             ) f ON f.call_key = ic.ic_number

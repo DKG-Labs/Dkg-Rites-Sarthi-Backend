@@ -64,6 +64,8 @@ public class RawMaterialInspectionServiceImpl implements RawMaterialInspectionSe
         // Cert format: {RIO}/{callNo}/{ieShort}  e.g. N/ER-0720260004/KK
         private static String extractCallNoFromCert(String certNo) {
                 if (certNo == null) return certNo;
+                String call = com.sarthi.util.IcNumbers.callNoOf(certNo);
+                if (call != null) return call;
                 String[] parts = certNo.split("/");
                 return parts.length >= 2 ? parts[1] : certNo;
         }

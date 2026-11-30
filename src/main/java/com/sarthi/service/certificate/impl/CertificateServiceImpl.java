@@ -1846,6 +1846,8 @@ public class CertificateServiceImpl implements CertificateService {
             logger.debug("Could not find call number for certificate {}: {}", clean, e.getMessage());
         }
         if (clean.contains("/")) {
+            String call = com.sarthi.util.IcNumbers.callNoOf(clean);
+            if (call != null) return call;
             String[] parts = clean.split("/");
             if (parts.length >= 2 && !parts[1].trim().isEmpty()) {
                 return parts[1].trim();

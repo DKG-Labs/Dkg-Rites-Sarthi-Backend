@@ -165,7 +165,7 @@ List<Object[]> findCertificateNosByCallNos(
             "      rm.ic_number COLLATE utf8mb4_unicode_ci = icd.CERTIFICATE_NO COLLATE utf8mb4_unicode_ci " +
             "      OR rm.ic_number COLLATE utf8mb4_unicode_ci = ic.ic_number COLLATE utf8mb4_unicode_ci " +
             "      OR rm.ic_number COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ic.ic_number COLLATE utf8mb4_unicode_ci, '%') " +
-            "      OR ic.ic_number COLLATE utf8mb4_unicode_ci = SUBSTRING_INDEX(SUBSTRING_INDEX(rm.ic_number, '/', 2), '/', -1) COLLATE utf8mb4_unicode_ci " +
+            "      OR ic.ic_number COLLATE utf8mb4_unicode_ci = REGEXP_SUBSTR(rm.ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') COLLATE utf8mb4_unicode_ci " +
             "  ) " +
             "  WHERE ic.po_serial_no = :poSerialNo " +
             "    AND UPPER(TRIM(ic.status)) = 'SEND_CALL_TO_IBS' " +
@@ -186,7 +186,7 @@ List<Object[]> findCertificateNosByCallNos(
             "      p.IC_NUMBER COLLATE utf8mb4_unicode_ci = icd.CERTIFICATE_NO COLLATE utf8mb4_unicode_ci " +
             "      OR p.IC_NUMBER COLLATE utf8mb4_unicode_ci = ic.ic_number COLLATE utf8mb4_unicode_ci " +
             "      OR p.IC_NUMBER COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ic.ic_number COLLATE utf8mb4_unicode_ci, '%') " +
-            "      OR ic.ic_number COLLATE utf8mb4_unicode_ci = SUBSTRING_INDEX(SUBSTRING_INDEX(p.IC_NUMBER, '/', 2), '/', -1) COLLATE utf8mb4_unicode_ci " +
+            "      OR ic.ic_number COLLATE utf8mb4_unicode_ci = REGEXP_SUBSTR(p.IC_NUMBER, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') COLLATE utf8mb4_unicode_ci " +
             "  ) " +
             "  WHERE ic.po_serial_no = :poSerialNo " +
             "    AND UPPER(TRIM(ic.status)) = 'SEND_CALL_TO_IBS' " +
@@ -208,7 +208,7 @@ List<Object[]> findCertificateNosByCallNos(
             "  WHERE icd.CERTIFICATE_NO = :processCertNo " +
             "     OR ic.ic_number = :processCertNo " +
             "     OR :processCertNo LIKE CONCAT('%', ic.ic_number COLLATE utf8mb4_unicode_ci, '%') " +
-            "     OR ic.ic_number COLLATE utf8mb4_unicode_ci = SUBSTRING_INDEX(SUBSTRING_INDEX(:processCertNo, '/', 2), '/', -1) " +
+            "     OR ic.ic_number COLLATE utf8mb4_unicode_ci = REGEXP_SUBSTR(:processCertNo, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') " +
             "  UNION " +
             "  SELECT DISTINCT COALESCE(prim2.rm_ic_number, pid2.rm_ic_number) AS rm_cert " +
             "  FROM erc_material_diversion_request req " +
@@ -279,8 +279,8 @@ List<Object[]> findCertificateNosByCallNos(
     List<Object[]> findProcessIcNumbersWithDateByMultipleRmIcNumbers(@Param("rmCertificateNos") List<String> rmCertificateNos);
 
     @Query(value = "SELECT " +
-            "COALESCE(NULLIF(SUBSTRING_INDEX(SUBSTRING_INDEX(rie.ic_number, '/', 2), '/', -1), ''), rie.ic_number) AS certificate_no, " +
-            "COALESCE(NULLIF(SUBSTRING_INDEX(SUBSTRING_INDEX(rie.ic_number, '/', 2), '/', -1), ''), rie.ic_number) AS call_no, " +
+            "COALESCE(NULLIF(REGEXP_SUBSTR(rie.ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+'), ''), rie.ic_number) AS certificate_no, " +
+            "COALESCE(NULLIF(REGEXP_SUBSTR(rie.ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+'), ''), rie.ic_number) AS call_no, " +
             "ic.po_no, " +
             "ic.po_serial_no, " +
             "ic.actual_inspection_date, " +
@@ -290,7 +290,7 @@ List<Object[]> findCertificateNosByCallNos(
             "MAX(cs.BLOB_URL) AS cert_doc_url, " +
             "MAX(rie.created_by) AS ie_user_id " +
             "FROM rm_ic_edit rie " +
-            "INNER JOIN inspection_calls ic ON (ic.ic_number COLLATE utf8mb4_unicode_ci = rie.ic_number COLLATE utf8mb4_unicode_ci OR ic.ic_number COLLATE utf8mb4_unicode_ci = SUBSTRING_INDEX(SUBSTRING_INDEX(rie.ic_number, '/', 2), '/', -1) COLLATE utf8mb4_unicode_ci) " +
+            "INNER JOIN inspection_calls ic ON (ic.ic_number COLLATE utf8mb4_unicode_ci = rie.ic_number COLLATE utf8mb4_unicode_ci OR ic.ic_number COLLATE utf8mb4_unicode_ci = REGEXP_SUBSTR(rie.ic_number, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') COLLATE utf8mb4_unicode_ci) " +
             "LEFT JOIN user_master um ON CAST(um.USERID AS CHAR) COLLATE utf8mb4_unicode_ci = rie.created_by COLLATE utf8mb4_unicode_ci " +
             "LEFT JOIN certificate_storage cs ON (" +
             "    cs.IC_NUMBER COLLATE utf8mb4_unicode_ci = rie.ic_number COLLATE utf8mb4_unicode_ci " +
@@ -310,8 +310,8 @@ List<Object[]> findCertificateNosByCallNos(
     );
 
     @Query(value = "SELECT " +
-            "COALESCE(NULLIF(SUBSTRING_INDEX(SUBSTRING_INDEX(pie.IC_NUMBER, '/', 2), '/', -1), ''), pie.IC_NUMBER) AS certificate_no, " +
-            "COALESCE(NULLIF(SUBSTRING_INDEX(SUBSTRING_INDEX(pie.IC_NUMBER, '/', 2), '/', -1), ''), pie.IC_NUMBER) AS call_no, " +
+            "COALESCE(NULLIF(REGEXP_SUBSTR(pie.IC_NUMBER, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+'), ''), pie.IC_NUMBER) AS certificate_no, " +
+            "COALESCE(NULLIF(REGEXP_SUBSTR(pie.IC_NUMBER, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+'), ''), pie.IC_NUMBER) AS call_no, " +
             "ic.po_no, " +
             "ic.po_serial_no, " +
             "ic.actual_inspection_date, " +
@@ -323,7 +323,7 @@ List<Object[]> findCertificateNosByCallNos(
             "MAX(cs.BLOB_URL) AS cert_doc_url, " +
             "MAX(pie.CREATED_BY) AS ie_user_id " +
             "FROM PROCESS_IC_EDIT pie " +
-            "INNER JOIN inspection_calls ic ON (ic.ic_number COLLATE utf8mb4_unicode_ci = pie.IC_NUMBER COLLATE utf8mb4_unicode_ci OR ic.ic_number COLLATE utf8mb4_unicode_ci = SUBSTRING_INDEX(SUBSTRING_INDEX(pie.IC_NUMBER, '/', 2), '/', -1) COLLATE utf8mb4_unicode_ci) " +
+            "INNER JOIN inspection_calls ic ON (ic.ic_number COLLATE utf8mb4_unicode_ci = pie.IC_NUMBER COLLATE utf8mb4_unicode_ci OR ic.ic_number COLLATE utf8mb4_unicode_ci = REGEXP_SUBSTR(pie.IC_NUMBER, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') COLLATE utf8mb4_unicode_ci) " +
             "LEFT JOIN user_master um ON CAST(um.USERID AS CHAR) COLLATE utf8mb4_unicode_ci = pie.CREATED_BY COLLATE utf8mb4_unicode_ci " +
             "LEFT JOIN certificate_storage cs ON (" +
             "    cs.IC_NUMBER COLLATE utf8mb4_unicode_ci = pie.IC_NUMBER COLLATE utf8mb4_unicode_ci " +
@@ -343,8 +343,8 @@ List<Object[]> findCertificateNosByCallNos(
     );
 
     @Query(value = "SELECT " +
-            "COALESCE(NULLIF(SUBSTRING_INDEX(SUBSTRING_INDEX(fie.IC_NUMBER, '/', 2), '/', -1), ''), fie.IC_NUMBER) AS certificate_no, " +
-            "COALESCE(NULLIF(SUBSTRING_INDEX(SUBSTRING_INDEX(fie.IC_NUMBER, '/', 2), '/', -1), ''), fie.IC_NUMBER) AS call_no, " +
+            "COALESCE(NULLIF(REGEXP_SUBSTR(fie.IC_NUMBER, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+'), ''), fie.IC_NUMBER) AS certificate_no, " +
+            "COALESCE(NULLIF(REGEXP_SUBSTR(fie.IC_NUMBER, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+'), ''), fie.IC_NUMBER) AS call_no, " +
             "ic.po_no, " +
             "ic.po_serial_no, " +
             "ic.actual_inspection_date, " +
@@ -355,7 +355,7 @@ List<Object[]> findCertificateNosByCallNos(
             "MAX(cs.BLOB_URL) AS cert_doc_url, " +
             "MAX(fie.CREATED_BY) AS ie_user_id " +
             "FROM FINAL_IC_EDIT fie " +
-            "INNER JOIN inspection_calls ic ON (ic.ic_number COLLATE utf8mb4_unicode_ci = fie.IC_NUMBER COLLATE utf8mb4_unicode_ci OR ic.ic_number COLLATE utf8mb4_unicode_ci = SUBSTRING_INDEX(SUBSTRING_INDEX(fie.IC_NUMBER, '/', 2), '/', -1) COLLATE utf8mb4_unicode_ci) " +
+            "INNER JOIN inspection_calls ic ON (ic.ic_number COLLATE utf8mb4_unicode_ci = fie.IC_NUMBER COLLATE utf8mb4_unicode_ci OR ic.ic_number COLLATE utf8mb4_unicode_ci = REGEXP_SUBSTR(fie.IC_NUMBER, '(ER|EP|EF|SF|RPP|RPF|RDP|RDF)-[0-9]+') COLLATE utf8mb4_unicode_ci) " +
             "LEFT JOIN user_master um ON CAST(um.USERID AS CHAR) COLLATE utf8mb4_unicode_ci = fie.CREATED_BY COLLATE utf8mb4_unicode_ci " +
             "LEFT JOIN certificate_storage cs ON (" +
             "    cs.IC_NUMBER COLLATE utf8mb4_unicode_ci = fie.IC_NUMBER COLLATE utf8mb4_unicode_ci " +
