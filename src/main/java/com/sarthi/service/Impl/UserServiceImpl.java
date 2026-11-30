@@ -102,6 +102,15 @@ public class UserServiceImpl implements UserService {
     @Autowired
     private IeFieldsMappingRepository ieFieldsMappingRepository;
     @Autowired
+    private com.sarthi.mapping.PlantRioValidator plantRioValidator;
+    @Autowired
+    private com.sarthi.mapping.service.CmHistoryRecorder cmHistoryRecorder;
+
+    /** ie_pincode_poi_mapping rows are ERC; product may be blank on older callers. */
+    private static boolean isErcProduct(String product) {
+        return product == null || product.isBlank() || product.trim().toUpperCase().contains("ERC");
+    }
+    @Autowired
     private com.sarthi.Sleeper.repository.SleeperPincodePoIMappingRepository sleeperPincodePoIMappingRepository;
     @Autowired
     private com.sarthi.Sleeper.repository.VendorPlantRepository vendorPlantRepository;
@@ -264,6 +273,8 @@ public class UserServiceImpl implements UserService {
                     if (dto == null || dto.getCmEmployeeCode() == null || dto.getCmEmployeeCode().isBlank()) continue;
                     userMasterRepository.findFirstByEmployeeCode(dto.getCmEmployeeCode().trim())
                             .ifPresent(cm -> {
+                                cmHistoryRecorder.record(savedUser.getUserId(), savedUser.getControllingManagerId(), cm.getUserId(),
+                                        com.sarthi.mapping.service.CmHistoryRecorder.SOURCE_USER_FORM, null);
                                 savedUser.setControllingManagerId(cm.getUserId());
                                 userMasterRepository.save(savedUser);
                             });
@@ -400,6 +411,7 @@ public class UserServiceImpl implements UserService {
                 // ---------- IE PIN + POI ----------
                 if (userDto.getIePinPoiList() != null) {
                     for (IePinPoiDto dto : userDto.getIePinPoiList()) {
+                        if (isErcProduct(dto.getProduct())) plantRioValidator.requireErcPlantRio(dto.getPoiCode());
                         String reqIeType = dto.getIeType() != null ? dto.getIeType().trim() : "Primary";
                         boolean isPrimary = reqIeType.equalsIgnoreCase("Primary") || reqIeType.equalsIgnoreCase("MAIN_IE") || reqIeType.equalsIgnoreCase("MAIN IE");
                         if (isPrimary && dto.getPoiCode() != null && !dto.getPoiCode().isBlank()) {
@@ -1297,6 +1309,7 @@ public class UserServiceImpl implements UserService {
         if (dto.getIePinPoiList() != null) {
 
             for (IePinPoiDto p : dto.getIePinPoiList()) {
+                if (isErcProduct(p.getProduct())) plantRioValidator.requireErcPlantRio(p.getPoiCode());
                 String reqIeType = p.getIeType() != null ? p.getIeType().trim() : "Primary";
                 boolean isPrimary = reqIeType.equalsIgnoreCase("Primary") || reqIeType.equalsIgnoreCase("MAIN_IE") || reqIeType.equalsIgnoreCase("MAIN IE");
                 if (isPrimary && p.getPoiCode() != null && !p.getPoiCode().isBlank()) {
@@ -1359,6 +1372,7 @@ public class UserServiceImpl implements UserService {
 
             // IE → POI
             for (String poi : ieDto.getPoiCodes()) {
+                plantRioValidator.requireErcPlantRio(poi);
 
                 IePoiMapping poiMap = new IePoiMapping();
 
@@ -3456,6 +3470,7 @@ public class UserServiceImpl implements UserService {
     @org.springframework.transaction.annotation.Transactional
     public String saveCmIeMapping(Integer cmUserId, List<Integer> ieUserIds) {
         List<com.sarthi.entity.UserMaster> ies = userMasterRepository.findByUserIdIn(ieUserIds);
+        cmHistoryRecorder.recordAll(ies, cmUserId, com.sarthi.mapping.service.CmHistoryRecorder.SOURCE_ADMIN_MAPPING);
         for (com.sarthi.entity.UserMaster ie : ies) {
             ie.setControllingManagerId(cmUserId);
         }
@@ -3468,6 +3483,7 @@ public class UserServiceImpl implements UserService {
     public String removeCmIeMapping(Integer ieUserId) {
         com.sarthi.entity.UserMaster ie = userMasterRepository.findByUserId(ieUserId)
                 .orElseThrow(() -> new RuntimeException("IE user not found: " + ieUserId));
+        cmHistoryRecorder.record(ie.getUserId(), ie.getControllingManagerId(), null, com.sarthi.mapping.service.CmHistoryRecorder.SOURCE_ADMIN_MAPPING, null);
         ie.setControllingManagerId(null);
         userMasterRepository.save(ie);
         return "IE removed from CM mapping successfully.";

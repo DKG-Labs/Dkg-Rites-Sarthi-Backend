@@ -63,6 +63,12 @@ public class MappingServiceImpl implements MappingService {
     @Autowired
     private SleeperPoiIeMappingRepository sleeperPoiIeMappingRepository;
 
+    @Autowired
+    private com.sarthi.mapping.PlantRioValidator plantRioValidator;
+
+    @Autowired
+    private com.sarthi.mapping.service.CmHistoryRecorder cmHistoryRecorder;
+
 
     @Transactional
     @Override
@@ -104,6 +110,10 @@ public class MappingServiceImpl implements MappingService {
             }
             boolean isEditedRowUnchanged = (i == 0 && editing != null
                     && poi.equals(editing.getPoiCode()) && employeeCode.equals(editing.getEmployeeCode()));
+            boolean samePlantAsBefore = (i == 0 && editing != null && poi.equals(editing.getPoiCode()));
+            if (!samePlantAsBefore) {
+                plantRioValidator.requireErcPlantRio(poi);
+            }
             if (!isEditedRowUnchanged && poiProcessIeMappingRepository.existsByPoiCodeAndEmployeeCode(poi, employeeCode)) {
                 alreadyMapped.add(poi);
             }
@@ -138,8 +148,9 @@ public class MappingServiceImpl implements MappingService {
     public List<IeMappingResponseDto> getAllMappings() {
         List<IeMappingResponseDto> responseList = new ArrayList<>();
 
-        // Fetch all dependencies to avoid N+1 queries
-        List<UserMaster> allUsers = userMasterRepository.findAll();
+        // Fetch all dependencies to avoid N+1 queries; only the user columns this list shows
+        // (findAll() also loaded every profile photo and made this API take ~11 s)
+        List<UserMaster> allUsers = loadUsersForMappingList();
         Map<Integer, UserMaster> userByIdMap = allUsers.stream()
                 .filter(u -> u.getUserId() != null)
                 .collect(Collectors.toMap(UserMaster::getUserId, u -> u, (a, b) -> a));
@@ -502,6 +513,24 @@ public class MappingServiceImpl implements MappingService {
         }
     }
 
+    // [0] USERID, [1] EMPLOYEE_CODE, [2] FULL_NAME, [3] USERNAME, [4] role_name, [5] product_type, [6] Region, [7] controlling_manager_id
+    private List<UserMaster> loadUsersForMappingList() {
+        List<UserMaster> users = new ArrayList<>();
+        for (Object[] r : userMasterRepository.findAllForMappingList()) {
+            UserMaster u = new UserMaster();
+            u.setUserId(r[0] == null ? null : ((Number) r[0]).intValue());
+            u.setEmployeeCode(r[1] == null ? null : r[1].toString());
+            u.setFullName(r[2] == null ? null : r[2].toString());
+            u.setUserName(r[3] == null ? null : r[3].toString());
+            u.setRoleName(r[4] == null ? null : r[4].toString());
+            u.setProductType(r[5] == null ? null : r[5].toString());
+            u.setRio(r[6] == null ? null : r[6].toString());
+            u.setControllingManagerId(r[7] == null ? null : ((Number) r[7]).intValue());
+            users.add(u);
+        }
+        return users;
+    }
+
     private Long safeParseLong(String value) {
         try {
             return Long.parseLong(value);
@@ -514,6 +543,7 @@ public class MappingServiceImpl implements MappingService {
     @Transactional
     public String saveCmIeMapping(Integer cmUserId, List<Integer> ieUserIds) {
         List<UserMaster> ies = userMasterRepository.findByUserIdIn(ieUserIds);
+        cmHistoryRecorder.recordAll(ies, cmUserId, com.sarthi.mapping.service.CmHistoryRecorder.SOURCE_ADMIN_MAPPING);
         for (UserMaster ie : ies) {
             ie.setControllingManagerId(cmUserId);
         }
@@ -526,6 +556,8 @@ public class MappingServiceImpl implements MappingService {
     public String removeCmIeMapping(Integer ieUserId) {
         UserMaster ie = userMasterRepository.findByUserId(ieUserId)
                 .orElseThrow(() -> new RuntimeException("IE user not found: " + ieUserId));
+        cmHistoryRecorder.record(ie.getUserId(), ie.getControllingManagerId(), null,
+                com.sarthi.mapping.service.CmHistoryRecorder.SOURCE_ADMIN_MAPPING, null);
         ie.setControllingManagerId(null);
         userMasterRepository.save(ie);
         return "IE removed from CM mapping successfully.";
