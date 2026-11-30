@@ -1,10 +1,13 @@
 package com.sarthi.service.Impl;
 
+import com.sarthi.constant.AppConstant;
 import com.sarthi.dto.IcDtos.InspectionCallRequestDto;
 import com.sarthi.dto.IcDtos.ProcessInspectionDetailsRequestDto;
 import com.sarthi.entity.processmaterial.ProcessInspectionDetails;
 import com.sarthi.entity.processmaterial.ProcessRmIcMapping;
 import com.sarthi.entity.rawmaterial.InspectionCall;
+import com.sarthi.exception.BusinessException;
+import com.sarthi.exception.ErrorDetails;
 import com.sarthi.repository.processmaterial.ProcessInspectionDetailsRepository;
 import com.sarthi.repository.processmaterial.ProcessRmIcMappingRepository;
 import com.sarthi.repository.rawmaterial.InspectionCallRepository;
@@ -66,6 +69,18 @@ public class ProcessInspectionCallServiceImpl implements ProcessInspectionCallSe
         logger.info("IC Request: {}", icRequest);
         logger.info("ERC Type from Request: {}", icRequest.getErcType());
         logger.info("Process Details Count: {}", processDetailsList != null ? processDetailsList.size() : 0);
+
+        if (icRequest.getVendorId() != null && !icRequest.getVendorId().isBlank()
+                && workflowService.isPlantBlockedForCallRaising(
+                        icRequest.getPlaceOfInspection(), icRequest.getVendorId())) {
+            throw new BusinessException(new ErrorDetails(
+                    AppConstant.INTER_SERVER_ERROR,
+                    AppConstant.ERROR_TYPE_CODE_INTERNAL,
+                    AppConstant.ERROR_TYPE_ERROR,
+                    "Call raising is blocked for Place of Inspection ("
+                            + icRequest.getPlaceOfInspection() + ") due to pending cancellation charges. "
+                            + "Please clear outstanding payment in Payment Details module."));
+        }
 
         if (ercCallDuplicateValidator != null) {
             ercCallDuplicateValidator.validateNoDuplicateActiveCall(icRequest);

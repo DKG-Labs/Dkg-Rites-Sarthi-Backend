@@ -6551,6 +6551,11 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
         }
     }
 
+    private static boolean samePaymentBlockIdentifier(String first, String second) {
+        return first != null && second != null
+                && first.replace(":", "").trim().equalsIgnoreCase(second.replace(":", "").trim());
+    }
+
     @Override
     public List<com.sarthi.dto.CancelledPaymentCallDto> getCancelledCallsForPayment(String plantId, String vendorCode) {
         String effectivePlantId = (plantId != null && !plantId.trim().isEmpty() && !"1".equals(plantId.trim())) 
@@ -6585,6 +6590,7 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
                 }
             } catch (Exception ex) {
                 log.warn("Error reading call_cancellation_details: {}", ex.getMessage());
+                throw new IllegalStateException("Unable to verify call cancellation charges.", ex);
             }
         }
 
@@ -6606,6 +6612,7 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
                 }
             } catch (Exception ex) {
                 log.warn("Error reading vendor_financial_liability: {}", ex.getMessage());
+                throw new IllegalStateException("Unable to verify vendor cancellation payments.", ex);
             }
         }
 
@@ -6634,6 +6641,7 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
                 }
             } catch (Exception ex) {
                 log.warn("Error reading workflow transitions: {}", ex.getMessage());
+                throw new IllegalStateException("Unable to verify cancellation workflow status.", ex);
             }
         }
 
@@ -6649,6 +6657,7 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
                 }
             } catch (Exception ex) {
                 log.warn("Error batch fetching InspectionCalls: {}", ex.getMessage());
+                throw new IllegalStateException("Unable to resolve the Place of Inspection for cancelled calls.", ex);
             }
         }
 
@@ -6687,28 +6696,45 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
 
             String callPlantId = (callEntity != null && callEntity.getPlaceOfInspection() != null) ? callEntity.getPlaceOfInspection() : null;
 
-            String callVendorCode = null;
-            if (cancelDetail != null && cancelDetail.getVendorCode() != null && !cancelDetail.getVendorCode().isBlank()) {
-                callVendorCode = cancelDetail.getVendorCode();
-            } else if (callEntity != null && callEntity.getVendorId() != null) {
-                callVendorCode = callEntity.getVendorId();
-            }
-
             // Apply vendor filter if provided
             if (effectiveVendorCode != null && !effectiveVendorCode.isBlank()) {
-                String cleanCallVendor = (callVendorCode != null) ? callVendorCode.replace(":", "").trim() : "";
-                String cleanReqVendor = effectiveVendorCode.replace(":", "").trim();
-                if (!cleanCallVendor.equalsIgnoreCase(cleanReqVendor)) {
+                boolean cancellationMatchesVendor = cancelDetail != null
+                        && samePaymentBlockIdentifier(cancelDetail.getVendorCode(), effectiveVendorCode);
+                boolean liabilityMatchesVendor = liability != null
+                        && samePaymentBlockIdentifier(liability.getVendorCode(), effectiveVendorCode);
+                boolean callMatchesVendor = callEntity != null
+                        && samePaymentBlockIdentifier(callEntity.getVendorId(), effectiveVendorCode);
+                if (!cancellationMatchesVendor && !liabilityMatchesVendor && !callMatchesVendor) {
                     continue;
                 }
             }
 
             // Apply plant filter if provided
             if (effectivePlantId != null && !effectivePlantId.isBlank()) {
-                String cleanCallPlant = (callPlantId != null) ? callPlantId.replace(":", "").trim() : "";
-                if (!cleanCallPlant.equalsIgnoreCase(effectivePlantId)) {
+                if (!samePaymentBlockIdentifier(callPlantId, effectivePlantId)) {
                     continue;
                 }
+            }
+
+            String cancellationVendorCode = cancelDetail != null ? cancelDetail.getVendorCode() : null;
+            String liabilityVendorCode = liability != null ? liability.getVendorCode() : null;
+            String inspectionVendorCode = callEntity != null ? callEntity.getVendorId() : null;
+            String callVendorCode;
+            if (effectiveVendorCode != null && !effectiveVendorCode.isBlank()
+                    && samePaymentBlockIdentifier(cancellationVendorCode, effectiveVendorCode)) {
+                callVendorCode = cancellationVendorCode;
+            } else if (effectiveVendorCode != null && !effectiveVendorCode.isBlank()
+                    && samePaymentBlockIdentifier(liabilityVendorCode, effectiveVendorCode)) {
+                callVendorCode = liabilityVendorCode;
+            } else if (effectiveVendorCode != null && !effectiveVendorCode.isBlank()
+                    && samePaymentBlockIdentifier(inspectionVendorCode, effectiveVendorCode)) {
+                callVendorCode = inspectionVendorCode;
+            } else if (cancellationVendorCode != null && !cancellationVendorCode.isBlank()) {
+                callVendorCode = cancellationVendorCode;
+            } else if (liabilityVendorCode != null && !liabilityVendorCode.isBlank()) {
+                callVendorCode = liabilityVendorCode;
+            } else {
+                callVendorCode = inspectionVendorCode;
             }
 
             double base = 0.0;

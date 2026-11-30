@@ -1,5 +1,6 @@
 package com.sarthi.service.Impl;
 
+import com.sarthi.constant.AppConstant;
 import com.sarthi.dto.rawmaterial.RmIcCertWithDateDto;
 import com.sarthi.dto.processmaterial.ProcessIcCertWithDateDto;
 import com.sarthi.dto.IcDtos.FinalInspectionDetailsRequestDto;
@@ -9,6 +10,8 @@ import com.sarthi.entity.finalmaterial.FinalInspectionDetails;
 import com.sarthi.entity.finalmaterial.FinalInspectionLotDetails;
 import com.sarthi.entity.finalmaterial.FinalProcessIcMapping;
 import com.sarthi.entity.rawmaterial.InspectionCall;
+import com.sarthi.exception.BusinessException;
+import com.sarthi.exception.ErrorDetails;
 import com.sarthi.repository.InspectionCompleteDetailsRepository;
 import com.sarthi.repository.finalmaterial.FinalInspectionDetailsRepository;
 import com.sarthi.repository.finalmaterial.FinalInspectionLotDetailsRepository;
@@ -123,6 +126,18 @@ public class FinalInspectionCallServiceImpl implements FinalInspectionCallServic
         logger.info("IC Request: {}", icRequest);
         logger.info("Final Details: {}", finalDetails);
         logger.info("Lot Details Count: {}", lotDetailsList != null ? lotDetailsList.size() : 0);
+
+        if (icRequest.getVendorId() != null && !icRequest.getVendorId().isBlank()
+                && workflowService.isPlantBlockedForCallRaising(
+                        icRequest.getPlaceOfInspection(), icRequest.getVendorId())) {
+            throw new BusinessException(new ErrorDetails(
+                    AppConstant.INTER_SERVER_ERROR,
+                    AppConstant.ERROR_TYPE_CODE_INTERNAL,
+                    AppConstant.ERROR_TYPE_ERROR,
+                    "Call raising is blocked for Place of Inspection ("
+                            + icRequest.getPlaceOfInspection() + ") due to pending cancellation charges. "
+                            + "Please clear outstanding payment in Payment Details module."));
+        }
 
         if (ercCallDuplicateValidator != null) {
             ercCallDuplicateValidator.validateNoDuplicateActiveCall(icRequest);
