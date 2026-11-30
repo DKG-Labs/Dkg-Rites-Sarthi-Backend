@@ -22,6 +22,9 @@ public class VendorPoHeaderResponseDto {
     private String pdfPath;
     private String caseNo;
     private String poKey;
+    private String poNoWithPrefix;
+    private BigDecimal finalQtyAcceptedTillNow;
+    private BigDecimal quantityRemaining;
 
     private List<VendorPoItemsResponseDto> poItem;
 
