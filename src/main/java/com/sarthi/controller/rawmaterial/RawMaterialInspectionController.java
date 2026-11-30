@@ -196,6 +196,13 @@ public class RawMaterialInspectionController {
         return new ResponseEntity<>(ResponseBuilder.getSuccessResponse(call), HttpStatus.OK);
     }
 
+    /** Same as above with the certificate number as a query param ("N/ER-1022260003/HIRDE" contains '/', rejected in a path). */
+    @GetMapping("/ic-by-certificate")
+    @Operation(summary = "Get RM IC details by certificate number (query param)")
+    public ResponseEntity<APIResponse> getRmIcDetailsByCertificateNoParam(@RequestParam String certificateNo) {
+        return getRmIcDetailsByCertificateNo(certificateNo);
+    }
+
     /* ==================== Chemical Analysis Endpoints ==================== */
 
     /**

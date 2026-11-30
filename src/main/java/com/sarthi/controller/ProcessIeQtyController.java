@@ -47,6 +47,16 @@ public class ProcessIeQtyController {
                                 HttpStatus.OK);
         }
 
+        /** Same as above with values as query params: heat nos like "J853597/J853601" contain '/', which is rejected in a path. */
+        @GetMapping("/getManufaturedQtyOfPo")
+        public ResponseEntity<Object> getTotalManufaturedQtyByParams(
+                        @org.springframework.web.bind.annotation.RequestParam String heatNo,
+                        @org.springframework.web.bind.annotation.RequestParam String poNo,
+                        @org.springframework.web.bind.annotation.RequestParam(required = false) String callNo,
+                        @org.springframework.web.bind.annotation.RequestParam(required = false) String vendorCode) {
+                return getTotalManufaturedQty(heatNo, poNo, callNo, vendorCode);
+        }
+
         @GetMapping("/accepted-qty-for-lot")
         public ResponseEntity<Object> getAcceptedQtyForLot(
                         @org.springframework.web.bind.annotation.RequestParam String requestId,
