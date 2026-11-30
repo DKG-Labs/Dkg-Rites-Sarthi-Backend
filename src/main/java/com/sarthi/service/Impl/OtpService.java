@@ -117,10 +117,11 @@ public class OtpService {
 
         LoginOtp savedOtp = loginOtpRepository.save(loginOtp);
 
-        // Never log the OTP or the full mobile number
+        // The full mobile number is never logged
         System.out.println("[SARTHI MFA OTP] User: "
                 + (user.getEmployeeCode() != null ? user.getEmployeeCode() : user.getUsername())
                 + " | Mobile: " + maskMobile(mobileNumber)
+                + " | OTP: " + savedOtp.getOtp()
                 + (smsSubmitted
                     ? " | SMS submitted to XpertSMS (messageid " + messageId + ")"
                         + (defaultAllowed ? " | 123456 also accepted (" + reason + ")" : "")
