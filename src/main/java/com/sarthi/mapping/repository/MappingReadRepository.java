@@ -53,11 +53,18 @@ public interface MappingReadRepository extends Repository<MappingAudit, Long> {
     """, nativeQuery = true)
     List<Object[]> ercPlants();
 
-    /** Sleeper company POI by vendor: [0] vendor_code, [1] poi_code */
+    /**
+     * Sleeper company POI by vendor: [0] vendor key, [1] poi_code.
+     * Plants (vendor_plant.vendor_code, e.g. ":29984") match vendor_username; vendor_code (e.g. "148") is kept too.
+     */
     @Query(value = """
         SELECT s.vendor_code, s.poi_code
         FROM sleeper_pincode_poi_mapping s
         WHERE s.vendor_code IS NOT NULL AND s.poi_code IS NOT NULL
+        UNION ALL
+        SELECT s.vendor_username, s.poi_code
+        FROM sleeper_pincode_poi_mapping s
+        WHERE s.vendor_username IS NOT NULL AND s.poi_code IS NOT NULL
     """, nativeQuery = true)
     List<Object[]> sleeperPoiByVendor();
 
