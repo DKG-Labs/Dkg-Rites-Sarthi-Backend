@@ -63,7 +63,8 @@ public class FinalInclusionRatingNewServiceImpl implements FinalInclusionRatingN
         test = repository.save(test);
         final FinalInclusionRatingNew savedTest = test;
 
-        if (request.getSamples() != null && !request.getSamples().isEmpty()) {
+        // An empty list clears all saved samples (lot emptied on screen / by Excel upload); null leaves them as they are
+        if (request.getSamples() != null) {
             List<FinalInclusionRatingSample> existingSamples =
                 sampleRepository.findByFinalInclusionRatingId(savedTest.getId());
 

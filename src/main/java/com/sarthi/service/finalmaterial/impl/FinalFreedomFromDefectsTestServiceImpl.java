@@ -65,7 +65,8 @@ public class FinalFreedomFromDefectsTestServiceImpl implements FinalFreedomFromD
         test = repository.save(test);
         final FinalFreedomFromDefectsTest savedTest = test;
 
-        if (request.getSamples() != null && !request.getSamples().isEmpty()) {
+        // An empty list clears all saved samples (lot emptied on screen / by Excel upload); null leaves them as they are
+        if (request.getSamples() != null) {
             List<FinalFreedomFromDefectsSample> existingSamples =
                 sampleRepository.findByFinalFreedomFromDefectsTestId(savedTest.getId());
 

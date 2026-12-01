@@ -155,4 +155,16 @@ ORDER BY u.employeeCode
     List<Object[]> findUserDetailsByRoleId(@org.springframework.data.repository.query.Param("roleId") Integer roleId);
 
     Optional<UserMaster> findByUserName(String vendorCode);
+
+    /**
+     * Light user list for mapping screens (no LONGTEXT photo / password columns):
+     * [0] USERID, [1] EMPLOYEE_CODE, [2] FULL_NAME, [3] USERNAME, [4] role_name, [5] product_type,
+     * [6] Region, [7] controlling_manager_id.
+     */
+    @Query(value = """
+        SELECT u.USERID, u.EMPLOYEE_CODE, u.FULL_NAME, u.USERNAME, u.role_name, u.product_type,
+               u.Region, u.controlling_manager_id
+        FROM user_master u
+    """, nativeQuery = true)
+    List<Object[]> findAllForMappingList();
 }

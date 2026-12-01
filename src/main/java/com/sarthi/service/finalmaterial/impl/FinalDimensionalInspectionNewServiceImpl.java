@@ -71,7 +71,8 @@ public class FinalDimensionalInspectionNewServiceImpl implements FinalDimensiona
         inspection = dimensionalInspectionRepository.save(inspection);
 
         // ✅ UPSERT PATTERN: Update existing samples or insert new ones
-        if (request.getSamples() != null && !request.getSamples().isEmpty()) {
+        // An empty list clears all saved samples (lot emptied on screen / by Excel upload); null leaves them as they are
+        if (request.getSamples() != null) {
             final FinalDimensionalInspection finalInspection = inspection;
 
             // Fetch existing samples for this inspection

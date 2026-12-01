@@ -405,14 +405,26 @@ ORDER BY ph.po_no, CASE pu.uom WHEN 'Nos.' THEN 0 ELSE 1 END
                FROM sleeper_workflow_transaction w2
                WHERE w2.request_id = sic.call_no COLLATE utf8mb4_0900_ai_ci)
         LEFT JOIN LATERAL (
-            SELECT GROUP_CONCAT(DISTINCT CONCAT(ieu.full_name, ' - ', ieu.employee_code) SEPARATOR ', ') AS ie_names,
-                   GROUP_CONCAT(DISTINCT CASE WHEN cmu.userid IS NOT NULL
-                                              THEN CONCAT(cmu.employee_code, ' - ', cmu.full_name) END SEPARATOR ', ') AS cm_names,
-                   MAX(CASE WHEN ieu.controlling_manager_id = :cmUserId THEN 1 ELSE 0 END) AS mine
-            FROM sleeper_workflow_transaction wa
-            JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
-            LEFT JOIN user_master cmu ON cmu.userid = ieu.controlling_manager_id
-            WHERE wa.request_id = sic.call_no COLLATE utf8mb4_0900_ai_ci
+            SELECT
+                   (SELECT CONCAT(ieu.full_name, ' - ', ieu.employee_code)
+                    FROM sleeper_workflow_transaction wa
+                    JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
+                    WHERE wa.request_id = sic.call_no COLLATE utf8mb4_0900_ai_ci
+                      AND wa.assigned_to_user IS NOT NULL
+                    ORDER BY wa.workflow_transition_id DESC
+                    LIMIT 1) AS ie_names,
+                   (SELECT CONCAT(cmu.employee_code, ' - ', cmu.full_name)
+                    FROM sleeper_workflow_transaction wa
+                    JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
+                    JOIN user_master cmu ON cmu.userid = ieu.controlling_manager_id
+                    WHERE wa.request_id = sic.call_no COLLATE utf8mb4_0900_ai_ci
+                      AND wa.assigned_to_user IS NOT NULL
+                    ORDER BY wa.workflow_transition_id DESC
+                    LIMIT 1) AS cm_names,
+                   COALESCE((SELECT MAX(CASE WHEN ieu.controlling_manager_id = :cmUserId THEN 1 ELSE 0 END)
+                             FROM sleeper_workflow_transaction wa
+                             JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
+                             WHERE wa.request_id = sic.call_no COLLATE utf8mb4_0900_ai_ci), 0) AS mine
         ) asg ON TRUE
         """;
 
@@ -436,7 +448,11 @@ ORDER BY ph.po_no, CASE pu.uom WHEN 'Nos.' THEN 0 ELSE 1 END
     @Query(value = """
         SELECT
             sic.call_no AS callNumber,
-            'Sleeper - Final' AS productAndStageOfInspection,
+            CASE
+                WHEN sic.call_no LIKE 'SP%' THEN 'Sleeper - Process'
+                WHEN sic.call_no LIKE 'SR%' THEN 'Sleeper - Raw Material'
+                ELSE 'Sleeper - Final'
+            END AS productAndStageOfInspection,
             CONCAT(sic.po_no, '-', sic.sr_no) AS poNumber,
             (SELECT pi.delivery_date FROM po_header ph JOIN po_item pi ON pi.po_header_id = ph.id
               WHERE ph.po_no COLLATE utf8mb4_unicode_ci = sic.po_no COLLATE utf8mb4_unicode_ci
@@ -453,7 +469,11 @@ ORDER BY ph.po_no, CASE pu.uom WHEN 'Nos.' THEN 0 ELSE 1 END
             COALESCE(asg.ie_names,
                 (SELECT CONCAT(um.employee_code, ' - ', um.full_name)
                  FROM sleeper_poi_ie_mapping spim JOIN user_master um ON um.userid = spim.ie_user_id
-                 WHERE spim.plant_id COLLATE utf8mb4_unicode_ci = sic.plant_id AND spim.ie_type = 'Main IE'
+                 WHERE spim.plant_id COLLATE utf8mb4_unicode_ci = sic.plant_id
+                   AND UPPER(REPLACE(spim.ie_type, ' ', '_')) = CASE
+                       WHEN sic.call_no LIKE 'SP%' THEN 'PROCESS_IE'
+                       ELSE 'MAIN_IE'
+                   END
                  LIMIT 1)) AS ieName,
             asg.cm_names AS cmName,
             (SELECT ifm.rio
@@ -477,7 +497,11 @@ ORDER BY ph.po_no, CASE pu.uom WHEN 'Nos.' THEN 0 ELSE 1 END
     @Query(value = """
         SELECT
             sic.call_no AS callNumber,
-            'Sleeper - Final' AS productAndStageOfInspection,
+            CASE
+                WHEN sic.call_no LIKE 'SP%' THEN 'Sleeper - Process'
+                WHEN sic.call_no LIKE 'SR%' THEN 'Sleeper - Raw Material'
+                ELSE 'Sleeper - Final'
+            END AS productAndStageOfInspection,
             CONCAT(sic.po_no, '-', sic.sr_no) AS poNumber,
             (SELECT pi.delivery_date FROM po_header ph JOIN po_item pi ON pi.po_header_id = ph.id
               WHERE ph.po_no COLLATE utf8mb4_unicode_ci = sic.po_no COLLATE utf8mb4_unicode_ci
@@ -494,7 +518,11 @@ ORDER BY ph.po_no, CASE pu.uom WHEN 'Nos.' THEN 0 ELSE 1 END
             COALESCE(asg.ie_names,
                 (SELECT um.username
                  FROM sleeper_poi_ie_mapping spim JOIN user_master um ON um.userid = spim.ie_user_id
-                 WHERE spim.plant_id COLLATE utf8mb4_unicode_ci = sic.plant_id AND spim.ie_type = 'Main IE'
+                 WHERE spim.plant_id COLLATE utf8mb4_unicode_ci = sic.plant_id
+                   AND UPPER(REPLACE(spim.ie_type, ' ', '_')) = CASE
+                       WHEN sic.call_no LIKE 'SP%' THEN 'PROCESS_IE'
+                       ELSE 'MAIN_IE'
+                   END
                  LIMIT 1)) AS ieName,
             asg.cm_names AS cmName,
             (SELECT ifm.rio
@@ -1023,7 +1051,8 @@ ORDER BY ies.employee_code
     SleeperIcProjection getSleeperIcData(
             @Param("callNo") String callNo);
 
-    @Query(value = """
+    /** IBS row of a cancelled / blocked Sleeper call; the IBS filter goes between this and {@link #SLEEPER_CANCELLED_GROUP_BY}. */
+    String SLEEPER_CANCELLED_SELECT = """
             SELECT
                 COALESCE(ph.case_no, '')                                AS caseNumber,
                 DATE(sic.created_at)                                    AS callDate,
@@ -1152,10 +1181,9 @@ ORDER BY ies.employee_code
                 OR cd_exist.call_number IS NOT NULL
                 OR wt_exist.request_id IS NOT NULL
             )
-            AND (
-                icr.call_number IS NULL
-                OR UPPER(icr.status) = 'FAILED'
-            )
+            """;
+
+    String SLEEPER_CANCELLED_GROUP_BY = """
             GROUP BY
                 ph.case_no,
                 sic.created_at,
@@ -1180,7 +1208,21 @@ ORDER BY ies.employee_code
                 vp.rio,
                 sic.total_offered,
                 cd.final_cancellation_charges
-            """, nativeQuery = true)
+            """;
+
+    /** IBS pending list: cancelled / blocked calls not yet acknowledged by IBS (or FAILED there). */
+    @Query(value = SLEEPER_CANCELLED_SELECT + """
+            AND (
+                icr.call_number IS NULL
+                OR UPPER(icr.status) = 'FAILED'
+            )
+            """ + SLEEPER_CANCELLED_GROUP_BY, nativeQuery = true)
     List<Object[]> getSleeperCancelledInspectionCalls();
+
+    /** IBS completed list: the same cancelled / blocked calls for the given (acknowledged) call numbers. */
+    @Query(value = SLEEPER_CANCELLED_SELECT + """
+            AND sic.call_no IN (:callNos)
+            """ + SLEEPER_CANCELLED_GROUP_BY, nativeQuery = true)
+    List<Object[]> getSleeperCancelledInspectionCallsFor(@Param("callNos") Collection<String> callNos);
 
 }

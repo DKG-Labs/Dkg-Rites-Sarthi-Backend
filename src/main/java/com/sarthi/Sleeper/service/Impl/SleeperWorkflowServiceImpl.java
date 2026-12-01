@@ -62,6 +62,9 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
 
     @Autowired
     private SleeperWorkflowRepository repository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.sarthi.service.CallIeStatusSnapshotService callIeStatusSnapshotService;
     @Autowired
     private SleeperIcNumberSyncService sleeperIcNumberSyncService;
     @Autowired
@@ -1416,6 +1419,9 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
         tx.setCreatedDate(LocalDateTime.now());
 
         SleeperWorkflowTransaction saved = repository.save(tx);
+        if (callIeStatusSnapshotService != null) {
+            callIeStatusSnapshotService.captureFromSleeperTransition(saved);
+        }
 
         // --- Save to sleeper_inspection_complete_details when Sleeper inspection is FINISHED, IC ISSUED, or IC GENERATED ---
         if ("COMPLETED".equalsIgnoreCase(tx.getStatus())

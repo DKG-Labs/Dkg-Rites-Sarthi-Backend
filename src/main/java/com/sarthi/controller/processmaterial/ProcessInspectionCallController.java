@@ -6,10 +6,12 @@ import com.sarthi.dto.po.PoDataForSectionsDto;
 import com.sarthi.entity.rawmaterial.InspectionCall;
 import com.sarthi.entity.processmaterial.ProcessInspectionDetails;
 import com.sarthi.entity.processmaterial.ProcessRmIcMapping;
+import com.sarthi.exception.BusinessException;
 import com.sarthi.exception.ErrorDetails;
 import com.sarthi.repository.rawmaterial.InspectionCallRepository;
 import com.sarthi.repository.processmaterial.ProcessInspectionDetailsRepository;
 import com.sarthi.repository.processmaterial.ProcessRmIcMappingRepository;
+import com.sarthi.service.Impl.ErcCallDuplicateValidator;
 import com.sarthi.service.ProcessInspectionCallService;
 import com.sarthi.service.WorkflowService;
 import com.sarthi.service.PoDataService;
@@ -47,6 +49,9 @@ public class ProcessInspectionCallController {
     @Autowired
     private ProcessRmIcMappingRepository processRmIcMappingRepository;
 
+    @Autowired(required = false)
+    private ErcCallDuplicateValidator ercCallDuplicateValidator;
+
     @Autowired
     private PoDataService poDataService;
 
@@ -75,17 +80,39 @@ public class ProcessInspectionCallController {
             logger.info("Process Details: {}", request.getProcessInspectionDetails());
             logger.info("====================================================");
 
-            // 1️⃣ Save Process inspection call
-            InspectionCall ic = processInspectionCallService.createProcessInspectionCall(
-                    request.getInspectionCall(),
-                    request.getProcessInspectionDetails()
-            );
+            // 1️⃣ Save Process inspection call with concurrency lock
+            InspectionCall ic = ercCallDuplicateValidator != null
+                    ? ercCallDuplicateValidator.executeWithDuplicateLock(
+                            request.getInspectionCall(),
+                            () -> processInspectionCallService.createProcessInspectionCall(
+                                    request.getInspectionCall(),
+                                    request.getProcessInspectionDetails()))
+                    : processInspectionCallService.createProcessInspectionCall(
+                            request.getInspectionCall(),
+                            request.getProcessInspectionDetails()
+                    );
 
 
             logger.info("✅ Process inspection call created successfully with ID: {}", ic.getId());
             return new ResponseEntity<>(
                     ResponseBuilder.getSuccessResponse(ic),
                     HttpStatus.OK
+            );
+
+        } catch (BusinessException e) {
+            ErrorDetails details = e.getErrorDetails();
+            HttpStatus status = (details != null && details.getErrorCode() == AppConstant.RECORD_ALREADY_EXIST)
+                    ? HttpStatus.CONFLICT
+                    : HttpStatus.INTERNAL_SERVER_ERROR;
+            logger.warn("Process inspection call rejected (status={}): {}", status, e.getMessage());
+            ErrorDetails safeDetails = details != null ? details : new ErrorDetails(
+                    AppConstant.INTER_SERVER_ERROR,
+                    AppConstant.ERROR_TYPE_CODE_INTERNAL,
+                    AppConstant.ERROR_TYPE_ERROR,
+                    e.getMessage() != null ? e.getMessage() : "Failed to create Process inspection call");
+            return new ResponseEntity<>(
+                    ResponseBuilder.getErrorResponse(safeDetails),
+                    status
             );
 
         } catch (Exception e) {

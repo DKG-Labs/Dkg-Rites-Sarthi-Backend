@@ -9,6 +9,7 @@ import com.sarthi.util.ResponseBuilder;
 import com.sarthi.exception.ErrorDetails;
 import com.sarthi.constant.AppConstant;
 import com.sarthi.service.FinalInspectionCallService;
+import com.sarthi.service.Impl.ErcCallDuplicateValidator;
 import com.sarthi.service.WorkflowService;
 import com.sarthi.service.PoDataService;
 import com.sarthi.entity.rawmaterial.InspectionCall;
@@ -53,6 +54,9 @@ public class FinalInspectionCallController {
     @Autowired
     private InspectionCallRepository inspectionCallRepository;
 
+    @Autowired(required = false)
+    private ErcCallDuplicateValidator ercCallDuplicateValidator;
+
     @Autowired
     private FinalInspectionDetailsRepository finalInspectionDetailsRepository;
 
@@ -78,11 +82,18 @@ public class FinalInspectionCallController {
         logger.info("Lot Details: {}", request.getFinalLotDetails());
         logger.info("====================================================");
 
-        // 1️⃣ Save Final inspection call
-        InspectionCall ic = finalInspectionCallService.createFinalInspectionCall(
-                request.getInspectionCall(),
-                request.getFinalInspectionDetails(),
-                request.getFinalLotDetails());
+        // 1️⃣ Save Final inspection call with concurrency lock
+        InspectionCall ic = ercCallDuplicateValidator != null
+                ? ercCallDuplicateValidator.executeWithDuplicateLock(
+                        request.getInspectionCall(),
+                        () -> finalInspectionCallService.createFinalInspectionCall(
+                                request.getInspectionCall(),
+                                request.getFinalInspectionDetails(),
+                                request.getFinalLotDetails()))
+                : finalInspectionCallService.createFinalInspectionCall(
+                        request.getInspectionCall(),
+                        request.getFinalInspectionDetails(),
+                        request.getFinalLotDetails());
 
 
         // 3️⃣ Return success response

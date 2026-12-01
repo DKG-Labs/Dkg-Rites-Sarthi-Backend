@@ -65,6 +65,7 @@ public class WorkflowTransition {
     @Column(name = "WORKFLOWSEQUENCE")
     private Integer workflowSequence;
 
+    @Column(name = "rio")
     private String rio;
 
     @Column(name = "SWIFT_CODE")

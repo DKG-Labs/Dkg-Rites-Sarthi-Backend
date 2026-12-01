@@ -322,6 +322,19 @@ public class VendorPoServiceImpl implements VendorPoService {
         }
 
         dto.setPoKey(poHeader.getPoKey());
+        String railwayPrefix = poHeader.getRlyCd();
+        String rawPoNo = poHeader.getPoNo();
+        if (railwayPrefix != null && !railwayPrefix.trim().isEmpty()
+                && rawPoNo != null && !rawPoNo.trim().isEmpty()) {
+            String prefix = railwayPrefix.trim();
+            String poNumber = rawPoNo.trim();
+            String upperPoNumber = poNumber.toUpperCase();
+            dto.setPoNoWithPrefix(upperPoNumber.startsWith(prefix.toUpperCase() + "-")
+                    ? poNumber
+                    : prefix + "-" + poNumber);
+        } else {
+            dto.setPoNoWithPrefix(rawPoNo);
+        }
 
         BigDecimal totalQty = poHeader.getItems().stream()
                 .map(this::exactQty)
@@ -340,6 +353,12 @@ public class VendorPoServiceImpl implements VendorPoService {
                 .toList();
 
         dto.setPoItem(itemDtos);
+        dto.setFinalQtyAcceptedTillNow(itemDtos.stream()
+                .map(item -> item.getAcceptedTillNow() != null ? item.getAcceptedTillNow() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        dto.setQuantityRemaining(itemDtos.stream()
+                .map(item -> item.getDue() != null ? item.getDue() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
 
         return dto;
     }

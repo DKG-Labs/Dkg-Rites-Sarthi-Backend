@@ -72,6 +72,9 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
     private RailIcNumberSyncService railIcNumberSyncService;
     private com.sarthi.notification.sms.CallSmsNotifier callSmsNotifier;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.sarthi.mapping.PlantRioValidator plantRioValidator;
+
     /** Material diversion: consume / release diverted balance. Lazy to avoid a dependency cycle. */
     @org.springframework.beans.factory.annotation.Autowired
     @org.springframework.context.annotation.Lazy
@@ -94,6 +97,7 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
     private com.sarthi.SRailPad.repository.inspectionCall.RailpadFinalIcEditRepository railpadFinalIcEditRepository;
     private com.sarthi.repository.certificate.CertificateStorageRepository certificateStorageRepository;
     private WorkflowDeleteHistoryRepository workflowDeleteHistoryRepository;
+    private com.sarthi.service.CallIeStatusSnapshotService callIeStatusSnapshotService;
 
     @Override
     @Transactional
@@ -1087,6 +1091,9 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
 
         RailWorkflowTransaction saved =
                 railWorkflowTransactionRepository.save(tx);
+        if (callIeStatusSnapshotService != null) {
+            callIeStatusSnapshotService.captureFromRailTransition(saved);
+        }
 
         if (current.getWorkflowId() == 2
                 && "RIO Help Desk".equalsIgnoreCase(current.getNextRole())
@@ -2603,22 +2610,29 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
         String cleanPlantId = plantId.replace(":", "").trim();
         String colonPlantId = plantId.startsWith(":") ? plantId : ":" + cleanPlantId;
 
-        // 2. Fetch main ie user from rail_poi_ie_mapping
-        Optional<RailPoiIeMapping> existingOpt = poiIeMappingRepository.findByPlantIdAndIeType(plantId, "MAIN_IE");
+        String upperCall = callNo.trim().toUpperCase(java.util.Locale.ROOT);
+        boolean isProcessCall = upperCall.startsWith("RPP")
+                || upperCall.startsWith("RP-")
+                || (upperCall.startsWith("RP") && !upperCall.startsWith("RPF") && !upperCall.startsWith("RPR"));
+        String lookupIeType = isProcessCall ? "PROCESS_IE" : "MAIN_IE";
+        String defaultIeTypeLabel = isProcessCall ? "Process IE" : "Main IE";
+
+        // 2. Fetch stage-specific IE user from rail_poi_ie_mapping
+        Optional<RailPoiIeMapping> existingOpt = poiIeMappingRepository.findByPlantIdAndIeType(plantId, lookupIeType);
         if (existingOpt.isEmpty()) {
-            existingOpt = poiIeMappingRepository.findByPlantIdAndIeType(cleanPlantId, "MAIN_IE");
+            existingOpt = poiIeMappingRepository.findByPlantIdAndIeType(cleanPlantId, lookupIeType);
         }
         if (existingOpt.isEmpty()) {
-            existingOpt = poiIeMappingRepository.findByPlantIdAndIeType(colonPlantId, "MAIN_IE");
+            existingOpt = poiIeMappingRepository.findByPlantIdAndIeType(colonPlantId, lookupIeType);
         }
 
         if (existingOpt.isPresent()) {
-            // Plant ID is present: update ie_user_id for this plant
+            // Plant ID is present: update ie_user_id for this plant and stage
             RailPoiIeMapping existing = existingOpt.get();
             existing.setIeUserId(newUserId);
             poiIeMappingRepository.save(existing);
         } else {
-            // Plant ID not present: insert new mapping with selected userId and role Main IE and poiCode from railpad_pincode_poi_mapping
+            // Plant ID not present: insert new mapping with selected userId, stage role, and poiCode from railpad_pincode_poi_mapping
             RailPoiIeMapping mapping = new RailPoiIeMapping();
             String correctPoiCode = resolveRailpadPoiCode(plantId, null);
             if (correctPoiCode == null || correctPoiCode.isBlank()) {
@@ -2635,7 +2649,7 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
             mapping.setPoiCode(correctPoiCode != null ? correctPoiCode : "");
             mapping.setPlantId(colonPlantId);
             mapping.setIeUserId(newUserId);
-            mapping.setIeType("Main IE");
+            mapping.setIeType(defaultIeTypeLabel);
             mapping.setCreatedDate(LocalDateTime.now());
             poiIeMappingRepository.save(mapping);
         }
@@ -2661,6 +2675,10 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
             java.util.Optional<RailPoiIeMapping> existingOpt = poiIeMappingRepository.findById(req.getId());
             if (existingOpt.isPresent()) {
                 RailPoiIeMapping existing = existingOpt.get();
+                String existingPlantId = existing.getPlantId() != null ? existing.getPlantId().trim().replace(":", "") : "";
+                if (!existingPlantId.equalsIgnoreCase(cleanReqPlantId)) {
+                    plantRioValidator.requireRailPlantRio(req.getPlantId());
+                }
                 // Check if updating ieUserId violates single-plant rule for Process IE
                 if (isProcessIe) {
                     List<RailPoiIeMapping> userMappings = poiIeMappingRepository.findByIeUserId(req.getIeUserId());
@@ -2704,6 +2722,9 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
                 }
             }
         }
+
+        // 2a. Block mapping to a plant that has no RIO
+        plantRioValidator.requireRailPlantRio(req.getPlantId());
 
         // 2. Block mapping if plant/POI is already mapped to another IE for Process or Final (Main IE)
         List<RailPoiIeMapping> existingForPlant = poiIeMappingRepository.findMappingsByPlantOrPoiAndIeType(req.getPlantId(), req.getPoiCode(), req.getIeType());

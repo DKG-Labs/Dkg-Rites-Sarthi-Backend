@@ -6,7 +6,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 /**
- * MR (Moment of Resistance) lot rejection rules, bound from {@code sleeper.mr.*} in application.properties.
+ * MR (Moment of Resistance) lot rejection rules. Values match what the MR page sends (compared ignoring case).
+ * <p>
+ * The values are defined here; a {@code sleeper.mr.*} property can still override one if ever needed.
  * <p>
  * A first test can end in "Retest": 2 other sleepers of the same lot are then declared for double testing
  * ({@link #retestTestType}). A {@link #failResult} in double testing rejects the whole lot
@@ -18,15 +20,15 @@ import org.springframework.stereotype.Component;
 public class MrLotRejectionProperties {
 
     /** MR test type of a sample declared for double testing (the retest of 2 other sleepers). */
-    private String retestTestType;
+    private String retestTestType = "Retest";
 
     /** MR test result that counts as a failure. */
-    private String failResult;
+    private String failResult = "Fail";
 
     /** Reason stored on the rejected batch and shown to the IE and the vendor. */
-    private String rejectionReason;
+    private String rejectionReason = "MR test failed in double testing (02 samples)";
 
-    /** The rules have no safe built-in values, so a missing property stops the application at startup. */
+    /** Stops the application at startup if an override blanks out one of the rules. */
     @PostConstruct
     void validate() {
         if (isBlank(retestTestType) || isBlank(failResult) || isBlank(rejectionReason)) {

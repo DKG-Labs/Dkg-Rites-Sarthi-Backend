@@ -25,7 +25,11 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
     String RAIL_CM_CALLS_SELECT = """
         SELECT
             rc.call_no AS callNumber,
-            CASE WHEN rc.call_no LIKE 'RPP%' THEN 'Rail Pad - Process' ELSE 'Rail Pad - Final' END AS productAndStageOfInspection,
+            CASE
+                WHEN rc.call_no LIKE 'RPP%' OR (rc.call_no LIKE 'RP%' AND rc.call_no NOT LIKE 'RPF%' AND rc.call_no NOT LIKE 'RPR%')
+                    THEN 'Rail Pad - Process'
+                ELSE 'Rail Pad - Final'
+            END AS productAndStageOfInspection,
             CONCAT(rc.po_no, CASE WHEN rc.po_sr IS NOT NULL AND TRIM(rc.po_sr) <> '' THEN CONCAT('-', rc.po_sr) ELSE '' END) AS poNumber,
             (SELECT pi.delivery_date FROM po_header ph JOIN po_item pi ON pi.po_header_id = ph.id
               WHERE (ph.po_no COLLATE utf8mb4_unicode_ci = rc.po_no COLLATE utf8mb4_unicode_ci
@@ -48,7 +52,16 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
             rc.created_at AS callDate,
             CONCAT(ie.full_name, ' - ', ie.employee_code) AS ieName,
             CONCAT(cm.employee_code, ' - ', cm.full_name) AS cmName,
-            lw.rio AS ritesRio,
+            COALESCE(
+                NULLIF(TRIM(lw.rio), ''),
+                (SELECT NULLIF(TRIM(w_rio.rio), '')
+                 FROM rail_workflow_transaction w_rio
+                 WHERE w_rio.request_id COLLATE utf8mb4_unicode_ci = rc.call_no COLLATE utf8mb4_unicode_ci
+                   AND w_rio.rio IS NOT NULL AND TRIM(w_rio.rio) <> ''
+                 ORDER BY w_rio.workflow_transition_id DESC
+                 LIMIT 1),
+                NULLIF(TRIM(ie.rio), '')
+            ) AS ritesRio,
             CASE
                 WHEN lw.action IS NULL OR lw.action = 'CREATED' THEN 'Pending for Call Desk Verification'
                 WHEN lw.action IN ('VERIFY', 'RIO_VERIFIED') THEN 'Pending - Assigned to IE'
@@ -80,8 +93,13 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
         LEFT JOIN user_master ie ON ie.userid = COALESCE(
             la.assigned_to_user,
             (SELECT rpm.ie_user_id FROM rail_poi_ie_mapping rpm
-              WHERE rpm.plant_id COLLATE utf8mb4_unicode_ci = rc.plant_id COLLATE utf8mb4_unicode_ci
-                AND rpm.ie_type = 'Main IE' LIMIT 1))
+              WHERE REPLACE(rpm.plant_id, ':', '') COLLATE utf8mb4_unicode_ci = REPLACE(rc.plant_id, ':', '') COLLATE utf8mb4_unicode_ci
+                AND UPPER(REPLACE(rpm.ie_type, ' ', '_')) = CASE
+                    WHEN rc.call_no LIKE 'RPP%' OR (rc.call_no LIKE 'RP%' AND rc.call_no NOT LIKE 'RPF%' AND rc.call_no NOT LIKE 'RPR%')
+                        THEN 'PROCESS_IE'
+                    ELSE 'MAIN_IE'
+                END
+              LIMIT 1))
         LEFT JOIN user_master cm ON cm.userid = ie.controlling_manager_id
         LEFT JOIN (
             SELECT DISTINCT wa.request_id COLLATE utf8mb4_unicode_ci AS rid
@@ -247,7 +265,8 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
     @Query("SELECT c FROM RailInspectionCall c JOIN RailProcessCallDetails d ON d.inspectionCall.id = c.id WHERE c.callType = 'PROCESS' AND c.railPadType = :railPadType AND d.drawingNo = :drawingNo AND REPLACE(c.plantId, ':', '') = REPLACE(:plantId, ':', '')")
     List<RailInspectionCall> findProcessCallsByTypeAndDrawingAndPlant(@Param("railPadType") String railPadType, @Param("drawingNo") String drawingNo, @Param("plantId") String plantId);
 
-    @Query(value = """
+    /** IBS row of a cancelled / blocked Rail Pad call; the IBS filter goes between this and {@link #RAILPAD_CANCELLED_GROUP_BY}. */
+    String RAILPAD_CANCELLED_SELECT = """
             SELECT
                 COALESCE(ph.case_no, '')                                AS caseNumber,
                 DATE(ic.created_at)                                     AS callDate,
@@ -389,10 +408,9 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
                 OR cd_exist.call_number IS NOT NULL
                 OR wt_exist.request_id IS NOT NULL
             )
-            AND (
-                icr.call_number IS NULL
-                OR UPPER(icr.status) = 'FAILED'
-            )
+            """;
+
+    String RAILPAD_CANCELLED_GROUP_BY = """
             GROUP BY
                 ph.case_no,
                 ic.created_at,
@@ -422,6 +440,20 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
                 cd.calculated_charges,
                 vfl_c.liability_type,
                 vfl_c.amount
-            """, nativeQuery = true)
+            """;
+
+    /** IBS pending list: cancelled / blocked calls not yet acknowledged by IBS (or FAILED there). */
+    @Query(value = RAILPAD_CANCELLED_SELECT + """
+            AND (
+                icr.call_number IS NULL
+                OR UPPER(icr.status) = 'FAILED'
+            )
+            """ + RAILPAD_CANCELLED_GROUP_BY, nativeQuery = true)
     List<Object[]> getRailpadCancelledInspectionCalls();
+
+    /** IBS completed list: the same cancelled / blocked calls for the given (acknowledged) call numbers. */
+    @Query(value = RAILPAD_CANCELLED_SELECT + """
+            AND ic.call_no IN (:callNos)
+            """ + RAILPAD_CANCELLED_GROUP_BY, nativeQuery = true)
+    List<Object[]> getRailpadCancelledInspectionCallsFor(@Param("callNos") java.util.Collection<String> callNos);
 }

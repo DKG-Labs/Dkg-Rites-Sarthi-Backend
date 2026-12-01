@@ -31,9 +31,15 @@ public class ExceptionHelper {
 
     @ExceptionHandler(value = { BusinessException.class })
     public ResponseEntity<Object> handleBusinessException(BusinessException ex, WebRequest request) {
-        ex.printStackTrace();
-        return new ResponseEntity<Object>(ResponseBuilder.getErrorResponse(ex.getErrorDetails()),
-                HttpStatus.INTERNAL_SERVER_ERROR);
+        HttpStatus status = HttpStatus.INTERNAL_SERVER_ERROR;
+        if (ex.getErrorDetails() != null
+                && ex.getErrorDetails().getErrorCode() == AppConstant.RECORD_ALREADY_EXIST) {
+            status = HttpStatus.CONFLICT;
+            logger.warn("Business conflict: {}", ex.getMessage());
+        } else {
+            ex.printStackTrace();
+        }
+        return new ResponseEntity<Object>(ResponseBuilder.getErrorResponse(ex.getErrorDetails()), status);
     }
 
     @ExceptionHandler(value = { FilesNotFoundException.class })

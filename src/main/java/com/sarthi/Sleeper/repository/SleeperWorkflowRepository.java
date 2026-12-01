@@ -993,6 +993,12 @@ AND t.workflowTransitionId = (
             + "('GENERATE_IC', 'IC_GENERATION', 'DSC_SIGN_IC', 'DSC_SIGN', 'IC_ISSUE', 'ISSUE_IC', 'SEND_CALL_TO_IBS')")
     long countIcIssuedActions(@org.springframework.data.repository.query.Param("requestId") String requestId);
 
+    /** Number of workflow rows of this request whose action (case-insensitive) is one of the given upper-case actions. */
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(w) FROM SleeperWorkflowTransaction w WHERE w.requestId = :requestId "
+            + "AND UPPER(w.action) IN :actions")
+    long countByRequestIdAndActionIn(@org.springframework.data.repository.query.Param("requestId") String requestId,
+                                     @org.springframework.data.repository.query.Param("actions") java.util.Collection<String> actions);
+
     /** Users the call was assigned to, latest first (first entry = IE handling the call now). */
     @org.springframework.data.jpa.repository.Query("SELECT w.assignedToUser FROM SleeperWorkflowTransaction w WHERE w.requestId = :requestId "
             + "AND w.assignedToUser IS NOT NULL ORDER BY w.workflowTransitionId DESC")

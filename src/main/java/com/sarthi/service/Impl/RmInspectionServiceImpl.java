@@ -78,6 +78,9 @@ public class RmInspectionServiceImpl implements RmInspectionService {
     @Autowired
     private com.sarthi.repository.rawmaterial.RmHeatQuantityRepository heatQuantityRepository;
 
+    @Autowired(required = false)
+    private com.sarthi.service.CallIeStatusSnapshotService callIeStatusSnapshotService;
+
     @Autowired
     private AzureBlobStorageService azureBlobStorageService;
 
@@ -143,6 +146,11 @@ public class RmInspectionServiceImpl implements RmInspectionService {
                     .orElseThrow(() -> new IllegalArgumentException("Inspection call not found: " + callNo));
             inspectionCall.setStatus("COMPLETED");
             inspectionCallRepository.save(inspectionCall);
+            if (callIeStatusSnapshotService != null) {
+                callIeStatusSnapshotService.captureFromErcInspectionService(
+                        callNo, "Raw Material", com.sarthi.service.CallIeStatusSnapshotService.EVENT_FINISHED,
+                        userId, "RM_INSPECTION", null);
+            }
             logger.info("Updated inspection call status to COMPLETED for call: {}", callNo);
 
             logger.info("RM inspection saved successfully for call: {}", callNo);
@@ -205,6 +213,11 @@ public class RmInspectionServiceImpl implements RmInspectionService {
             }
 
             // NOTE: Do NOT update inspection call status - it remains as is
+            if (callIeStatusSnapshotService != null) {
+                callIeStatusSnapshotService.captureFromErcInspectionService(
+                        callNo, "Raw Material", com.sarthi.service.CallIeStatusSnapshotService.EVENT_PAUSED,
+                        userId, "RM_INSPECTION", null);
+            }
             logger.info("RM inspection data saved (paused) for call: {}", callNo);
             return "Raw Material Inspection data saved successfully";
         } finally {

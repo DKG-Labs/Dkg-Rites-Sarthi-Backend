@@ -1062,7 +1062,7 @@ public class CallLetterServiceImpl implements CallLetterService {
                         String itemUom = pi.getUom().trim();
                         dto.setUom(itemUom);
                         if (sleeperQtyUomProperties.isMeasuredUom(itemUom)) {
-                            // Measured UOM (configured in sleeper.qty.measured-uoms): the call qty is the declared offered qty
+                            // Measured UOM (listed in SleeperQtyUomProperties.measuredUoms): the call qty is the declared offered qty
                             dto.setCallUnit(itemUom);
                             String offeredQty = com.sarthi.Sleeper.util.SleeperQtyUtil.plain(sleeperCall.getTotalOffered());
                             if (offeredQty != null) {

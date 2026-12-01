@@ -68,7 +68,8 @@ public class FinalDepthOfDecarburizationServiceImpl implements FinalDepthOfDecar
         final FinalDepthOfDecarburization savedTest = test;
 
         // ✅ UPSERT PATTERN: Update existing samples or insert new ones
-        if (request.getSamples() != null && !request.getSamples().isEmpty()) {
+        // An empty list clears all saved samples (lot emptied on screen / by Excel upload); null leaves them as they are
+        if (request.getSamples() != null) {
             List<FinalDepthOfDecarburizationSample> existingSamples =
                 sampleRepository.findByFinalDepthOfDecarburizationId(savedTest.getId());
 

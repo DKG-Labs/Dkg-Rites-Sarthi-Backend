@@ -32,6 +32,12 @@ public class mappingImpl implements mappingService {
 
         private final VendorPlantRepository vendorPlantRepository;
 
+        private final com.sarthi.mapping.PlantRioValidator plantRioValidator;
+
+        private static String trimOrNull(String s) {
+            return s == null ? null : s.trim();
+        }
+
         @Override
         public SleeperPoiIeMappingResDto createMapping(
                 SleeperPoiIeMappingReqDto req) {
@@ -79,6 +85,9 @@ public class mappingImpl implements mappingService {
                 java.util.Optional<SleeperPoiIeMapping> existingOpt = repository.findById(req.getId());
                 if (existingOpt.isPresent()) {
                     SleeperPoiIeMapping existing = existingOpt.get();
+                    if (!java.util.Objects.equals(trimOrNull(existing.getPlantId()), trimOrNull(req.getPlantId()))) {
+                        plantRioValidator.requireSleeperPlantRio(req.getPlantId());
+                    }
                     existing.setPoiCode(req.getPoiCode());
                     existing.setPlantId(req.getPlantId());
                     existing.setIeUserId(um.getUserId());
@@ -94,6 +103,8 @@ public class mappingImpl implements mappingService {
                             .build();
                 }
             }
+
+            plantRioValidator.requireSleeperPlantRio(req.getPlantId());
 
             if (req.getIeType() != null && (req.getIeType().equalsIgnoreCase("Main IE") || req.getIeType().toUpperCase().contains("MAIN"))) {
                 List<SleeperPoiIeMapping> existingMains = repository.findMainIeMappingsByPlantOrPoi(req.getPlantId(), req.getPoiCode());
@@ -230,6 +241,9 @@ public class mappingImpl implements mappingService {
 
             throw new RuntimeException("Invalid IE Type");
         }
+
+        // Whole request is for one plant: block before any employee is processed
+        plantRioValidator.requireSleeperPlantRio(req.getPlantId());
 
 
         for(String employeeCode : req.getEmployeeCodes()) {
