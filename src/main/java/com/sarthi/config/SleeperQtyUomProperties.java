@@ -8,11 +8,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Sleeper quantity UOM rules, bound from {@code sleeper.qty.*} in application.properties.
+ * Sleeper quantity UOM rules.
  * <p>
  * A "measured" UOM (e.g. running metres) is one whose call quantity is the declared, possibly fractional,
- * offered quantity instead of a count of sleepers or sets. The list mirrors QTY_UOM_RULES aliases in the
- * Sleeper frontend. When the property is missing the list is empty and every UOM keeps its existing behaviour.
+ * offered quantity instead of a count of sleepers or sets. Keep the list in sync with QTY_UOM_RULES aliases
+ * in the Sleeper frontend (constants.js).
+ * <p>
+ * The values are defined here; a {@code sleeper.qty.*} property can still override them if ever needed.
  */
 @Data
 @Component
@@ -20,7 +22,11 @@ import java.util.List;
 public class SleeperQtyUomProperties {
 
     /** UOM spellings treated as measured quantities (compared ignoring case and extra spaces). */
-    private List<String> measuredUoms = new ArrayList<>();
+    private List<String> measuredUoms = new ArrayList<>(List.of(
+            "rmt", "r.m.t", "r.m.t.",
+            "mtr", "mtr.", "mtrs", "mtrs.",
+            "mts", "mts.",
+            "running metre", "running meter", "running metres", "running meters"));
 
     /** True when the given UOM is one of the configured measured UOMs. */
     public boolean isMeasuredUom(String uom) {

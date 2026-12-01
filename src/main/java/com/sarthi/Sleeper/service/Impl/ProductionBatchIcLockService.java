@@ -23,13 +23,19 @@ import java.util.stream.Collectors;
 /**
  * Final IC batch lock: a production batch stays open (unlock / modify / delete) until a Final IC
  * is issued on any call of the same plant that offered it; after that it is locked for good.
- * "IC issued" uses the same action list as the IC number freeze (SleeperWorkflowRepository.countIcIssuedActions).
+ * "IC issued" means the IC was actually generated / signed / sent to IBS ({@link #IC_ISSUED_ACTIONS}).
+ * IC_ISSUE / ISSUE_IC are not counted: they only move the call to the issuance queue (status PENDING),
+ * so the batch must still be open at that point.
  */
 @Service
 public class ProductionBatchIcLockService {
 
     /** Workflow module id of Production Declaration (same value the production declaration workflow is started with). */
     public static final Long PRODUCTION_DECLARATION_MODULE_ID = 11L;
+
+    /** Workflow actions (upper case) that mean the Final IC has actually been issued for a call. */
+    public static final Set<String> IC_ISSUED_ACTIONS = Set.of(
+            "GENERATE_IC", "IC_GENERATION", "DSC_SIGN_IC", "DSC_SIGN", "SEND_CALL_TO_IBS");
 
     @Autowired
     private ProductionDeclarationRepository productionDeclarationRepository;
@@ -50,7 +56,8 @@ public class ProductionBatchIcLockService {
      */
     public Optional<String> findIssuedIcCallNo(ProductionDeclaration pd) {
         return findCallNosForDeclaration(pd).stream()
-                .filter(callNo -> sleeperWorkflowRepository.countIcIssuedActions(callNo) > 0)
+                .filter(callNo -> sleeperWorkflowRepository
+                        .countByRequestIdAndActionIn(callNo, IC_ISSUED_ACTIONS) > 0)
                 .findFirst();
     }
 

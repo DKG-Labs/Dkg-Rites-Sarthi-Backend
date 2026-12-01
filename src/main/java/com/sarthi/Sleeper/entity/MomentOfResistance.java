@@ -55,7 +55,7 @@ public class MomentOfResistance {
         @Column(name = "updated_date")
         private LocalDateTime updatedDate;
 
-        /** Fresh (first test) or Retest (double testing of 2 other sleepers); see sleeper.mr.retest-test-type */
+        /** Fresh (first test) or Retest (double testing of 2 other sleepers); see MrLotRejectionProperties.retestTestType */
         @Column(name = "mr_test_type")
         private String mrTestType;
 
