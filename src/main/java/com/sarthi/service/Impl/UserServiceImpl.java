@@ -1110,11 +1110,6 @@ public class UserServiceImpl implements UserService {
 
         loginOtpRepository.save(loginOtp);
 
-        // Logged in with the real SMS code while 123456 was also allowed: the SMS arrived, so SMS works again
-        if (smsCodeMatch && Boolean.TRUE.equals(loginOtp.getDefaultAllowed())) {
-            otpService.smsCodeWorked();
-        }
-
 
         // ============================================================
         // FROM HERE:

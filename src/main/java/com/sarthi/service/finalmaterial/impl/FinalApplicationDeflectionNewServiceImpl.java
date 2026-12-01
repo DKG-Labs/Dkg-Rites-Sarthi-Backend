@@ -76,7 +76,8 @@ public class FinalApplicationDeflectionNewServiceImpl implements FinalApplicatio
         inspection = applicationDeflectionRepository.save(inspection);
 
         // ✅ UPSERT PATTERN: Update existing samples or insert new ones
-        if (request.getSamples() != null && !request.getSamples().isEmpty()) {
+        // An empty list clears all saved samples (lot emptied on screen / by Excel upload); null leaves them as they are
+        if (request.getSamples() != null) {
             final FinalApplicationDeflection finalInspection = inspection;
 
             // Fetch existing samples for this inspection

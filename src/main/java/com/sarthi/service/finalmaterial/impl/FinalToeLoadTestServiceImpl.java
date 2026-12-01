@@ -81,7 +81,8 @@ public class FinalToeLoadTestServiceImpl implements FinalToeLoadTestService {
         test = toeLoadTestRepository.save(test);
 
         // ✅ UPSERT PATTERN: Update existing samples or insert new ones
-        if (request.getSamples() != null && !request.getSamples().isEmpty()) {
+        // An empty list clears all saved samples (lot emptied on screen / by Excel upload); null leaves them as they are
+        if (request.getSamples() != null) {
             final FinalToeLoadTest finalTest = test;
 
             // Fetch existing samples for this test

@@ -1110,9 +1110,37 @@ public class IbsServiceImpl implements IbsService {
             }
         });
 
+        // Cancelled / blocked calls already acknowledged by IBS: same rows as the pending list, not the fallback stub
+        CompletableFuture<List<IbsInspectionDto>> f7 = CompletableFuture.supplyAsync(() -> {
+            try {
+                return mapResult(railInspectionCallRepository.getRailpadCancelledInspectionCallsFor(targetCallNumbers), "RAILPAD");
+            } catch (Exception e) {
+                log.error("Error fetching Railpad cancelled completed inspection calls: {}", e.getMessage(), e);
+                return Collections.emptyList();
+            }
+        });
+
+        CompletableFuture<List<IbsInspectionDto>> f8 = CompletableFuture.supplyAsync(() -> {
+            try {
+                return mapResult(sleeperInspectionCallRepository.getSleeperCancelledInspectionCallsFor(targetCallNumbers), "SLEEPER");
+            } catch (Exception e) {
+                log.error("Error fetching Sleeper cancelled completed inspection calls: {}", e.getMessage(), e);
+                return Collections.emptyList();
+            }
+        });
+
+        CompletableFuture<List<IbsInspectionDto>> f9 = CompletableFuture.supplyAsync(() -> {
+            try {
+                return mapResult(inspectionCallsRepository.getErcCancelledInspectionCallsFor(targetCallNumbers), "ERC");
+            } catch (Exception e) {
+                log.error("Error fetching ERC cancelled completed inspection calls: {}", e.getMessage(), e);
+                return Collections.emptyList();
+            }
+        });
+
         List<IbsInspectionDto> rawList = new ArrayList<>();
         try {
-            CompletableFuture.allOf(f1, f2, f3, f4, f5, f6).join();
+            CompletableFuture.allOf(f1, f2, f3, f4, f5, f6, f7, f8, f9).join();
             log.debug("[IBS completed] step 6 product queries done at {} ms", System.currentTimeMillis() - tBuild);
             rawList.addAll(f1.get());
             rawList.addAll(f2.get());
@@ -1120,6 +1148,9 @@ public class IbsServiceImpl implements IbsService {
             rawList.addAll(f4.get());
             rawList.addAll(f5.get());
             rawList.addAll(f6.get());
+            rawList.addAll(f7.get());
+            rawList.addAll(f8.get());
+            rawList.addAll(f9.get());
         } catch (Exception e) {
             log.error("Error aggregating completed IBS inspection calls: {}", e.getMessage(), e);
         }
@@ -1139,8 +1170,9 @@ public class IbsServiceImpl implements IbsService {
                 uniqueCalls.put(callNo, dto);
             } else {
                 IbsInspectionDto existing = uniqueCalls.get(callNo);
-                if ((existing.getCaseNumber() == null || existing.getCaseNumber().trim().isEmpty())
-                        && (dto.getCaseNumber() != null && !dto.getCaseNumber().trim().isEmpty())) {
+                boolean cancelledOverOpen = "C".equalsIgnoreCase(dto.getCallStatus()) && !"C".equalsIgnoreCase(existing.getCallStatus());
+                if (cancelledOverOpen || ((existing.getCaseNumber() == null || existing.getCaseNumber().trim().isEmpty())
+                        && (dto.getCaseNumber() != null && !dto.getCaseNumber().trim().isEmpty()))) {
                     uniqueCalls.put(callNo, dto);
                 }
             }
@@ -1208,7 +1240,10 @@ public class IbsServiceImpl implements IbsService {
                 matchedRegIds.add(reg.getId());
                 dto.setSrNo(reg.getSrNo());
                 dto.setIbsStatus(reg.getStatus());
-                dto.setCallStatus(reg.getStatus() != null ? reg.getStatus() : "SUCCESS");
+                // A cancelled call keeps call status "C"; the IBS acknowledgement is in ibsStatus
+                if (!"C".equalsIgnoreCase(dto.getCallStatus())) {
+                    dto.setCallStatus(reg.getStatus() != null ? reg.getStatus() : "SUCCESS");
+                }
                 dto.setReason(reg.getReason());
                 dto.setVersion(reg.getVersion());
                 dto.setBillingStatus(reg.getBillingStatus());
@@ -3276,7 +3311,15 @@ public class IbsServiceImpl implements IbsService {
             double offeredKg = ("P".equalsIgnoreCase(d.getTypeOfCall()) && kgPerPiece == 1.088) ? 1.14 : kgPerPiece;
             d.setQuantityOffered(piecesToMt(d.getQuantityOffered(), offeredKg));
             d.setQuantityPassed(piecesToMt(d.getQuantityPassed(), kgPerPiece));
-            d.setQuantityRejected(piecesToMt(d.getQuantityRejected(), kgPerPiece));
+            boolean anyRejected = d.getQuantityRejected() != null && d.getQuantityRejected() > 0;
+            if ("P".equalsIgnoreCase(d.getTypeOfCall()) && anyRejected) {
+                // Like the Process IC: rejected MT = offered (processed) MT - passed MT, so the MT figures add up
+                double offeredMt = d.getQuantityOffered() == null ? 0.0 : d.getQuantityOffered();
+                double passedMt = d.getQuantityPassed() == null ? 0.0 : d.getQuantityPassed();
+                d.setQuantityRejected(Math.max(0.0, Math.round((offeredMt - passedMt) * 1000.0) / 1000.0));
+            } else {
+                d.setQuantityRejected(piecesToMt(d.getQuantityRejected(), kgPerPiece));
+            }
         }
     }
 

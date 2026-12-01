@@ -1051,7 +1051,8 @@ ORDER BY ies.employee_code
     SleeperIcProjection getSleeperIcData(
             @Param("callNo") String callNo);
 
-    @Query(value = """
+    /** IBS row of a cancelled / blocked Sleeper call; the IBS filter goes between this and {@link #SLEEPER_CANCELLED_GROUP_BY}. */
+    String SLEEPER_CANCELLED_SELECT = """
             SELECT
                 COALESCE(ph.case_no, '')                                AS caseNumber,
                 DATE(sic.created_at)                                    AS callDate,
@@ -1180,10 +1181,9 @@ ORDER BY ies.employee_code
                 OR cd_exist.call_number IS NOT NULL
                 OR wt_exist.request_id IS NOT NULL
             )
-            AND (
-                icr.call_number IS NULL
-                OR UPPER(icr.status) = 'FAILED'
-            )
+            """;
+
+    String SLEEPER_CANCELLED_GROUP_BY = """
             GROUP BY
                 ph.case_no,
                 sic.created_at,
@@ -1208,7 +1208,21 @@ ORDER BY ies.employee_code
                 vp.rio,
                 sic.total_offered,
                 cd.final_cancellation_charges
-            """, nativeQuery = true)
+            """;
+
+    /** IBS pending list: cancelled / blocked calls not yet acknowledged by IBS (or FAILED there). */
+    @Query(value = SLEEPER_CANCELLED_SELECT + """
+            AND (
+                icr.call_number IS NULL
+                OR UPPER(icr.status) = 'FAILED'
+            )
+            """ + SLEEPER_CANCELLED_GROUP_BY, nativeQuery = true)
     List<Object[]> getSleeperCancelledInspectionCalls();
+
+    /** IBS completed list: the same cancelled / blocked calls for the given (acknowledged) call numbers. */
+    @Query(value = SLEEPER_CANCELLED_SELECT + """
+            AND sic.call_no IN (:callNos)
+            """ + SLEEPER_CANCELLED_GROUP_BY, nativeQuery = true)
+    List<Object[]> getSleeperCancelledInspectionCallsFor(@Param("callNos") Collection<String> callNos);
 
 }

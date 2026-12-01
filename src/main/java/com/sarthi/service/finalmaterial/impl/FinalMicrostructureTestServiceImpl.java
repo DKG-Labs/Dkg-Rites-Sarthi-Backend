@@ -65,7 +65,8 @@ public class FinalMicrostructureTestServiceImpl implements FinalMicrostructureTe
         test = repository.save(test);
         final FinalMicrostructureTest savedTest = test;
 
-        if (request.getSamples() != null && !request.getSamples().isEmpty()) {
+        // An empty list clears all saved samples (lot emptied on screen / by Excel upload); null leaves them as they are
+        if (request.getSamples() != null) {
             List<FinalMicrostructureSample> existingSamples =
                     sampleRepository.findByFinalMicrostructureTestId(savedTest.getId());
 

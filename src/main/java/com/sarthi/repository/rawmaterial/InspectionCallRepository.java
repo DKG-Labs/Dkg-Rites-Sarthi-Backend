@@ -3256,7 +3256,8 @@ WHERE UPPER(ic.status) IN ('SEND_CALL_TO_IBS', 'SENT_TO_IBS')
             """, nativeQuery = true)
     List<Object[]> getPoOpenCalls(@Param("poNo") String poNo);
 
-    @Query(value = """
+    /** IBS row of a cancelled / blocked ERC call; the IBS filter goes between this and {@link #ERC_CANCELLED_GROUP_BY}. */
+    String ERC_CANCELLED_SELECT = """
             SELECT
                 COALESCE(ph.case_no, '')                                AS caseNumber,
                 DATE(ic.created_at)                                     AS callDate,
@@ -3382,10 +3383,9 @@ WHERE UPPER(ic.status) IN ('SEND_CALL_TO_IBS', 'SENT_TO_IBS')
                 OR cd_exist.call_number IS NOT NULL
                 OR wt_exist.requestid IS NOT NULL
             )
-            AND (
-                icr.call_number IS NULL
-                OR UPPER(icr.status) = 'FAILED'
-            )
+            """;
+
+    String ERC_CANCELLED_GROUP_BY = """
             GROUP BY
                 ph.case_no,
                 ic.created_at,
@@ -3414,8 +3414,22 @@ WHERE UPPER(ic.status) IN ('SEND_CALL_TO_IBS', 'SENT_TO_IBS')
                 cd.calculated_charges,
                 wt_latest.rio,
                 ic.id
-            """, nativeQuery = true)
+            """;
+
+    /** IBS pending list: cancelled / blocked calls not yet acknowledged by IBS (or FAILED there). */
+    @Query(value = ERC_CANCELLED_SELECT + """
+            AND (
+                icr.call_number IS NULL
+                OR UPPER(icr.status) = 'FAILED'
+            )
+            """ + ERC_CANCELLED_GROUP_BY, nativeQuery = true)
     List<Object[]> getErcCancelledInspectionCalls();
+
+    /** IBS completed list: the same cancelled / blocked calls for the given (acknowledged) call numbers. */
+    @Query(value = ERC_CANCELLED_SELECT + """
+            AND ic.ic_number IN (:callNos)
+            """ + ERC_CANCELLED_GROUP_BY, nativeQuery = true)
+    List<Object[]> getErcCancelledInspectionCallsFor(@Param("callNos") java.util.Collection<String> callNos);
 
 }
 

@@ -265,7 +265,8 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
     @Query("SELECT c FROM RailInspectionCall c JOIN RailProcessCallDetails d ON d.inspectionCall.id = c.id WHERE c.callType = 'PROCESS' AND c.railPadType = :railPadType AND d.drawingNo = :drawingNo AND REPLACE(c.plantId, ':', '') = REPLACE(:plantId, ':', '')")
     List<RailInspectionCall> findProcessCallsByTypeAndDrawingAndPlant(@Param("railPadType") String railPadType, @Param("drawingNo") String drawingNo, @Param("plantId") String plantId);
 
-    @Query(value = """
+    /** IBS row of a cancelled / blocked Rail Pad call; the IBS filter goes between this and {@link #RAILPAD_CANCELLED_GROUP_BY}. */
+    String RAILPAD_CANCELLED_SELECT = """
             SELECT
                 COALESCE(ph.case_no, '')                                AS caseNumber,
                 DATE(ic.created_at)                                     AS callDate,
@@ -407,10 +408,9 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
                 OR cd_exist.call_number IS NOT NULL
                 OR wt_exist.request_id IS NOT NULL
             )
-            AND (
-                icr.call_number IS NULL
-                OR UPPER(icr.status) = 'FAILED'
-            )
+            """;
+
+    String RAILPAD_CANCELLED_GROUP_BY = """
             GROUP BY
                 ph.case_no,
                 ic.created_at,
@@ -440,6 +440,20 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
                 cd.calculated_charges,
                 vfl_c.liability_type,
                 vfl_c.amount
-            """, nativeQuery = true)
+            """;
+
+    /** IBS pending list: cancelled / blocked calls not yet acknowledged by IBS (or FAILED there). */
+    @Query(value = RAILPAD_CANCELLED_SELECT + """
+            AND (
+                icr.call_number IS NULL
+                OR UPPER(icr.status) = 'FAILED'
+            )
+            """ + RAILPAD_CANCELLED_GROUP_BY, nativeQuery = true)
     List<Object[]> getRailpadCancelledInspectionCalls();
+
+    /** IBS completed list: the same cancelled / blocked calls for the given (acknowledged) call numbers. */
+    @Query(value = RAILPAD_CANCELLED_SELECT + """
+            AND ic.call_no IN (:callNos)
+            """ + RAILPAD_CANCELLED_GROUP_BY, nativeQuery = true)
+    List<Object[]> getRailpadCancelledInspectionCallsFor(@Param("callNos") java.util.Collection<String> callNos);
 }
