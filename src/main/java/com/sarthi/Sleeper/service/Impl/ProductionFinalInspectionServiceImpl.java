@@ -95,6 +95,9 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private ProductionBatchIcLockService productionBatchIcLockService;
+
 
     /*  @Override
       public void saveInspection(InspectionSaveRequestDto dto) {
@@ -150,6 +153,8 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
     @Transactional
     @Override
     public void saveInspection(InspectionSaveRequestDto dto) {
+        // Final IC lock: no test results may be changed once the batch's Final IC is issued.
+        productionBatchIcLockService.assertEditable(dto.getBatchId());
         try {
             InspectionModule module = moduleRepository
                     .findById(dto.getModuleId())
@@ -436,6 +441,9 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
     @Transactional
     @Override
     public void updateInspection(InspectionSaveRequestDto dto) {
+
+        // Final IC lock: no test results may be changed once the batch's Final IC is issued.
+        productionBatchIcLockService.assertEditable(dto.getBatchId());
 
         InspectionModule module = moduleRepository
                 .findById(dto.getModuleId())
