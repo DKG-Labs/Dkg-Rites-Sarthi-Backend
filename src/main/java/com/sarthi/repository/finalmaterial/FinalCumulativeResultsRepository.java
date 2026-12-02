@@ -602,14 +602,25 @@ public interface FinalCumulativeResultsRepository extends JpaRepository<FinalCum
                 CAST(COALESCE(f.book_no, '') AS CHAR)                   AS bkNumber,
                 CAST(COALESCE(f.set_no, '') AS CHAR)                    AS setNumber,
                 DATE(f.created_at)                                      AS icDate,
-                COALESCE(fr.offered_qty, 0)                             AS quantityOffered,
+                -- Quantities as printed on the IC (final_ic_edit QTY_NOW_*, Nos, may be edited by the IE);
+                -- when the IC has no number there, the inspection results as before
                 COALESCE(
+                    (CASE WHEN REPLACE(TRIM(f.qty_now_offered), ',', '') REGEXP '^[0-9]+([.][0-9]+)?$'
+                          THEN CAST(REPLACE(TRIM(f.qty_now_offered), ',', '') AS DECIMAL(18,3)) END),
+                    fr.offered_qty,
+                    0
+                ) AS quantityOffered,
+                COALESCE(
+                    (CASE WHEN REPLACE(TRIM(f.qty_now_passed), ',', '') REGEXP '^[0-9]+([.][0-9]+)?$'
+                          THEN CAST(REPLACE(TRIM(f.qty_now_passed), ',', '') AS DECIMAL(18,3)) END),
                     NULLIF(fr.total_accepted, 0),
                     (SELECT fid.total_accepted_qty FROM final_inspection_details fid WHERE fid.ic_id = ic.id ORDER BY fid.id DESC LIMIT 1),
                     (SELECT COALESCE(fid.total_offered_qty, icd_sub.call_qty) FROM inspection_call_details icd_sub LEFT JOIN final_inspection_details fid ON fid.ic_id = ic.id WHERE icd_sub.inspection_call_no = ic.ic_number ORDER BY icd_sub.id DESC LIMIT 1),
                     0
                 ) AS quantityPassed,
                 COALESCE(
+                    (CASE WHEN REPLACE(TRIM(f.qty_now_rejected), ',', '') REGEXP '^[0-9]+([.][0-9]+)?$'
+                          THEN CAST(REPLACE(TRIM(f.qty_now_rejected), ',', '') AS DECIMAL(18,3)) END),
                     NULLIF(fr.total_rejected, 0),
                     (SELECT fid.total_rejected_qty FROM final_inspection_details fid WHERE fid.ic_id = ic.id ORDER BY fid.id DESC LIMIT 1),
                     0
@@ -723,6 +734,9 @@ public interface FinalCumulativeResultsRepository extends JpaRepository<FinalCum
                 fr.offered_qty,
                 fr.total_accepted,
                 fr.total_rejected,
+                f.qty_now_offered,
+                f.qty_now_passed,
+                f.qty_now_rejected,
                 wt_latest.rio, wt_b.rio,
                 ic.id
 """, nativeQuery = true)
