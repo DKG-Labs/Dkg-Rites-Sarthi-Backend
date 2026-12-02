@@ -1151,10 +1151,39 @@ public class crisServiceImpl implements crisService {
             }
 
             // -------------------------------------------------------------
+            // B2. Consignee change (CONS): NEW_POSR_DATA = "<consignee rly>:<consignee code>",
+            //     NEW_VALUE = "Consignee changed to 014643-SSE/P.WAY/DEPOT/KZJ ( Consignee Rly: .. )"
+            // -------------------------------------------------------------
+            boolean isConsignee = isMatch(maFld, "CONS") || "consignee".equalsIgnoreCase(maFldDescr == null ? null : maFldDescr.trim());
+            if (isConsignee) {
+                String[] cons = parseConsigneeChange(d.getNewPoSrData(), d.getNewValue());
+                if (cons[1] != null) {
+                    for (PoItem item : items) {
+                        if (item.getItemSrNo() != null && item.getItemSrNo().contains("*")) continue;
+                        boolean matches = effectiveSr != null ? isPoSrMatch(effectiveSr, item.getItemSrNo())
+                                : (isWildcard || items.size() == 1);
+                        if (!matches) continue;
+                        // Same fields a PO sync fills: IMMS code + name, consignee detail (name), railway; consignee_cd untouched
+                        item.setImmsConsigneeCd(cons[1]);
+                        if (cons[2] != null) {
+                            item.setImmsConsigneeName(cons[2]);
+                            item.setConsigneeDetail(cons[2]);
+                        }
+                        if (cons[0] != null) item.setConsigneeRly(cons[0]);
+                        itemRepo.save(item);
+                        System.out.println("[MA Sync] Updated PoItem consignee to " + cons[1] + " for item_sr_no: " + item.getItemSrNo());
+                    }
+                } else {
+                    System.err.println("[MA Sync] Could not read the new consignee from: " + d.getNewPoSrData() + " / " + d.getNewValue());
+                }
+            }
+
+            // -------------------------------------------------------------
             // C. New PO Item Added (NEW / New P.O.Sr.No. / NEW_POSR_DATA)
             // -------------------------------------------------------------
-            boolean isNewItem = isMatch(maFld, "NEW", "NEW_POSR", "NEW_ITEM")
-                    || containsAny(maFldDescr, "new p.o.sr", "new posr", "new item", "new sr");
+            // NEWO = new PO serial added against the option clause (e.g. +30% option)
+            boolean isNewItem = isMatch(maFld, "NEW", "NEWO", "NEW_POSR", "NEW_ITEM")
+                    || containsAny(maFldDescr, "new p.o.sr", "new po sr", "new posr", "new item", "new sr");
 
             if (isNewItem) {
                 String targetSrNo = (poSr != null && !poSr.isBlank()) ? poSr : d.getSlNo();
@@ -1170,6 +1199,35 @@ public class crisServiceImpl implements crisService {
                 }
             }
         }
+    }
+
+    /**
+     * New consignee of a CONS amendment: [0] consignee railway, [1] consignee code, [2] consignee name.
+     * Code / railway from NEW_POSR_DATA ("07:014643"); name (and code as fallback) from NEW_VALUE
+     * ("Consignee changed to 014643-SSE/P.WAY/DEPOT/KZJ ( Consignee Rly:  )").
+     */
+    private String[] parseConsigneeChange(String newPoSrData, String newValue) {
+        String rly = null;
+        String code = null;
+        String name = null;
+        if (newPoSrData != null && !newPoSrData.isBlank()) {
+            String[] t = newPoSrData.trim().split(":", -1);
+            if (t.length >= 2) {
+                rly = t[0].isBlank() ? null : t[0].trim();
+                code = t[1].isBlank() ? null : t[1].trim();
+            } else if (!t[0].isBlank()) {
+                code = t[0].trim();
+            }
+        }
+        if (newValue != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("(?i)changed to\\s*([0-9A-Za-z]+)\\s*-\\s*(.*?)\\s*(\\(|$)").matcher(newValue);
+            if (m.find()) {
+                if (code == null) code = m.group(1).trim();
+                if (!m.group(2).isBlank()) name = m.group(2).trim();
+            }
+        }
+        return new String[]{rly, code, name};
     }
 
     private PoItem parseAndBuildNewPoItem(String rawData, PoHeader poHeader, String defaultPoSr, String defaultPlNo) {
@@ -1195,8 +1253,21 @@ public class crisServiceImpl implements crisService {
             // Token 2 & 3: Allocation / Indent Ref
             if (tokens.length > 2 && !tokens[2].isBlank()) item.setAllocation(tokens[2].trim());
 
-            // Token 4: Consignee Code (e.g., "039429")
-            if (tokens.length > 4 && !tokens[4].isBlank()) item.setConsigneeCd(tokens[4].trim());
+            // Token 4: Consignee Code (e.g., "039429") – stored like a PO sync (IMMS code); name / railway taken from
+            // another serial of the same PO with that consignee, when there is one
+            if (tokens.length > 4 && !tokens[4].isBlank()) {
+                String consCd = tokens[4].trim();
+                item.setImmsConsigneeCd(consCd);
+                itemRepo.findByPoHeader(poHeader).stream()
+                        .filter(it -> consCd.equals(it.getImmsConsigneeCd() == null ? null : it.getImmsConsigneeCd().trim()))
+                        .findFirst()
+                        .ifPresent(src -> {
+                            item.setImmsConsigneeName(src.getImmsConsigneeName());
+                            item.setConsigneeDetail(src.getConsigneeDetail());
+                            item.setConsigneeRly(src.getConsigneeRly());
+                            item.setConsigneeRlyShortName(src.getConsigneeRlyShortName());
+                        });
+            }
 
             // Token 5: Order Qty (e.g., "400000")
             if (tokens.length > 5 && !tokens[5].isBlank()) {
@@ -1205,10 +1276,13 @@ public class crisServiceImpl implements crisService {
                 } catch (Exception ignored) {}
             }
 
-            // Token 6: UOM (e.g., "01")
+            // Token 6: UOM code (e.g., "01"); the unit name is taken from the PO's other serials with the same code
             if (tokens.length > 6 && !tokens[6].isBlank()) {
-                item.setUomCd(tokens[6].trim());
-                item.setUom(tokens[6].trim());
+                String uomCd = tokens[6].trim();
+                item.setUomCd(uomCd);
+                item.setUom(itemRepo.findByPoHeader(poHeader).stream()
+                        .filter(it -> uomCd.equals(it.getUomCd() == null ? null : it.getUomCd().trim()) && it.getUom() != null && !it.getUom().isBlank())
+                        .map(PoItem::getUom).findFirst().orElse(uomCd));
             }
 
             // Token 8: Delivery Date / EDP (e.g., "14/07/27")
@@ -1234,16 +1308,16 @@ public class crisServiceImpl implements crisService {
                 } catch (Exception ignored) {}
             }
 
-            // Token 18: Total Item Value (e.g., "51731200")
-            if (tokens.length > 18 && !tokens[18].isBlank()) {
+            // Token 19: Total Item Value (e.g., "2060280" = the PO value increase); token 18 is a flag ("U")
+            if (tokens.length > 19 && !tokens[19].isBlank()) {
                 try {
-                    item.setValue(new BigDecimal(tokens[18].trim().replace(",", "")));
+                    item.setValue(new BigDecimal(tokens[19].trim().replace(",", "")));
                 } catch (Exception ignored) {}
             }
 
-            // Token 24: Original Delivery Date (if present, e.g. "14/01/27")
-            if (tokens.length > 24 && !tokens[24].isBlank()) {
-                LocalDate odp = VendorPoServiceImpl.parseDateFromMaValue(tokens[24]);
+            // Token 26: Original Delivery Date (if present, e.g. "03/01/27"); otherwise the DP of token 8 is kept
+            if (tokens.length > 26 && !tokens[26].isBlank()) {
+                LocalDate odp = VendorPoServiceImpl.parseDateFromMaValue(tokens[26]);
                 if (odp != null) {
                     item.setDeliveryDate(odp.atTime(23, 59, 0));
                 }
