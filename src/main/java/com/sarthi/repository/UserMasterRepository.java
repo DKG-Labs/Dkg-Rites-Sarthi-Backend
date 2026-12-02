@@ -21,6 +21,8 @@ public interface UserMasterRepository extends JpaRepository<UserMaster, Integer>
 
     Optional<UserMaster> findFirstByEmployeeCode(String employeeCode);
 
+    Optional<UserMaster> findFirstByRitesEmployeeCode(Integer ritesEmployeeCode);
+
     java.util.List<UserMaster> findByEmployeeCodeIn(java.util.List<String> employeeCodes);
 
     java.util.List<UserMaster> findAllByEmployeeCode(String employeeCode);

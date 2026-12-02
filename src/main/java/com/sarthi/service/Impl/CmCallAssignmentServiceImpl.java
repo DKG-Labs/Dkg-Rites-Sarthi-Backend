@@ -60,7 +60,8 @@ public class CmCallAssignmentServiceImpl implements CmCallAssignmentService {
 
     private static final Set<String> AUTHORIZED_MANAGER_ROLES = Set.of(
             "cm", "control manager", "controlling manager",
-            "sbu head", "admin", "super admin", "rites admin"
+            "sbu head", "admin", "super admin", "rites admin",
+            "rio help desk", "call_desk", "call desk"
     );
 
     private static final Set<String> MULTI_RIO_MANAGER_ROLES = Set.of(
@@ -133,7 +134,9 @@ public class CmCallAssignmentServiceImpl implements CmCallAssignmentService {
                     + ", which does not match requested RIO " + RioUtil.toDisplayRioName(rio) + ".");
         }
         String explicitOrCallRio = (rio != null && !rio.trim().isEmpty()) ? rio.trim() : callRio;
-        String requestedRio = resolveEffectiveFilterRio(caller, explicitOrCallRio, ieProfileRioMap, rioUserMap);
+        String resolvedCallerRio = resolveCallerOwnRio(caller, ieProfileRioMap, rioUserMap);
+        CallerContext scopedCaller = new CallerContext(caller.userId(), caller.employeeCode(), caller.cmOnly(), resolvedCallerRio);
+        String requestedRio = resolveEffectiveFilterRio(scopedCaller, explicitOrCallRio, ieProfileRioMap, rioUserMap);
         Integer callerId = caller.userId();
 
         List<CmAvailableIeDto> result = new ArrayList<>();
@@ -212,12 +215,14 @@ public class CmCallAssignmentServiceImpl implements CmCallAssignmentService {
         Map<String, String> ieProfileRioMap = RioUtil.loadIeProfileRioMap(ieProfileRepository);
         Map<String, String> rioUserMap = RioUtil.loadRioUserMap(rioUserRepository);
         String targetUserRio = RioUtil.resolveUserRio(targetUser, ieProfileRioMap, rioUserMap);
+        String resolvedCallerRio = resolveCallerOwnRio(caller, ieProfileRioMap, rioUserMap);
+        CallerContext scopedCaller = new CallerContext(caller.userId(), caller.employeeCode(), caller.cmOnly(), resolvedCallerRio);
 
-        if (caller.cmOnly() && caller.ownRio() != null && !caller.ownRio().isBlank()
+        if (scopedCaller.cmOnly() && scopedCaller.ownRio() != null && !scopedCaller.ownRio().isBlank()
                 && targetUserRio != null && !targetUserRio.isBlank()
-                && !RioUtil.isRioMatching(caller.ownRio(), targetUserRio)) {
+                && !RioUtil.isRioMatching(scopedCaller.ownRio(), targetUserRio)) {
             throw new IllegalArgumentException(
-                    "Controlling Manager (" + RioUtil.toDisplayRioName(caller.ownRio())
+                    "Controlling Manager (" + RioUtil.toDisplayRioName(scopedCaller.ownRio())
                             + ") cannot assign calls to an IE from " + RioUtil.toDisplayRioName(targetUserRio) + ".");
         }
         String targetName = (targetUser.getFullName() != null && !targetUser.getFullName().isBlank())
@@ -248,7 +253,7 @@ public class CmCallAssignmentServiceImpl implements CmCallAssignmentService {
             String product = detectProduct(callNo);
             try {
                 String previousIe = txTemplate.execute(status ->
-                        assignSingleCall(callNo, product, caller, targetUser, targetEffectiveRoles, targetUserRio, ieProfileRioMap, rioUserMap));
+                        assignSingleCall(callNo, product, scopedCaller, targetUser, targetEffectiveRoles, targetUserRio, ieProfileRioMap, rioUserMap));
                 results.add(new CmBulkAssignResultItemDto(
                         callNo,
                         product,
@@ -523,6 +528,26 @@ public class CmCallAssignmentServiceImpl implements CmCallAssignmentService {
             return upperCall.startsWith("SP") ? "PROCESS_IE" : "MAIN_IE";
         }
         return upperCall.startsWith("EP") ? "PROCESS_IE" : "MAIN_IE";
+    }
+
+    private String resolveCallerOwnRio(
+            CallerContext caller,
+            Map<String, String> ieProfileRioMap,
+            Map<String, String> rioUserMap) {
+        if (caller.ownRio() != null && !caller.ownRio().isBlank()) {
+            return caller.ownRio();
+        }
+        String empCode = caller.employeeCode();
+        if (empCode != null && !empCode.isBlank()) {
+            String key = empCode.trim();
+            if (rioUserMap != null && rioUserMap.get(key) != null && !rioUserMap.get(key).isBlank()) {
+                return rioUserMap.get(key).trim();
+            }
+            if (ieProfileRioMap != null && ieProfileRioMap.get(key) != null && !ieProfileRioMap.get(key).isBlank()) {
+                return ieProfileRioMap.get(key).trim();
+            }
+        }
+        return null;
     }
 
     private String resolveEffectiveFilterRio(

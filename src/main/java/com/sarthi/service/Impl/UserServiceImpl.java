@@ -875,15 +875,48 @@ public class UserServiceImpl implements UserService {
 
         UserMaster user;
 
-        String loginType = loginDto.getLoginType();
-        String loginId = loginDto.getLoginId();
+        String loginType = loginDto != null && loginDto.getLoginType() != null
+                ? loginDto.getLoginType().trim()
+                : "";
+        String cleanLoginId = loginDto != null && loginDto.getLoginId() != null
+                ? loginDto.getLoginId().trim()
+                : "";
 
-        // ================= IE LOGIN =================
+        if (cleanLoginId.isEmpty() || loginDto.getPassword() == null || loginDto.getPassword().isEmpty()) {
+            throw new BusinessException(
+                    new ErrorDetails(
+                            AppConstant.ERROR_CODE_INVALID,
+                            AppConstant.ERROR_TYPE_CODE_INVALID,
+                            AppConstant.ERROR_TYPE_INVALID,
+                            "Invalid login credentials."
+                    )
+            );
+        }
+
+        // ================= IE / INTERNAL USER LOGIN =================
         if ("IE".equalsIgnoreCase(loginType)) {
 
             user = userMasterRepository
-                    .findFirstByEmployeeCode(loginId)
+                    .findFirstByEmployeeCode(cleanLoginId)
                     .orElse(null);
+
+            if (user == null && cleanLoginId.matches("\\d+")) {
+                try {
+                    user = userMasterRepository
+                            .findFirstByRitesEmployeeCode(Integer.valueOf(cleanLoginId))
+                            .orElse(null);
+                } catch (NumberFormatException ignored) {
+                    // Skip numeric RITES code lookup when input exceeds Integer range
+                }
+            }
+
+            if (user == null && !cleanLoginId.startsWith(":")) {
+                user = userMasterRepository
+                        .findFirstByUserName(cleanLoginId)
+                        .filter(u -> u.getRoleName() == null
+                                || !u.getRoleName().toUpperCase(Locale.ROOT).contains("VENDOR"))
+                        .orElse(null);
+            }
 
             if (user == null) {
                 throw new BusinessException(
@@ -899,10 +932,10 @@ public class UserServiceImpl implements UserService {
 
         // ================= VENDOR LOGIN =================
         else if ("VENDOR".equalsIgnoreCase(loginType)) {
-            final String vendorCodeWithColon = loginId.startsWith(":") ? loginId : ":" + loginId;
-            final String vendorCodeWithoutColon = loginId.replaceAll("^:", "");
+            final String vendorCodeWithColon = cleanLoginId.startsWith(":") ? cleanLoginId : ":" + cleanLoginId;
+            final String vendorCodeWithoutColon = cleanLoginId.replaceAll("^:", "");
 
-            user = userMasterRepository.findFirstByUserName(loginId)
+            user = userMasterRepository.findFirstByUserName(cleanLoginId)
                     .orElseGet(() -> userMasterRepository.findFirstByUserName(vendorCodeWithColon)
                     .orElseGet(() -> userMasterRepository.findFirstByUserName(vendorCodeWithoutColon)
                     .orElseGet(() -> userMasterRepository.findFirstByEmployeeCode(vendorCodeWithColon)
