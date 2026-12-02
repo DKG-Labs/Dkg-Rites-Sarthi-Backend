@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class UserProfileServiceImpl implements UserProfileService {
@@ -45,6 +46,16 @@ public class UserProfileServiceImpl implements UserProfileService {
     private IeProfileRepository ieProfileRepository;
     @Autowired(required = false)
     private RioUserRepository rioUserRepository;
+    @Autowired(required = false)
+    private com.sarthi.repository.VendorMasterRepository vendorMasterRepository;
+    @Autowired(required = false)
+    private com.sarthi.repository.PincodePoIMappingRepository pincodePoIMappingRepository;
+    @Autowired(required = false)
+    private com.sarthi.Sleeper.repository.VendorPlantRepository vendorPlantRepository;
+    @Autowired(required = false)
+    private com.sarthi.SRailPad.repository.RailVendorPlantsRepository railVendorPlantsRepository;
+    @Autowired(required = false)
+    private com.sarthi.repository.IeFieldsMappingRepository ieFieldsMappingRepository;
 
     @Autowired
     public UserProfileServiceImpl(UserMasterRepository userMasterRepository,
@@ -67,13 +78,14 @@ public class UserProfileServiceImpl implements UserProfileService {
 
         String trimmed = identifier.trim();
 
-        // 1. Check unique employeeCode first
-        java.util.Optional<UserMaster> userByEmpCode = userMasterRepository.findFirstByEmployeeCode(trimmed);
-        if (userByEmpCode.isPresent()) {
-            return userByEmpCode.get();
+        // Prefer the login name used by authentication so a repeated employee code cannot resolve
+        // another account.
+        java.util.Optional<UserMaster> userByUsername = userMasterRepository.findFirstByUserName(trimmed);
+        if (userByUsername.isPresent()) {
+            return userByUsername.get();
         }
 
-        // 2. Try numeric userId if applicable
+        // Try numeric userId before employee-code fallback.
         try {
             Integer uid = Integer.valueOf(trimmed);
             java.util.Optional<UserMaster> userById = userMasterRepository.findByUserId(uid);
@@ -81,11 +93,11 @@ public class UserProfileServiceImpl implements UserProfileService {
                 return userById.get();
             }
         } catch (NumberFormatException ignored) {
-            // Not a numeric userId, proceed to username lookup
+            // Not a numeric userId, proceed to employee-code lookup.
         }
 
-        // 3. Fallback to userName
-        return userMasterRepository.findFirstByUserName(trimmed)
+        // Fallback for callers that identify users by employee code.
+        return userMasterRepository.findFirstByEmployeeCode(trimmed)
                 .orElseThrow(() -> new BusinessException(new ErrorDetails(
                         404, 404, "ERROR", "User profile not found for " + identifier)));
     }
@@ -99,7 +111,9 @@ public class UserProfileServiceImpl implements UserProfileService {
         response.setLoginId(user.getUsername());
         response.setFullName(user.getFullName());
         response.setEmployeeNumber(user.getEmployeeCode());
+        response.setShortName(user.getShortName());
         response.setDesignation(user.getDesignation());
+        response.setDiscipline(user.getDiscipline());
         response.setDepartment(user.getDiscipline() != null ? user.getDiscipline() : user.getProductType());
         response.setOrganization("RITES"); // Or map from entity if available
         String resolvedRio = RioUtil.resolveSingleUserRio(user, ieProfileRepository, rioUserRepository);
@@ -115,12 +129,15 @@ public class UserProfileServiceImpl implements UserProfileService {
                 .map(ur -> roleMasterRepository.findByRoleId(ur.getRoleId())
                         .map(RoleMaster::getRoleName)
                         .orElse(""))
+                .map(this::normalizeProfileRoleNames)
                 .filter(name -> !name.isEmpty())
                 .collect(Collectors.joining(", "));
         
-        response.setAssignedRoles(assignedRoles.isEmpty() ? user.getRoleName() : assignedRoles);
-        response.setActiveRole(user.getRoleName()); // In future, determine active role from context
-        response.setUserStatus("Active"); // Or map from entity status if available
+        response.setAssignedRoles(assignedRoles.isEmpty()
+                ? normalizeProfileRoleNames(user.getRoleName())
+                : assignedRoles);
+        response.setActiveRole(normalizeProfileRoleNames(user.getRoleName())); // In future, determine active role from context
+        response.setUserStatus(user.getStatus() != null ? user.getStatus() : AppConstant.USER_STATUS);
         response.setAccountCreationDate(user.getCreatedDate() != null ? user.getCreatedDate().toString() : "");
         response.setLastLoginDate(user.getLastLoginDate() != null ? user.getLastLoginDate().toString() : "");
         response.setNotificationPreferences(user.getNotificationPreferences());
@@ -132,8 +149,147 @@ public class UserProfileServiceImpl implements UserProfileService {
         response.setEmploymentType(user.getEmploymentType());
         response.setProductType(user.getProductType());
         response.setZonalRailway(user.getZonalRly());
+
+        enrichVendorProfileFallbacks(user, response);
         
         return response;
+    }
+
+    private void enrichVendorProfileFallbacks(UserMaster user, UserProfileResponse response) {
+        String rolesCombined = ((response.getAssignedRoles() != null ? response.getAssignedRoles() : "") + " "
+                + (response.getActiveRole() != null ? response.getActiveRole() : "")).toLowerCase();
+        if (!rolesCombined.contains("vendor")) {
+            return;
+        }
+
+        String codeHint = user.getEmployeeCode() != null && !user.getEmployeeCode().isBlank()
+                ? user.getEmployeeCode().trim()
+                : (user.getUsername() != null ? user.getUsername().trim() : "");
+        String rawCode = codeHint.replaceFirst("^:", "");
+        String colonCode = rawCode.isEmpty() ? "" : ":" + rawCode;
+
+        if ((response.getFullName() == null || response.getFullName().isBlank() || response.getFullName().startsWith(":"))
+                && vendorMasterRepository != null && !rawCode.isEmpty()) {
+            vendorMasterRepository.findByVendorCode(colonCode)
+                    .or(() -> vendorMasterRepository.findByVendorCode(rawCode))
+                    .map(com.sarthi.entity.VendorMaster::getVendorName)
+                    .filter(name -> name != null && !name.isBlank())
+                    .ifPresent(response::setFullName);
+        }
+
+        if ((response.getRegisteredMobileNumber() == null || response.getRegisteredMobileNumber().isBlank())
+                && !rawCode.isEmpty()) {
+            String fallbackPhone = findFallbackVendorPhone(user.getUserId(), colonCode, rawCode);
+            if (fallbackPhone != null && !fallbackPhone.isBlank()) {
+                response.setRegisteredMobileNumber(fallbackPhone);
+            }
+        }
+
+        if ((response.getRegion() == null || response.getRegion().isBlank()) && !rawCode.isEmpty()) {
+            String fallbackRio = findFallbackVendorRegion(user.getUserId(), colonCode, rawCode);
+            if (fallbackRio != null && !fallbackRio.isBlank()) {
+                response.setRegion(fallbackRio);
+            }
+        }
+    }
+
+    private String findFallbackVendorPhone(Integer userId, String colonCode, String rawCode) {
+        if (pincodePoIMappingRepository != null) {
+            String phone = pincodePoIMappingRepository.findByVendorCodeWithColonHandling(colonCode).stream()
+                    .map(com.sarthi.entity.PincodePoIMapping::getContactPersonNumber)
+                    .filter(p -> p != null && !p.isBlank())
+                    .findFirst().orElse(null);
+            if (phone != null) return phone;
+        }
+        if (railVendorPlantsRepository != null) {
+            java.util.List<com.sarthi.SRailPad.entity.raipadMapping.RailVendorPlants> rvp = userId != null
+                    ? railVendorPlantsRepository.findByVendorId(userId.longValue())
+                    : java.util.List.of();
+            if (rvp == null || rvp.isEmpty()) {
+                rvp = railVendorPlantsRepository.findByVendorCode(colonCode);
+            }
+            if (rvp == null || rvp.isEmpty()) {
+                rvp = railVendorPlantsRepository.findByVendorCode(rawCode);
+            }
+            if (rvp != null) {
+                String phone = rvp.stream()
+                        .map(com.sarthi.SRailPad.entity.raipadMapping.RailVendorPlants::getContactPersonNumber)
+                        .filter(p -> p != null && !p.isBlank())
+                        .findFirst().orElse(null);
+                if (phone != null) return phone;
+            }
+        }
+        if (vendorPlantRepository != null) {
+            java.util.List<com.sarthi.Sleeper.entity.VendorPlant> vp = userId != null
+                    ? vendorPlantRepository.findByVendorId(userId.longValue())
+                    : java.util.List.of();
+            if (vp == null || vp.isEmpty()) {
+                vp = vendorPlantRepository.findByVendorCode(colonCode);
+            }
+            if (vp == null || vp.isEmpty()) {
+                vp = vendorPlantRepository.findByVendorCode(rawCode);
+            }
+            if (vp != null) {
+                return vp.stream()
+                        .map(com.sarthi.Sleeper.entity.VendorPlant::getContactPersonNumber)
+                        .filter(p -> p != null && !p.isBlank())
+                        .findFirst().orElse(null);
+            }
+        }
+        return null;
+    }
+
+    private String findFallbackVendorRegion(Integer userId, String colonCode, String rawCode) {
+        java.util.LinkedHashSet<String> rios = new java.util.LinkedHashSet<>();
+        if (pincodePoIMappingRepository != null && ieFieldsMappingRepository != null) {
+            pincodePoIMappingRepository.findByVendorCodeWithColonHandling(colonCode).forEach(u -> {
+                if (u.getPinCode() != null && !u.getPinCode().isBlank()) {
+                    ieFieldsMappingRepository.findFirstByPinCodeAndProduct(u.getPinCode().trim(), "ERC")
+                            .map(com.sarthi.entity.IEFieldsMapping::getRio)
+                            .filter(r -> r != null && !r.isBlank())
+                            .ifPresent(r -> rios.add(r.trim()));
+                }
+            });
+        }
+        if (railVendorPlantsRepository != null) {
+            java.util.List<com.sarthi.SRailPad.entity.raipadMapping.RailVendorPlants> rvp = userId != null
+                    ? railVendorPlantsRepository.findByVendorId(userId.longValue())
+                    : java.util.List.of();
+            if (rvp == null || rvp.isEmpty()) {
+                rvp = railVendorPlantsRepository.findByVendorCode(colonCode);
+            }
+            if (rvp != null) {
+                rvp.stream().map(com.sarthi.SRailPad.entity.raipadMapping.RailVendorPlants::getRio)
+                        .filter(r -> r != null && !r.isBlank()).forEach(r -> rios.add(r.trim()));
+            }
+        }
+        if (vendorPlantRepository != null) {
+            java.util.List<com.sarthi.Sleeper.entity.VendorPlant> vp = userId != null
+                    ? vendorPlantRepository.findByVendorId(userId.longValue())
+                    : java.util.List.of();
+            if (vp == null || vp.isEmpty()) {
+                vp = vendorPlantRepository.findByVendorCode(colonCode);
+            }
+            if (vp != null) {
+                vp.stream().map(com.sarthi.Sleeper.entity.VendorPlant::getRio)
+                        .filter(r -> r != null && !r.isBlank()).forEach(r -> rios.add(r.trim()));
+            }
+        }
+        return String.join(", ", rios);
+    }
+
+    private String normalizeProfileRoleNames(String roleNames) {
+        if (roleNames == null || roleNames.trim().isEmpty()) {
+            return "";
+        }
+        return java.util.Arrays.stream(roleNames.split(","))
+                .map(String::trim)
+                .map(role -> role.equalsIgnoreCase("Rail Vendor")
+                        || role.equalsIgnoreCase("Rail Pad Vendor")
+                        || role.equalsIgnoreCase("Railpad Vendor")
+                        ? "Railpad Vendor"
+                        : role)
+                .collect(Collectors.joining(", "));
     }
 
     @Override
@@ -204,6 +360,29 @@ public class UserProfileServiceImpl implements UserProfileService {
         }
 
         return getUserProfile(username);
+    }
+
+    @Override
+    @Transactional
+    public void deactivateVendorAccount(String username) {
+        UserMaster user = getUserByUsernameOrEmpCode(username);
+        boolean isVendor = user.getRoleName() != null
+                && java.util.Arrays.stream(user.getRoleName().split(","))
+                .map(String::trim)
+                .anyMatch(role -> role.equalsIgnoreCase("Vendor")
+                        || role.equalsIgnoreCase("Rail Vendor")
+                        || role.equalsIgnoreCase("Railpad Vendor")
+                        || role.equalsIgnoreCase("Sleeper Vendor"));
+        if (!isVendor) {
+            throw new BusinessException(new ErrorDetails(403, 403, "ERROR", "Only vendor accounts can be deactivated from this profile."));
+        }
+
+        String previousStatus = user.getStatus() == null ? AppConstant.USER_STATUS : user.getStatus();
+        user.setStatus(AppConstant.USER_STATUS_INACTIVE);
+        user.setUpdatedBy(username);
+        user.setUpdatedDate(LocalDateTime.now());
+        userMasterRepository.save(user);
+        logAudit(user.getUserId(), "DEACTIVATE_ACCOUNT", "Account Status", previousStatus, AppConstant.USER_STATUS_INACTIVE);
     }
 
     @Override

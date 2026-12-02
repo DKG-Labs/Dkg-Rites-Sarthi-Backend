@@ -221,8 +221,33 @@ public class UserServiceImpl implements UserService {
 
         String rolesAsString = String.join(",", userDto.getRoleNames());
         userMaster.setRoleName(rolesAsString);
+        if (userDto.getUserId() != null) {
+            userMaster.setUpdatedBy(userDto.getCreatedBy() != null && !userDto.getCreatedBy().isBlank() ? userDto.getCreatedBy().trim() : "Admin");
+            userMaster.setUpdatedDate(LocalDateTime.now());
+        }
 
         userMasterRepository.save(userMaster);
+
+        if (isVendorUser) {
+            String rawVCode = userMaster.getEmployeeCode() != null
+                    ? userMaster.getEmployeeCode().trim().replaceAll("^:", "")
+                    : (userMaster.getUsername() != null ? userMaster.getUsername().trim().replaceAll("^:", "") : "");
+            if (!rawVCode.isEmpty()) {
+                String formattedCode = ":" + rawVCode;
+                VendorMaster vendorMaster = findVendorMasterByCodeVariants(rawVCode).orElse(new VendorMaster());
+                vendorMaster.setVendorCode(formattedCode);
+                if (userDto.getFullName() != null && !userDto.getFullName().trim().isEmpty()) {
+                    vendorMaster.setVendorName(userDto.getFullName().trim());
+                }
+                if (vendorMaster.getId() == null) {
+                    vendorMaster.setCreatedDate(LocalDateTime.now());
+                }
+                vendorMasterRepository.save(vendorMaster);
+                if (userDto.getFullName() != null && !userDto.getFullName().trim().isEmpty()) {
+                    syncVendorCompanyNameAcrossTables(userMaster.getUserId(), formattedCode, rawVCode, userDto.getFullName().trim());
+                }
+            }
+        }
  
         // If update, clear old roles to prevent duplicates
         if (userDto.getUserId() != null) {
@@ -716,14 +741,14 @@ public class UserServiceImpl implements UserService {
         String token = jwtService.generateToken(user);
 
         String vendorName = null;
-        if (roleNames.contains("Vendor") || roleNames.contains("Sleeper Vendor") || roleNames.contains("Rail Vendor")) {
-            Optional<VendorMaster> vendorOpt = vendorMasterRepository.findByVendorCode(user.getUsername());
-            if (vendorOpt.isEmpty() && user.getUsername().startsWith(":")) {
-                vendorOpt = vendorMasterRepository.findByVendorCode(user.getUsername().substring(1));
-            }
-            if (vendorOpt.isPresent()) {
-                vendorName = vendorOpt.get().getVendorName();
-            }
+        if (roleNames.contains("Vendor")
+                || roleNames.contains("Sleeper Vendor")
+                || roleNames.contains("Rail Vendor")
+                || (user.getRoleName() != null && user.getRoleName().toUpperCase().contains("VENDOR"))) {
+            String codeHint = user.getEmployeeCode() != null && !user.getEmployeeCode().isBlank()
+                    ? user.getEmployeeCode()
+                    : user.getUsername();
+            vendorName = resolveVendorCompanyName(user, codeHint);
         }
 
         user.setLastLoginDate(LocalDateTime.now());
@@ -820,14 +845,14 @@ public class UserServiceImpl implements UserService {
         String token = jwtService.generateToken(user);
 
         String vendorName = null;
-        if (roleNames.contains("Vendor") || roleNames.contains("Sleeper Vendor") || roleNames.contains("Rail Vendor")) {
-            Optional<VendorMaster> vendorOpt = vendorMasterRepository.findByVendorCode(user.getUsername());
-            if (vendorOpt.isEmpty() && user.getUsername().startsWith(":")) {
-                vendorOpt = vendorMasterRepository.findByVendorCode(user.getUsername().substring(1));
-            }
-            if (vendorOpt.isPresent()) {
-                vendorName = vendorOpt.get().getVendorName();
-            }
+        if (roleNames.contains("Vendor")
+                || roleNames.contains("Sleeper Vendor")
+                || roleNames.contains("Rail Vendor")
+                || (user.getRoleName() != null && user.getRoleName().toUpperCase().contains("VENDOR"))) {
+            String codeHint = user.getEmployeeCode() != null && !user.getEmployeeCode().isBlank()
+                    ? user.getEmployeeCode()
+                    : user.getUsername();
+            vendorName = resolveVendorCompanyName(user, codeHint);
         }
 
         user.setLastLoginDate(LocalDateTime.now());
@@ -1164,29 +1189,10 @@ public class UserServiceImpl implements UserService {
                 || roleNames.contains("Sleeper Vendor")
                 || roleNames.contains("Rail Vendor")
                 || (user.getRoleName() != null && user.getRoleName().toUpperCase().contains("VENDOR"))) {
-
-            Optional<VendorMaster> vendorOpt =
-                    vendorMasterRepository
-                            .findByVendorCode(
-                                    user.getUsername()
-                            );
-
-            if (vendorOpt.isEmpty()
-                    && user.getUsername().startsWith(":")) {
-
-                vendorOpt =
-                        vendorMasterRepository
-                                .findByVendorCode(
-                                        user.getUsername()
-                                                .substring(1)
-                                );
-            }
-
-            if (vendorOpt.isPresent()) {
-
-                vendorName =
-                        vendorOpt.get().getVendorName();
-            }
+            String codeHint = user.getEmployeeCode() != null && !user.getEmployeeCode().isBlank()
+                    ? user.getEmployeeCode()
+                    : user.getUsername();
+            vendorName = resolveVendorCompanyName(user, codeHint);
         }
 
 
@@ -2187,8 +2193,29 @@ public class UserServiceImpl implements UserService {
                 .orElseThrow(() -> new BusinessException(new ErrorDetails(AppConstant.ERROR_CODE_RESOURCE, AppConstant.ERROR_TYPE_CODE_RESOURCE, AppConstant.ERROR_TYPE_VALIDATION, "Unit not found for POI Code: " + poiCode)));
 
         mapping.setContactPerson(contactPerson);
-        mapping.setContactPersonNumber(contactPersonNumber);
+        String cleanPhone = contactPersonNumber != null ? contactPersonNumber.replaceAll("\\D", "") : null;
+        if (cleanPhone != null && !cleanPhone.isEmpty() && cleanPhone.length() == 10) {
+            mapping.setContactPersonNumber(cleanPhone);
+        } else {
+            mapping.setContactPersonNumber(contactPersonNumber);
+        }
         pincodePoIMappingRepository.save(mapping);
+
+        String vCode = mapping.getVendorCode();
+        String phoneToSync = mapping.getContactPersonNumber() != null ? mapping.getContactPersonNumber().replaceAll("\\D", "") : null;
+        if (vCode != null && !vCode.isBlank() && phoneToSync != null && phoneToSync.length() == 10) {
+            String raw = vCode.trim().replaceFirst("^:", "");
+            String colon = ":" + raw;
+            UserMaster vendorUser = userMasterRepository.findFirstByUserName(colon)
+                    .orElseGet(() -> userMasterRepository.findFirstByUserName(raw)
+                    .orElseGet(() -> userMasterRepository.findFirstByEmployeeCode(colon)
+                    .orElseGet(() -> userMasterRepository.findFirstByEmployeeCode(raw).orElse(null))));
+            if (vendorUser != null) {
+                vendorUser.setMobileNumber(phoneToSync);
+                vendorUser.setUpdatedDate(LocalDateTime.now());
+                userMasterRepository.save(vendorUser);
+            }
+        }
 
         return "Contact details updated successfully for unit: " + mapping.getUnitName();
     }
@@ -2205,18 +2232,21 @@ public class UserServiceImpl implements UserService {
 
         String cleanVendorCode = dto.getVendorCode().trim();
         String cleanCompanyName = dto.getCompanyName().trim();
-
-        final String vendorCodeFormatted = cleanVendorCode.startsWith(":") ? cleanVendorCode : ":" + cleanVendorCode;
+        final String rawVendorCode = cleanVendorCode.replaceFirst("^:", "");
+        final String vendorCodeFormatted = ":" + rawVendorCode;
 
         // 1. Save or Update USER_MASTER
         UserMaster userMaster;
         if (dto.getUserId() != null) {
             userMaster = userMasterRepository.findById(dto.getUserId()).orElse(new UserMaster());
+            if (userMaster.getUserId() == null) {
+                userMaster.setCreatedDate(LocalDateTime.now());
+            }
         } else {
             userMaster = userMasterRepository.findFirstByUserName(vendorCodeFormatted)
-                    .orElseGet(() -> userMasterRepository.findFirstByUserName(cleanVendorCode)
+                    .orElseGet(() -> userMasterRepository.findFirstByUserName(rawVendorCode)
                     .orElseGet(() -> userMasterRepository.findFirstByEmployeeCode(vendorCodeFormatted)
-                    .orElseGet(() -> userMasterRepository.findFirstByEmployeeCode(cleanVendorCode)
+                    .orElseGet(() -> userMasterRepository.findFirstByEmployeeCode(rawVendorCode)
                     // No email fallback: a different vendor code is a different vendor,
                     // even when the email/company details are the same.
                     .orElseGet(UserMaster::new))));
@@ -2225,17 +2255,27 @@ public class UserServiceImpl implements UserService {
             }
         }
 
+        List<String> unitPhones = dto.getUnits() == null ? List.of() : dto.getUnits().stream()
+                .map(com.sarthi.dto.ErcVendorUnitDto::getContactPersonNumber)
+                .toList();
+        String resolvedMobile = resolvePrimaryVendorMobile(dto.getMobileNumber(), unitPhones, userMaster.getMobileNumber());
+
         userMaster.setUserName(vendorCodeFormatted);
         userMaster.setFullName(cleanCompanyName);
         userMaster.setShortName(vendorCodeFormatted);
         userMaster.setEmployeeCode(vendorCodeFormatted);
         userMaster.setEmail(dto.getEmail());
-        userMaster.setMobileNumber(null); // Mobile number is stored per-unit in pincode_poi_mapping (contact_person_number)
+        userMaster.setMobileNumber(resolvedMobile);
         if (dto.getPassword() != null && !dto.getPassword().trim().isEmpty()) {
             userMaster.setPassword(com.sarthi.util.PasswordEncryptionUtil.encrypt(dto.getPassword()));
         }
         userMaster.setRoleName("Vendor");
-        userMaster.setCreatedBy(dto.getCreatedBy() != null ? dto.getCreatedBy() : "Admin");
+        if (userMaster.getUserId() == null) {
+            userMaster.setCreatedBy(dto.getCreatedBy() != null ? dto.getCreatedBy() : "Admin");
+        } else {
+            userMaster.setUpdatedBy(dto.getCreatedBy() != null && !dto.getCreatedBy().isBlank() ? dto.getCreatedBy().trim() : "Admin");
+            userMaster.setUpdatedDate(LocalDateTime.now());
+        }
         userMaster.setStatus("Inactive".equalsIgnoreCase(dto.getStatus()) ? AppConstant.USER_STATUS_INACTIVE : AppConstant.USER_STATUS);
         userMaster = userMasterRepository.save(userMaster);
 
@@ -2270,7 +2310,7 @@ public class UserServiceImpl implements UserService {
 
         // 3. Save or Update VENDOR_MASTER
         VendorMaster vendorMaster = vendorMasterRepository.findByVendorCode(vendorCodeFormatted)
-                .orElseGet(() -> vendorMasterRepository.findByVendorCode(cleanVendorCode)
+                .orElseGet(() -> vendorMasterRepository.findByVendorCode(rawVendorCode)
                         .orElse(new VendorMaster()));
         vendorMaster.setVendorCode(vendorCodeFormatted);
         vendorMaster.setVendorName(cleanCompanyName);
@@ -2283,6 +2323,7 @@ public class UserServiceImpl implements UserService {
         vendorMasterRepository.save(vendorMaster);
 
         // 4. Save units into PINCODE_POI_MAPPING
+        Set<Long> savedUnitIds = new HashSet<>();
         if (dto.getUnits() != null && !dto.getUnits().isEmpty()) {
             for (com.sarthi.dto.ErcVendorUnitDto unitDto : dto.getUnits()) {
                 if (unitDto.getUnitName() == null || unitDto.getUnitName().trim().isEmpty()) {
@@ -2297,8 +2338,11 @@ public class UserServiceImpl implements UserService {
                     mapping = pincodePoIMappingRepository.findByPoiCode(unitDto.getPoiCode().trim()).orElse(null);
                 }
                 if (mapping == null) {
-                    mapping = pincodePoIMappingRepository.findByCompanyNameAndUnitName(cleanCompanyName, unitDto.getUnitName().trim())
-                            .orElse(new PincodePoIMapping());
+                    PincodePoIMapping foundUnit = pincodePoIMappingRepository.findByCompanyNameAndUnitName(cleanCompanyName, unitDto.getUnitName().trim())
+                            .orElse(null);
+                    boolean belongsToSameVendor = foundUnit != null && (foundUnit.getVendorCode() == null || foundUnit.getVendorCode().isBlank()
+                            || foundUnit.getVendorCode().trim().replaceFirst("^:", "").equalsIgnoreCase(rawVendorCode));
+                    mapping = belongsToSameVendor ? foundUnit : new PincodePoIMapping();
                 }
 
                 mapping.setCompanyName(cleanCompanyName);
@@ -2318,7 +2362,7 @@ public class UserServiceImpl implements UserService {
                 }
                 mapping.setContactPersonNumber(cleanPhone != null && !cleanPhone.isEmpty() ? cleanPhone : null);
                 mapping.setVendorCode(vendorCodeFormatted);
-                mapping.setStatus(unitDto.getStatus() != null ? unitDto.getStatus() : "Active");
+                mapping.setStatus(unitDto.getStatus() != null && !unitDto.getStatus().trim().isEmpty() ? unitDto.getStatus().trim() : "Active");
                 mapping.setLatitude(unitDto.getLatitude());
                 mapping.setLongitude(unitDto.getLongitude());
 
@@ -2330,7 +2374,10 @@ public class UserServiceImpl implements UserService {
                     }
                 }
 
-                pincodePoIMappingRepository.save(mapping);
+                mapping = pincodePoIMappingRepository.save(mapping);
+                if (mapping.getId() != null) {
+                    savedUnitIds.add(mapping.getId());
+                }
 
                 // Sync with sarthi_ibs_poi_mapping
                 if (mapping.getPoiCode() != null && !mapping.getPoiCode().trim().isEmpty()) {
@@ -2352,24 +2399,25 @@ public class UserServiceImpl implements UserService {
                     sarthiIbsPoiMappingRepository.save(ibsMap);
                 }
 
-                // 5. Ensure entry in IE_FIELDS_MAPPING for product ERC
-                if (mapping.getPinCode() != null && !mapping.getPinCode().trim().isEmpty()) {
-                    String pin = mapping.getPinCode().trim();
-                    boolean exists = ieFieldsMappingRepository.existsByPinCodeAndProduct(pin, "ERC");
-                    if (!exists) {
-                        IEFieldsMapping ieMap = new IEFieldsMapping();
-                        ieMap.setPinCode(pin);
-                        ieMap.setProduct("ERC");
-                        ieMap.setStage("R,P,F");
-                        ieMap.setPlantPincode(pin);
-                        ieMap.setRio(unitDto.getRio() != null && !unitDto.getRio().trim().isEmpty()
-                                ? unitDto.getRio().trim()
-                                : deriveRioFromState(mapping.getState()));
-                        ieFieldsMappingRepository.save(ieMap);
-                    }
+                // 5. Ensure & sync entry in IE_FIELDS_MAPPING for product ERC
+                syncIeFieldsMapping(mapping.getPinCode(), "ERC", "R,P,F", unitDto.getRio(), mapping.getState());
+            }
+        }
+
+        // Remove ERC units dropped from the submitted list (only when at least one unit was saved).
+        if (!savedUnitIds.isEmpty()) {
+            List<PincodePoIMapping> existingUnits = pincodePoIMappingRepository.findByVendorCodeWithColonHandling(vendorCodeFormatted);
+            if (existingUnits != null && !existingUnits.isEmpty()) {
+                List<PincodePoIMapping> removedUnits = existingUnits.stream()
+                        .filter(u -> u.getId() != null && !savedUnitIds.contains(u.getId()))
+                        .toList();
+                if (!removedUnits.isEmpty()) {
+                    pincodePoIMappingRepository.deleteAll(removedUnits);
                 }
             }
         }
+
+        syncVendorCompanyNameAcrossTables(userMaster.getUserId(), vendorCodeFormatted, rawVendorCode, cleanCompanyName);
 
         Map<String, Object> result = new HashMap<>();
         result.put("userId", userMaster.getUserId());
@@ -2377,6 +2425,163 @@ public class UserServiceImpl implements UserService {
         result.put("employeeCode", userMaster.getEmployeeCode());
         result.put("message", "ERC Vendor registered successfully!");
         return result;
+    }
+
+    private Optional<VendorMaster> findVendorMasterByCodeVariants(String vendorCode) {
+        if (vendorCode == null || vendorCode.isBlank()) {
+            return Optional.empty();
+        }
+
+        String rawCode = vendorCode.trim().replaceFirst("^:", "");
+        Optional<VendorMaster> vendorMaster = vendorMasterRepository.findByVendorCode(":" + rawCode);
+        return vendorMaster.isPresent() ? vendorMaster : vendorMasterRepository.findByVendorCode(rawCode);
+    }
+
+    private String resolvePrimaryVendorMobile(String explicitMobile, List<String> itemPhones, String existingMobile) {
+        if (itemPhones != null) {
+            for (String phone : itemPhones) {
+                if (phone == null || phone.trim().isEmpty()) {
+                    continue;
+                }
+                String cleaned = phone.replaceAll("\\D", "");
+                if (cleaned.length() == 10) {
+                    return cleaned;
+                }
+            }
+        }
+        if (explicitMobile != null && !explicitMobile.trim().isEmpty()) {
+            String cleaned = explicitMobile.replaceAll("\\D", "");
+            if (cleaned.length() != 10) {
+                throw new BusinessException(new ErrorDetails(AppConstant.ERROR_CODE_RESOURCE,
+                        AppConstant.ERROR_TYPE_CODE_RESOURCE, AppConstant.ERROR_TYPE_VALIDATION,
+                        "Mobile Number must be exactly 10 digits"));
+            }
+            return cleaned;
+        }
+        return existingMobile;
+    }
+
+    private void syncIeFieldsMapping(String pinCode, String product, String stage, String explicitRio, String fallbackState) {
+        if (pinCode == null || pinCode.trim().isEmpty()) {
+            return;
+        }
+        String pin = pinCode.trim();
+        String explicit = (explicitRio != null && !explicitRio.trim().isEmpty()) ? explicitRio.trim() : null;
+        Optional<IEFieldsMapping> existingOpt = ieFieldsMappingRepository.findFirstByPinCodeAndProduct(pin, product);
+        if (existingOpt.isPresent()) {
+            if (explicit != null) {
+                IEFieldsMapping existing = existingOpt.get();
+                existing.setRio(explicit);
+                ieFieldsMappingRepository.save(existing);
+            }
+            return;
+        }
+        IEFieldsMapping ieMap = new IEFieldsMapping();
+        ieMap.setPinCode(pin);
+        ieMap.setProduct(product);
+        ieMap.setStage(stage);
+        ieMap.setPlantPincode(pin);
+        ieMap.setRio(explicit != null ? explicit : deriveRioFromState(fallbackState));
+        ieFieldsMappingRepository.save(ieMap);
+    }
+
+    private void syncVendorCompanyNameAcrossTables(Integer userId, String vendorCodeFormatted, String rawVendorCode, String companyName) {
+        if (companyName == null || companyName.trim().isEmpty()) {
+            return;
+        }
+        String cleanName = companyName.trim();
+
+        if (vendorCodeFormatted != null && !vendorCodeFormatted.isBlank()) {
+            List<PincodePoIMapping> ercUnits = pincodePoIMappingRepository.findByVendorCodeWithColonHandling(vendorCodeFormatted);
+            if (ercUnits != null) {
+                for (PincodePoIMapping unit : ercUnits) {
+                    if (!cleanName.equals(unit.getCompanyName())) {
+                        unit.setCompanyName(cleanName);
+                        pincodePoIMappingRepository.save(unit);
+                    }
+                }
+            }
+        }
+
+        Set<String> sleeperKeys = new LinkedHashSet<>();
+        if (userId != null) sleeperKeys.add(userId.toString());
+        if (vendorCodeFormatted != null && !vendorCodeFormatted.isBlank()) sleeperKeys.add(vendorCodeFormatted);
+        if (rawVendorCode != null && !rawVendorCode.isBlank()) sleeperKeys.add(rawVendorCode);
+        for (String key : sleeperKeys) {
+            List<com.sarthi.Sleeper.entity.SleeperPincodePoIMapping> spms = sleeperPincodePoIMappingRepository.findAllByVendorCode(key);
+            if (spms != null) {
+                for (com.sarthi.Sleeper.entity.SleeperPincodePoIMapping s : spms) {
+                    if (!cleanName.equals(s.getCompanyName())) {
+                        s.setCompanyName(cleanName);
+                        sleeperPincodePoIMappingRepository.save(s);
+                    }
+                }
+            }
+        }
+
+        Map<Long, com.sarthi.Sleeper.entity.VendorPlant> sleeperPlants = new LinkedHashMap<>();
+        if (userId != null) {
+            vendorPlantRepository.findByVendorId(userId.longValue()).forEach(p -> sleeperPlants.put(p.getId(), p));
+        }
+        if (vendorCodeFormatted != null && !vendorCodeFormatted.isBlank()) {
+            vendorPlantRepository.findByVendorCode(vendorCodeFormatted).forEach(p -> sleeperPlants.put(p.getId(), p));
+        }
+        if (rawVendorCode != null && !rawVendorCode.isBlank()) {
+            vendorPlantRepository.findByVendorCode(rawVendorCode).forEach(p -> sleeperPlants.put(p.getId(), p));
+        }
+        for (com.sarthi.Sleeper.entity.VendorPlant vp : sleeperPlants.values()) {
+            if (!cleanName.equals(vp.getCompanyName())) {
+                vp.setCompanyName(cleanName);
+                vendorPlantRepository.save(vp);
+            }
+        }
+
+        List<String> railUnitKeys = new ArrayList<>();
+        if (vendorCodeFormatted != null && !vendorCodeFormatted.isBlank()) railUnitKeys.add(vendorCodeFormatted);
+        if (rawVendorCode != null && !rawVendorCode.isBlank()) railUnitKeys.add(rawVendorCode);
+        if (userId != null) railUnitKeys.add(userId.toString());
+        if (!railUnitKeys.isEmpty()) {
+            railPadPincodePoIMappingRepository.findByVendorCodeIn(railUnitKeys).forEach(rpm -> {
+                if (!cleanName.equals(rpm.getCompanyName())) {
+                    rpm.setCompanyName(cleanName);
+                    rpm.setUpdatedDate(LocalDateTime.now());
+                    railPadPincodePoIMappingRepository.save(rpm);
+                }
+            });
+        }
+
+        Map<Long, com.sarthi.SRailPad.entity.raipadMapping.RailVendorPlants> railPlants = new LinkedHashMap<>();
+        if (userId != null) {
+            railVendorPlantsRepository.findByVendorId(userId.longValue()).forEach(p -> railPlants.put(p.getId(), p));
+        }
+        if (vendorCodeFormatted != null && !vendorCodeFormatted.isBlank()) {
+            railVendorPlantsRepository.findByVendorCode(vendorCodeFormatted).forEach(p -> railPlants.put(p.getId(), p));
+        }
+        if (rawVendorCode != null && !rawVendorCode.isBlank()) {
+            railVendorPlantsRepository.findByVendorCode(rawVendorCode).forEach(p -> railPlants.put(p.getId(), p));
+        }
+        for (com.sarthi.SRailPad.entity.raipadMapping.RailVendorPlants rvp : railPlants.values()) {
+            if (!cleanName.equals(rvp.getCompanyName())) {
+                rvp.setCompanyName(cleanName);
+                rvp.setUpdatedDate(LocalDateTime.now());
+                railVendorPlantsRepository.save(rvp);
+            }
+        }
+    }
+
+    private String resolveVendorCompanyName(UserMaster user, String vendorCode) {
+        Optional<String> registeredName = findVendorMasterByCodeVariants(vendorCode)
+                .map(VendorMaster::getVendorName)
+                .filter(name -> name != null && !name.isBlank() && !name.startsWith(":"))
+                .map(String::trim);
+        if (registeredName.isPresent()) {
+            return registeredName.get();
+        }
+
+        String userName = user.getFullName();
+        return userName != null && !userName.isBlank() && !userName.startsWith(":")
+                ? userName.trim()
+                : null;
     }
 
     @Override
@@ -2399,25 +2604,11 @@ public class UserServiceImpl implements UserService {
         }
         dto.setVendorCode(empCode);
 
-        // 2. Resolve Company Name and Vendor Address
-        String companyName = user.getFullName();
-        String vendorAddress = null;
-        if (empCode != null && !empCode.trim().isEmpty()) {
-            String cleanCode = empCode.trim();
-            String vCodeCol = cleanCode.startsWith(":") ? cleanCode : ":" + cleanCode;
-            String rawCode = cleanCode.startsWith(":") ? cleanCode.substring(1) : cleanCode;
-            Optional<VendorMaster> vmOpt = vendorMasterRepository.findByVendorCode(vCodeCol);
-            if (vmOpt.isEmpty()) {
-                vmOpt = vendorMasterRepository.findByVendorCode(rawCode);
-            }
-            if (vmOpt.isPresent()) {
-                VendorMaster vm = vmOpt.get();
-                if ((companyName == null || companyName.trim().isEmpty()) && vm.getVendorName() != null && !vm.getVendorName().trim().isEmpty()) {
-                    companyName = vm.getVendorName().trim();
-                }
-                vendorAddress = vm.getVendorDetails();
-            }
-        }
+        // Vendor master is the canonical source for the registered company name.
+        String companyName = resolveVendorCompanyName(user, empCode);
+        String vendorAddress = findVendorMasterByCodeVariants(empCode)
+                .map(VendorMaster::getVendorDetails)
+                .orElse(null);
         if (companyName == null || companyName.trim().isEmpty()) {
             companyName = user.getUsername() != null ? user.getUsername().replaceAll("^:", "") : empCode;
         }
@@ -2439,7 +2630,11 @@ public class UserServiceImpl implements UserService {
             }
         }
         if ((units == null || units.isEmpty()) && companyName != null && !companyName.trim().isEmpty()) {
-            units = pincodePoIMappingRepository.findByCompanyName(companyName);
+            String expectedVendorCode = empCode == null ? "" : empCode.replaceAll("^:", "").trim();
+            units = expectedVendorCode.isEmpty() ? List.of() : pincodePoIMappingRepository.findByCompanyName(companyName).stream()
+                    .filter(unit -> unit.getVendorCode() != null
+                            && unit.getVendorCode().replaceAll("^:", "").trim().equals(expectedVendorCode))
+                    .toList();
         }
 
         List<com.sarthi.dto.ErcVendorUnitDto> unitDtos = new ArrayList<>();
@@ -2459,7 +2654,8 @@ public class UserServiceImpl implements UserService {
                 
                 String ibsCode = null;
                 if (u.getPoiCode() != null && !u.getPoiCode().trim().isEmpty()) {
-                    var ibsOpt = sarthiIbsPoiMappingRepository.findBestMatch(u.getPoiCode().trim(), "erc");
+                    var ibsOpt = sarthiIbsPoiMappingRepository.findBestMatch(u.getPoiCode().trim(), "erc")
+                            .or(() -> sarthiIbsPoiMappingRepository.findBestMatch(u.getPoiCode().trim(), null));
                     if (ibsOpt.isPresent()) {
                         ibsCode = ibsOpt.get().getIbsVendorCode();
                     }
@@ -2485,6 +2681,13 @@ public class UserServiceImpl implements UserService {
             }
         }
         dto.setUnits(unitDtos);
+        if (dto.getMobileNumber() == null || dto.getMobileNumber().trim().isEmpty()) {
+            unitDtos.stream()
+                    .map(com.sarthi.dto.ErcVendorUnitDto::getContactPersonNumber)
+                    .filter(p -> p != null && !p.trim().isEmpty())
+                    .findFirst()
+                    .ifPresent(dto::setMobileNumber);
+        }
         return dto;
     }
 
@@ -2552,17 +2755,21 @@ public class UserServiceImpl implements UserService {
 
         String cleanVendorCode = dto.getVendorCode().trim();
         String cleanCompanyName = dto.getCompanyName().trim();
-        final String vendorCodeFormatted = cleanVendorCode.startsWith(":") ? cleanVendorCode : ":" + cleanVendorCode;
+        final String rawVendorCode = cleanVendorCode.replaceFirst("^:", "");
+        final String vendorCodeFormatted = ":" + rawVendorCode;
 
         // 1. Save or Update USER_MASTER
         UserMaster userMaster;
         if (dto.getUserId() != null) {
             userMaster = userMasterRepository.findById(dto.getUserId()).orElse(new UserMaster());
+            if (userMaster.getUserId() == null) {
+                userMaster.setCreatedDate(LocalDateTime.now());
+            }
         } else {
             userMaster = userMasterRepository.findFirstByUserName(vendorCodeFormatted)
-                    .orElseGet(() -> userMasterRepository.findFirstByUserName(cleanVendorCode)
+                    .orElseGet(() -> userMasterRepository.findFirstByUserName(rawVendorCode)
                     .orElseGet(() -> userMasterRepository.findFirstByEmployeeCode(vendorCodeFormatted)
-                    .orElseGet(() -> userMasterRepository.findFirstByEmployeeCode(cleanVendorCode)
+                    .orElseGet(() -> userMasterRepository.findFirstByEmployeeCode(rawVendorCode)
                     // No email fallback: a different vendor code is a different vendor,
                     // even when the email/company details are the same.
                     .orElseGet(UserMaster::new))));
@@ -2571,17 +2778,27 @@ public class UserServiceImpl implements UserService {
             }
         }
 
+        List<String> sleeperPlantPhones = dto.getPlants() == null ? List.of() : dto.getPlants().stream()
+                .map(com.sarthi.dto.SleeperVendorPlantDto::getContactPersonNumber)
+                .toList();
+        String resolvedSleeperMobile = resolvePrimaryVendorMobile(dto.getMobileNumber(), sleeperPlantPhones, userMaster.getMobileNumber());
+
         userMaster.setUserName(vendorCodeFormatted);
         userMaster.setFullName(cleanCompanyName);
         userMaster.setShortName(vendorCodeFormatted);
         userMaster.setEmployeeCode(vendorCodeFormatted);
         userMaster.setEmail(dto.getEmail());
-        userMaster.setMobileNumber(null); // Mobile numbers are stored per-plant in vendor_plant
+        userMaster.setMobileNumber(resolvedSleeperMobile);
         if (dto.getPassword() != null && !dto.getPassword().trim().isEmpty()) {
             userMaster.setPassword(com.sarthi.util.PasswordEncryptionUtil.encrypt(dto.getPassword()));
         }
         userMaster.setRoleName("Sleeper Vendor");
-        userMaster.setCreatedBy(dto.getCreatedBy() != null ? dto.getCreatedBy() : "Admin");
+        if (userMaster.getUserId() == null) {
+            userMaster.setCreatedBy(dto.getCreatedBy() != null ? dto.getCreatedBy() : "Admin");
+        } else {
+            userMaster.setUpdatedBy(dto.getCreatedBy() != null && !dto.getCreatedBy().isBlank() ? dto.getCreatedBy().trim() : "Admin");
+            userMaster.setUpdatedDate(LocalDateTime.now());
+        }
         userMaster.setStatus("Inactive".equalsIgnoreCase(dto.getStatus()) ? AppConstant.USER_STATUS_INACTIVE : AppConstant.USER_STATUS);
         userMaster = userMasterRepository.save(userMaster);
 
@@ -2616,7 +2833,7 @@ public class UserServiceImpl implements UserService {
 
         // 3. Save or Update VENDOR_MASTER
         VendorMaster vendorMaster = vendorMasterRepository.findByVendorCode(vendorCodeFormatted)
-                .orElseGet(() -> vendorMasterRepository.findByVendorCode(cleanVendorCode)
+                .orElseGet(() -> vendorMasterRepository.findByVendorCode(rawVendorCode)
                         .orElse(new VendorMaster()));
         vendorMaster.setVendorCode(vendorCodeFormatted);
         vendorMaster.setVendorName(cleanCompanyName);
@@ -2665,6 +2882,7 @@ public class UserServiceImpl implements UserService {
         sleeperPincodePoIMappingRepository.save(spm);
 
         // 5. Save Multiple Plants into VENDOR_PLANT
+        Set<Long> savedPlantIds = new HashSet<>();
         if (dto.getPlants() != null && !dto.getPlants().isEmpty()) {
             Set<String> seenPlantIds = new HashSet<>();
             Set<String> seenPlantNames = new HashSet<>();
@@ -2736,42 +2954,61 @@ public class UserServiceImpl implements UserService {
                 vp.setRio(derivedRio);
                 vp.setZonalRailway(plantDto.getZonalRailway());
                 vp.setContactPerson(plantDto.getContactPerson() != null ? plantDto.getContactPerson().trim() : null);
-                vp.setContactPersonNumber(cleanPhone);
+                vp.setContactPersonNumber(cleanPhone != null && !cleanPhone.isEmpty() ? cleanPhone : null);
                 vp.setPlantAddress(plantDto.getPlantAddress() != null ? plantDto.getPlantAddress().trim() : null);
                 vp.setLatitude(plantDto.getLatitude());
                 vp.setLongitude(plantDto.getLongitude());
                 if (userMaster.getUserId() != null) {
                     vp.setVendorId(userMaster.getUserId().longValue());
                 }
-                vendorPlantRepository.save(vp);
+                vp = vendorPlantRepository.save(vp);
+                if (vp.getId() != null) {
+                    savedPlantIds.add(vp.getId());
+                }
 
                 // Sync IBS Vendor Code in sarthi_ibs_poi_mapping
                 if (plantId != null && !plantId.trim().isEmpty()) {
                     SarthiIbsPoiMapping mapEntity = sarthiIbsPoiMappingRepository.findBestMatch(plantId, "sleeper")
+                            .or(() -> sarthiIbsPoiMappingRepository.findBestMatch(plantId, null))
                             .orElse(new SarthiIbsPoiMapping());
-                    mapEntity.setPoiCode(plantId);
+                    if (mapEntity.getPoiCode() == null || mapEntity.getPoiCode().trim().isEmpty()) {
+                        mapEntity.setPoiCode(plantId);
+                    }
                     if (plantDto.getIbsVendorCode() != null && !plantDto.getIbsVendorCode().trim().isEmpty()) {
                         mapEntity.setIbsVendorCode(plantDto.getIbsVendorCode().trim());
                     }
-                    mapEntity.setProductType("sleeper");
+                    if (mapEntity.getProductType() == null || mapEntity.getProductType().trim().isEmpty()) {
+                        mapEntity.setProductType("sleeper");
+                    }
                     sarthiIbsPoiMappingRepository.save(mapEntity);
                 }
 
-                // Ensure entry in IE_FIELDS_MAPPING for product Sleeper
-                if (!plantPincode.isEmpty()) {
-                    boolean exists = ieFieldsMappingRepository.existsByPinCodeAndProduct(plantPincode, "Sleeper");
-                    if (!exists) {
-                        IEFieldsMapping ieMap = new IEFieldsMapping();
-                        ieMap.setPinCode(plantPincode);
-                        ieMap.setProduct("Sleeper");
-                        ieMap.setStage("Sleeper");
-                        ieMap.setPlantPincode(plantPincode);
-                        ieMap.setRio(derivedRio);
-                        ieFieldsMappingRepository.save(ieMap);
-                    }
-                }
+                // Ensure & sync entry in IE_FIELDS_MAPPING for product Sleeper
+                syncIeFieldsMapping(plantPincode, "Sleeper", "Sleeper", derivedRio, dto.getUnitState());
             }
         }
+
+        // Remove Sleeper plants dropped from the submitted list (only when at least one plant was saved).
+        if (!savedPlantIds.isEmpty()) {
+            Map<Long, com.sarthi.Sleeper.entity.VendorPlant> existingPlants = new HashMap<>();
+            if (userMaster.getUserId() != null) {
+                vendorPlantRepository.findByVendorId(userMaster.getUserId().longValue())
+                        .forEach(p -> existingPlants.put(p.getId(), p));
+            }
+            vendorPlantRepository.findByVendorCode(vendorCodeFormatted)
+                    .forEach(p -> existingPlants.put(p.getId(), p));
+            vendorPlantRepository.findByVendorCode(rawVendorCode)
+                    .forEach(p -> existingPlants.put(p.getId(), p));
+
+            List<com.sarthi.Sleeper.entity.VendorPlant> removed = existingPlants.values().stream()
+                    .filter(p -> p.getId() != null && !savedPlantIds.contains(p.getId()))
+                    .toList();
+            if (!removed.isEmpty()) {
+                vendorPlantRepository.deleteAll(removed);
+            }
+        }
+
+        syncVendorCompanyNameAcrossTables(userMaster.getUserId(), vendorCodeFormatted, rawVendorCode, cleanCompanyName);
 
         Map<String, Object> result = new HashMap<>();
         result.put("userId", userMaster.getUserId());
@@ -2816,18 +3053,7 @@ public class UserServiceImpl implements UserService {
         dto.setVendorCode(empCode);
 
         // 2. Resolve Company Name
-        String compName = user.getFullName();
-        if (compName == null || compName.trim().isEmpty() || compName.startsWith(":")) {
-            String vCodeCol = empCode != null && empCode.startsWith(":") ? empCode : (empCode != null ? ":" + empCode : "");
-            String rawCode = empCode != null ? empCode.replaceAll("^:", "") : "";
-            Optional<VendorMaster> vmOpt = vendorMasterRepository.findByVendorCode(vCodeCol);
-            if (vmOpt.isEmpty() && !rawCode.isEmpty()) {
-                vmOpt = vendorMasterRepository.findByVendorCode(rawCode);
-            }
-            if (vmOpt.isPresent() && vmOpt.get().getVendorName() != null && !vmOpt.get().getVendorName().trim().isEmpty() && !vmOpt.get().getVendorName().startsWith(":")) {
-                compName = vmOpt.get().getVendorName().trim();
-            }
-        }
+        String compName = resolveVendorCompanyName(user, empCode);
         if (compName == null || compName.trim().isEmpty() || compName.startsWith(":")) {
             com.sarthi.Sleeper.entity.SleeperPincodePoIMapping spmLookup = sleeperPincodePoIMappingRepository.findByVendorCode(userId != null ? userId.toString() : "");
             if (spmLookup == null && empCode != null) {
@@ -2902,7 +3128,8 @@ public class UserServiceImpl implements UserService {
 
                 String ibsCode = null;
                 if (vp.getPlantId() != null && !vp.getPlantId().trim().isEmpty()) {
-                    var ibsOpt = sarthiIbsPoiMappingRepository.findBestMatch(vp.getPlantId().trim(), "sleeper");
+                    var ibsOpt = sarthiIbsPoiMappingRepository.findBestMatch(vp.getPlantId().trim(), "sleeper")
+                            .or(() -> sarthiIbsPoiMappingRepository.findBestMatch(vp.getPlantId().trim(), null));
                     if (ibsOpt.isPresent()) {
                         ibsCode = ibsOpt.get().getIbsVendorCode();
                     }
@@ -2914,6 +3141,15 @@ public class UserServiceImpl implements UserService {
         }
 
         dto.setPlants(plantList);
+        String mobile = user.getMobileNumber();
+        if (mobile == null || mobile.trim().isEmpty()) {
+            mobile = plantList.stream()
+                    .map(com.sarthi.dto.SleeperVendorPlantDto::getContactPersonNumber)
+                    .filter(p -> p != null && !p.trim().isEmpty())
+                    .findFirst()
+                    .orElse(null);
+        }
+        dto.setMobileNumber(mobile);
         return dto;
     }
 
@@ -2929,17 +3165,21 @@ public class UserServiceImpl implements UserService {
 
         String cleanVendorCode = dto.getVendorCode().trim();
         String cleanCompanyName = dto.getCompanyName().trim();
-        final String vendorCodeFormatted = cleanVendorCode.startsWith(":") ? cleanVendorCode : ":" + cleanVendorCode;
+        final String rawVendorCode = cleanVendorCode.replaceFirst("^:", "");
+        final String vendorCodeFormatted = ":" + rawVendorCode;
 
         // 1. Save or Update USER_MASTER
         UserMaster userMaster;
         if (dto.getUserId() != null) {
             userMaster = userMasterRepository.findById(dto.getUserId()).orElse(new UserMaster());
+            if (userMaster.getUserId() == null) {
+                userMaster.setCreatedDate(LocalDateTime.now());
+            }
         } else {
             userMaster = userMasterRepository.findFirstByUserName(vendorCodeFormatted)
-                    .orElseGet(() -> userMasterRepository.findFirstByUserName(cleanVendorCode)
+                    .orElseGet(() -> userMasterRepository.findFirstByUserName(rawVendorCode)
                     .orElseGet(() -> userMasterRepository.findFirstByEmployeeCode(vendorCodeFormatted)
-                    .orElseGet(() -> userMasterRepository.findFirstByEmployeeCode(cleanVendorCode)
+                    .orElseGet(() -> userMasterRepository.findFirstByEmployeeCode(rawVendorCode)
                     // No email fallback: a different vendor code is a different vendor,
                     // even when the email/company details are the same.
                     .orElseGet(UserMaster::new))));
@@ -2948,17 +3188,27 @@ public class UserServiceImpl implements UserService {
             }
         }
 
+        List<String> railPlantPhones = dto.getPlants() == null ? List.of() : dto.getPlants().stream()
+                .map(com.sarthi.dto.RailVendorPlantDto::getContactPersonNumber)
+                .toList();
+        String resolvedRailMobile = resolvePrimaryVendorMobile(dto.getMobileNumber(), railPlantPhones, userMaster.getMobileNumber());
+
         userMaster.setUserName(vendorCodeFormatted);
         userMaster.setFullName(cleanCompanyName);
         userMaster.setShortName(vendorCodeFormatted);
         userMaster.setEmployeeCode(vendorCodeFormatted);
         userMaster.setEmail(dto.getEmail());
-        userMaster.setMobileNumber(null); // Mobile numbers are stored per-plant in rail_vendor_plant
+        userMaster.setMobileNumber(resolvedRailMobile);
         if (dto.getPassword() != null && !dto.getPassword().trim().isEmpty()) {
             userMaster.setPassword(com.sarthi.util.PasswordEncryptionUtil.encrypt(dto.getPassword()));
         }
         userMaster.setRoleName("Rail Vendor");
-        userMaster.setCreatedBy(dto.getCreatedBy() != null ? dto.getCreatedBy() : "Admin");
+        if (userMaster.getUserId() == null) {
+            userMaster.setCreatedBy(dto.getCreatedBy() != null ? dto.getCreatedBy() : "Admin");
+        } else {
+            userMaster.setUpdatedBy(dto.getCreatedBy() != null && !dto.getCreatedBy().isBlank() ? dto.getCreatedBy().trim() : "Admin");
+            userMaster.setUpdatedDate(LocalDateTime.now());
+        }
         userMaster.setStatus("Inactive".equalsIgnoreCase(dto.getStatus()) ? AppConstant.USER_STATUS_INACTIVE : AppConstant.USER_STATUS);
         userMaster = userMasterRepository.save(userMaster);
 
@@ -2994,7 +3244,7 @@ public class UserServiceImpl implements UserService {
 
         // 3. Save or Update VENDOR_MASTER
         VendorMaster vendorMaster = vendorMasterRepository.findByVendorCode(vendorCodeFormatted)
-                .orElseGet(() -> vendorMasterRepository.findByVendorCode(cleanVendorCode)
+                .orElseGet(() -> vendorMasterRepository.findByVendorCode(rawVendorCode)
                         .orElse(new VendorMaster()));
         vendorMaster.setVendorCode(vendorCodeFormatted);
         vendorMaster.setVendorName(cleanCompanyName);
@@ -3123,11 +3373,11 @@ public class UserServiceImpl implements UserService {
                 vp.setRio(derivedRio);
                 vp.setZonalRailway(plantDto.getZonalRailway());
                 vp.setContactPerson(plantDto.getContactPerson() != null ? plantDto.getContactPerson().trim() : null);
-                vp.setContactPersonNumber(cleanPhone);
+                vp.setContactPersonNumber(cleanPhone != null && !cleanPhone.isEmpty() ? cleanPhone : null);
                 vp.setPlantAddress(plantDto.getPlantAddress() != null ? plantDto.getPlantAddress().trim() : null);
                 vp.setLatitude(plantDto.getLatitude());
                 vp.setLongitude(plantDto.getLongitude());
-                vp.setStatus(plantDto.getStatus() != null ? plantDto.getStatus() : "Active");
+                vp.setStatus(plantDto.getStatus() != null && !plantDto.getStatus().trim().isEmpty() ? plantDto.getStatus().trim() : "Active");
                 if (userMaster.getUserId() != null) {
                     vp.setVendorId(userMaster.getUserId().longValue());
                 }
@@ -3144,28 +3394,20 @@ public class UserServiceImpl implements UserService {
                 if (ibsKey != null && !ibsKey.trim().isEmpty()
                         && plantDto.getIbsVendorCode() != null && !plantDto.getIbsVendorCode().trim().isEmpty()) {
                     SarthiIbsPoiMapping mapEntity = sarthiIbsPoiMappingRepository.findBestMatch(ibsKey, "railpad")
+                            .or(() -> sarthiIbsPoiMappingRepository.findBestMatch(ibsKey, null))
                             .orElse(new SarthiIbsPoiMapping());
-                    mapEntity.setPoiCode(ibsKey);
-                    if (plantDto.getIbsVendorCode() != null && !plantDto.getIbsVendorCode().trim().isEmpty()) {
-                        mapEntity.setIbsVendorCode(plantDto.getIbsVendorCode().trim());
+                    if (mapEntity.getPoiCode() == null || mapEntity.getPoiCode().trim().isEmpty()) {
+                        mapEntity.setPoiCode(ibsKey);
                     }
-                    mapEntity.setProductType("railpad");
+                    mapEntity.setIbsVendorCode(plantDto.getIbsVendorCode().trim());
+                    if (mapEntity.getProductType() == null || mapEntity.getProductType().trim().isEmpty()) {
+                        mapEntity.setProductType("railpad");
+                    }
                     sarthiIbsPoiMappingRepository.save(mapEntity);
                 }
 
-                // Ensure entry in IE_FIELDS_MAPPING for product Rail Pad
-                if (!plantPincode.isEmpty()) {
-                    boolean exists = ieFieldsMappingRepository.existsByPinCodeAndProduct(plantPincode, "Rail Pad");
-                    if (!exists) {
-                        IEFieldsMapping ieMap = new IEFieldsMapping();
-                        ieMap.setPinCode(plantPincode);
-                        ieMap.setProduct("Rail Pad");
-                        ieMap.setStage("Rail Pad");
-                        ieMap.setPlantPincode(plantPincode);
-                        ieMap.setRio(derivedRio);
-                        ieFieldsMappingRepository.save(ieMap);
-                    }
-                }
+                // Ensure & sync entry in IE_FIELDS_MAPPING for product Rail Pad
+                syncIeFieldsMapping(plantPincode, "Rail Pad", "Rail Pad", derivedRio, dto.getUnitState());
             }
         }
 
@@ -3179,7 +3421,7 @@ public class UserServiceImpl implements UserService {
             }
             railVendorPlantsRepository.findByVendorCode(vendorCodeFormatted)
                     .forEach(p -> existingPlants.put(p.getId(), p));
-            railVendorPlantsRepository.findByVendorCode(vendorCodeFormatted.substring(1))
+            railVendorPlantsRepository.findByVendorCode(rawVendorCode)
                     .forEach(p -> existingPlants.put(p.getId(), p));
 
             List<com.sarthi.SRailPad.entity.raipadMapping.RailVendorPlants> removed = existingPlants.values().stream()
@@ -3189,6 +3431,8 @@ public class UserServiceImpl implements UserService {
                 railVendorPlantsRepository.deleteAll(removed);
             }
         }
+
+        syncVendorCompanyNameAcrossTables(userMaster.getUserId(), vendorCodeFormatted, rawVendorCode, cleanCompanyName);
 
         Map<String, Object> result = new HashMap<>();
         result.put("userId", userMaster.getUserId());
@@ -3250,18 +3494,7 @@ public class UserServiceImpl implements UserService {
         dto.setVendorCode(empCode);
 
         // 2. Resolve Company Name
-        String compName = user.getFullName();
-        if (compName == null || compName.trim().isEmpty() || compName.startsWith(":")) {
-            String vCodeCol = empCode != null && empCode.startsWith(":") ? empCode : (empCode != null ? ":" + empCode : "");
-            String rawCode = empCode != null ? empCode.replaceAll("^:", "") : "";
-            Optional<VendorMaster> vmOpt = vendorMasterRepository.findByVendorCode(vCodeCol);
-            if (vmOpt.isEmpty() && !rawCode.isEmpty()) {
-                vmOpt = vendorMasterRepository.findByVendorCode(rawCode);
-            }
-            if (vmOpt.isPresent() && vmOpt.get().getVendorName() != null && !vmOpt.get().getVendorName().trim().isEmpty() && !vmOpt.get().getVendorName().startsWith(":")) {
-                compName = vmOpt.get().getVendorName().trim();
-            }
-        }
+        String compName = resolveVendorCompanyName(user, empCode);
         if (compName == null || compName.trim().isEmpty() || compName.startsWith(":")) {
             Optional<com.sarthi.SRailPad.entity.raipadMapping.RailPadPincodePoIMapping> rpmLookup = railPadPincodePoIMappingRepository.findByVendorCode(userId != null ? userId.toString() : "");
             if (rpmLookup.isEmpty() && empCode != null) {
@@ -3354,24 +3587,37 @@ public class UserServiceImpl implements UserService {
                 // Rail Pad IBS code is keyed by POI code; older rows saved under the plant ID are the fallback
                 String ibsCode = null;
                 if (rpm != null && rpm.getPoiCode() != null && !rpm.getPoiCode().trim().isEmpty()) {
-                    var ibsOpt = sarthiIbsPoiMappingRepository.findBestMatch(rpm.getPoiCode().trim(), "railpad");
+                    final String rpmPoiCode = rpm.getPoiCode().trim();
+                    var ibsOpt = sarthiIbsPoiMappingRepository.findBestMatch(rpmPoiCode, "railpad")
+                            .or(() -> sarthiIbsPoiMappingRepository.findBestMatch(rpmPoiCode, null));
                     if (ibsOpt.isPresent()) {
                         ibsCode = ibsOpt.get().getIbsVendorCode();
                     }
                 }
                 if ((ibsCode == null || ibsCode.trim().isEmpty()) && vp.getPlantId() != null && !vp.getPlantId().trim().isEmpty()) {
-                    var ibsOpt = sarthiIbsPoiMappingRepository.findBestMatch(vp.getPlantId().trim(), "railpad");
+                    final String fallbackPlantId = vp.getPlantId().trim();
+                    var ibsOpt = sarthiIbsPoiMappingRepository.findBestMatch(fallbackPlantId, "railpad")
+                            .or(() -> sarthiIbsPoiMappingRepository.findBestMatch(fallbackPlantId, null));
                     if (ibsOpt.isPresent()) {
                         ibsCode = ibsOpt.get().getIbsVendorCode();
                     }
                 }
                 pDto.setIbsVendorCode(ibsCode);
-                pDto.setStatus(vp.getStatus() != null ? vp.getStatus() : "Active");
+                pDto.setStatus(vp.getStatus() != null && !vp.getStatus().trim().isEmpty() ? vp.getStatus().trim() : "Active");
                 plantList.add(pDto);
             }
         }
 
         dto.setPlants(plantList);
+        String mobile = user.getMobileNumber();
+        if (mobile == null || mobile.trim().isEmpty()) {
+            mobile = plantList.stream()
+                    .map(com.sarthi.dto.RailVendorPlantDto::getContactPersonNumber)
+                    .filter(p -> p != null && !p.trim().isEmpty())
+                    .findFirst()
+                    .orElse(null);
+        }
+        dto.setMobileNumber(mobile);
         return dto;
     }
 
