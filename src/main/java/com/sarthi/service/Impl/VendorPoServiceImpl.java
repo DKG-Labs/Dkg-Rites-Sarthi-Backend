@@ -536,14 +536,9 @@ public class VendorPoServiceImpl implements VendorPoService {
         if (maDetails != null && !maDetails.isEmpty()) {
             String srNo = item.getItemSrNo();
             for (com.sarthi.entity.CricsPos.PoMaDetail d : maDetails) {
+                // PO_SR only: MA_SR_NO is the MA row number, not a PO serial. "***" / blank = all serials.
                 String poSr = d.getPoSr();
-                String maSrNo = d.getMaSrNo();
-                String effectiveSr = null;
-                if (isValidSrNo(poSr)) {
-                    effectiveSr = poSr.trim();
-                } else if (isValidSrNo(maSrNo)) {
-                    effectiveSr = maSrNo.trim();
-                }
+                String effectiveSr = isValidSrNo(poSr) ? poSr.trim() : null;
 
                 boolean matches = false;
                 if (effectiveSr != null) {
@@ -600,14 +595,9 @@ public class VendorPoServiceImpl implements VendorPoService {
 
                 for (com.sarthi.entity.CricsPos.PoMaDetail d : maDetails) {
                     if (isDpField(d.getMaFld(), d.getMaFldDescr())) {
+                        // PO_SR only: MA_SR_NO is the MA row number, not a PO serial. "***" / blank = all serials.
                         String poSr = d.getPoSr();
-                        String maSrNo = d.getMaSrNo();
-                        String effectiveSr = null;
-                        if (isValidSrNo(poSr)) {
-                            effectiveSr = poSr.trim();
-                        } else if (isValidSrNo(maSrNo)) {
-                            effectiveSr = maSrNo.trim();
-                        }
+                        String effectiveSr = isValidSrNo(poSr) ? poSr.trim() : null;
 
                         boolean matches = false;
                         if (effectiveSr != null) {
@@ -706,7 +696,14 @@ public class VendorPoServiceImpl implements VendorPoService {
                 java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"),
                 java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd"),
                 java.time.format.DateTimeFormatter.ofPattern("dd/MM/yy"),
-                java.time.format.DateTimeFormatter.ofPattern("dd-MM-yy")
+                java.time.format.DateTimeFormatter.ofPattern("dd-MM-yy"),
+                // single-digit day / month (e.g. 1/3/2027, 5-1-27) and month names with "/" (e.g. 15/Jan/2027)
+                java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy"),
+                java.time.format.DateTimeFormatter.ofPattern("d-M-yyyy"),
+                java.time.format.DateTimeFormatter.ofPattern("d/M/yy"),
+                java.time.format.DateTimeFormatter.ofPattern("d-M-yy"),
+                new java.time.format.DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("d/MMM/yyyy").toFormatter(java.util.Locale.ENGLISH),
+                new java.time.format.DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("d/MMM/yy").toFormatter(java.util.Locale.ENGLISH)
         );
 
         for (java.time.format.DateTimeFormatter fmt : formatters) {
