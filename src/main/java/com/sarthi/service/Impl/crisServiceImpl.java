@@ -1089,8 +1089,10 @@ public class crisServiceImpl implements crisService {
             // -------------------------------------------------------------
             // A. Delivery Period / Extended Delivery Date Update
             // -------------------------------------------------------------
-            boolean isDp = isMatch(maFld, "DP", "DELV_DT", "EXT_DELV_DT")
-                    || containsAny(maFldDescr, "delivery period", "delivery date", "ext dp", "dp");
+            // DPST = "Delivery Period Start" (start of the DP window) – never the expected / extended delivery date
+            boolean isDpStart = isMatch(maFld, "DPST") || containsAny(maFldDescr, "start");
+            boolean isDp = !isDpStart && (isMatch(maFld, "DP", "DELV_DT", "EXT_DELV_DT")
+                    || containsAny(maFldDescr, "delivery period", "delivery date", "ext dp", "dp"));
 
             if (isDp && d.getNewValue() != null && !d.getNewValue().isBlank()) {
                 LocalDate parsedDate = VendorPoServiceImpl.parseDateFromMaValue(d.getNewValue());

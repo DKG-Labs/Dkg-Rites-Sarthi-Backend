@@ -633,6 +633,11 @@ public class VendorPoServiceImpl implements VendorPoService {
     }
 
     private boolean isDpField(String maFld, String maFldDescr) {
+        // DPST = "Delivery Period Start" – the start of the DP window, never the delivery (end) date
+        if ((maFld != null && maFld.trim().equalsIgnoreCase("DPST"))
+                || (maFldDescr != null && maFldDescr.toLowerCase().contains("start"))) {
+            return false;
+        }
         if (maFld != null && (maFld.equalsIgnoreCase("DP") || maFld.equalsIgnoreCase("DELV_DT") || maFld.equalsIgnoreCase("EXT_DELV_DT"))) {
             return true;
         }
