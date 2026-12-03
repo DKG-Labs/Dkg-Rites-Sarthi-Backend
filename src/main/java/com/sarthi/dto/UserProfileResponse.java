@@ -8,7 +8,9 @@ public class UserProfileResponse {
     private String loginId; // maps to userName
     private String fullName;
     private String employeeNumber;
+    private String shortName;
     private String designation;
+    private String discipline;
     private String department; // maps to discipline or productType based on existing
     private String organization;
     private String region;

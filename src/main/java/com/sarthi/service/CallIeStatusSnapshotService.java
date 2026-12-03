@@ -43,7 +43,7 @@ import java.util.stream.Collectors;
 /**
  * Captures and queries immutable historical snapshots of Call Region, assigned IE details
  * (Region &amp; Role), and the Controlling Manager (CM) assigned to that IE whenever an
- * inspection call is FINISHED or PAUSED across ERC, Sleeper, and Rail Pad modules.
+ * inspection call is FINISHED across ERC, Sleeper, and Rail Pad modules.
  */
 @Service
 public class CallIeStatusSnapshotService {
@@ -161,7 +161,7 @@ public class CallIeStatusSnapshotService {
 
     /**
      * Captures a historical IE/CM/Region/Role snapshot for an ERC workflow transition
-     * when it represents an inspection FINISH or PAUSE action.
+     * when it represents an inspection FINISH action.
      */
     public void captureFromErcTransition(WorkflowTransition transition) {
         if (transition == null || isBlank(transition.getRequestId())) {
@@ -199,7 +199,7 @@ public class CallIeStatusSnapshotService {
 
     /**
      * Captures a historical snapshot directly when ERC Raw Material or Process inspection
-     * service finishes or pauses (handles callers that do not reach WorkflowService).
+     * service finishes (handles callers that do not reach WorkflowService).
      */
     public void captureFromErcInspectionService(
             String callNo,
@@ -231,7 +231,7 @@ public class CallIeStatusSnapshotService {
 
     /**
      * Captures a historical snapshot for a Sleeper workflow transition when it represents
-     * an inspection call FINISH or PAUSE event (ignoring batch declaration workflowId = 1).
+     * an inspection call FINISH event (ignoring batch declaration workflowId = 1).
      */
     public void captureFromSleeperTransition(SleeperWorkflowTransaction tx) {
         if (tx == null || isBlank(tx.getRequestId())) {
@@ -267,7 +267,7 @@ public class CallIeStatusSnapshotService {
 
     /**
      * Captures a historical snapshot for a Rail Pad workflow transition when it represents
-     * an inspection call FINISH or PAUSE event (ignoring verification/declaration transitions).
+     * an inspection call FINISH event (ignoring verification/declaration transitions).
      */
     public void captureFromRailTransition(RailWorkflowTransaction tx) {
         if (tx == null || isBlank(tx.getRequestId())) {
@@ -421,7 +421,7 @@ public class CallIeStatusSnapshotService {
     // -------------------------------------------------------------------------
 
     private void captureSnapshotSafe(CaptureRequest req) {
-        if (jdbcTemplate == null) {
+        if (req == null || jdbcTemplate == null || !EVENT_FINISHED.equalsIgnoreCase(req.eventType)) {
             return;
         }
         try {

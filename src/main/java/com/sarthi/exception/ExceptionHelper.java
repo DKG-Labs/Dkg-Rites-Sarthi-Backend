@@ -31,15 +31,38 @@ public class ExceptionHelper {
 
     @ExceptionHandler(value = { BusinessException.class })
     public ResponseEntity<Object> handleBusinessException(BusinessException ex, WebRequest request) {
+        ErrorDetails details = ex.getErrorDetails();
+        int errorCode = details != null ? details.getErrorCode() : AppConstant.INTER_SERVER_ERROR;
+        String msg = details != null && details.getMessage() != null ? details.getMessage() : ex.getMessage();
+        String lowerMsg = msg != null ? msg.toLowerCase(java.util.Locale.ROOT) : "";
+
         HttpStatus status = HttpStatus.INTERNAL_SERVER_ERROR;
-        if (ex.getErrorDetails() != null
-                && ex.getErrorDetails().getErrorCode() == AppConstant.RECORD_ALREADY_EXIST) {
+        if (errorCode == AppConstant.RECORD_ALREADY_EXIST) {
             status = HttpStatus.CONFLICT;
-            logger.warn("Business conflict: {}", ex.getMessage());
-        } else {
-            ex.printStackTrace();
+        } else if (errorCode == AppConstant.ACCESS_DENIED || errorCode == AppConstant.UNAUTHORIZED_ACTION) {
+            status = HttpStatus.FORBIDDEN;
+        } else if (errorCode == AppConstant.NO_RECORD_FOUND || errorCode == AppConstant.USER_NOT_FOUND || errorCode == 404) {
+            status = HttpStatus.NOT_FOUND;
+        } else if (errorCode == AppConstant.ERROR_CODE_INVALID
+                && (lowerMsg.contains("credential") || lowerMsg.contains("inactive") || lowerMsg.contains("unauthorized"))) {
+            status = HttpStatus.UNAUTHORIZED;
+        } else if (errorCode == AppConstant.ERROR_CODE_INVALID
+                || errorCode == AppConstant.INVALID_INPUT
+                || errorCode == AppConstant.ERROR_CODE_VALIDATION
+                || errorCode == AppConstant.USER_INVALID_INPUT
+                || errorCode == AppConstant.USER_ALREADY_EXISTS
+                || errorCode == AppConstant.ERROR_CODE_MISSING_FIELDS
+                || (details != null && details.getErrorTypeCode() == AppConstant.ERROR_TYPE_CODE_INVALID)
+                || errorCode == 400) {
+            status = HttpStatus.BAD_REQUEST;
         }
-        return new ResponseEntity<Object>(ResponseBuilder.getErrorResponse(ex.getErrorDetails()), status);
+
+        if (status.is5xxServerError()) {
+            logger.error("Business server error (code={}): {}", errorCode, msg, ex);
+        } else {
+            logger.warn("Business validation rejected request (status={}, code={}): {}", status.value(), errorCode, msg);
+        }
+        return new ResponseEntity<Object>(ResponseBuilder.getErrorResponse(details), status);
     }
 
     @ExceptionHandler(value = { FilesNotFoundException.class })
@@ -123,4 +146,4 @@ public class ExceptionHelper {
                 HttpStatus.PAYLOAD_TOO_LARGE);
     }
 
-}
+}

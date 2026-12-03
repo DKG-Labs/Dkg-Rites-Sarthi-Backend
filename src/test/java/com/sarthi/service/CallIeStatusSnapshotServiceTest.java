@@ -453,7 +453,7 @@ class CallIeStatusSnapshotServiceTest {
     }
 
     @Test
-    void preservesChronologicalPauseThenReassignThenFinishHistory() {
+    void capturesOnlyErcCompletionSnapshotAfterPauseAndReassignment() {
         TestHarness h = new TestHarness();
 
         h.addUser(201, "10298", "CM One", "Control Manager", "NRIO", null);
@@ -505,28 +505,18 @@ class CallIeStatusSnapshotServiceTest {
         h.service.captureFromErcTransition(day3Finish);
 
         List<CallIeStatusSnapshotDto> history = h.service.getSnapshotsByCallNo("EP-26110010");
-        assertEquals(3, history.size());
-
-        // Newest first
-        assertEquals("FINISHED", history.get(0).getEventType());
-        assertEquals("11469 - IE Two", history.get(0).getIeDisplayName());
-        assertEquals("IE, ERC Process IE", history.get(0).getIeRole());
-        assertEquals("ERIO", history.get(0).getIeRio());
-        assertEquals("10400 - CM Two", history.get(0).getCmDisplayName());
-
-        assertEquals("PAUSED", history.get(1).getEventType());
-        assertEquals(LocalDate.of(2026, 11, 26), history.get(1).getEventDate());
-        assertEquals("11469 - IE Two", history.get(1).getIeDisplayName());
-
-        assertEquals("PAUSED", history.get(2).getEventType());
-        assertEquals(LocalDate.of(2026, 11, 25), history.get(2).getEventDate());
-        assertEquals("10723 - IE One", history.get(2).getIeDisplayName());
-        assertEquals("ERC Process IE", history.get(2).getIeRole());
-        assertEquals("10298 - CM One", history.get(2).getCmDisplayName());
+        assertEquals(1, history.size());
+        CallIeStatusSnapshotDto snapshot = history.get(0);
+        assertEquals("FINISHED", snapshot.getEventType());
+        assertEquals(LocalDate.of(2026, 11, 27), snapshot.getEventDate());
+        assertEquals("11469 - IE Two", snapshot.getIeDisplayName());
+        assertEquals("IE, ERC Process IE", snapshot.getIeRole());
+        assertEquals("ERIO", snapshot.getIeRio());
+        assertEquals("10400 - CM Two", snapshot.getCmDisplayName());
     }
 
     @Test
-    void capturesSleeperPauseAndFinish_andSkipsBatchDeclarationVerifyWorkflow1() {
+    void capturesSleeperFinishOnly_andSkipsBatchDeclarationVerifyWorkflow1() {
         TestHarness h = new TestHarness();
 
         h.addUser(301, "10500", "Sleeper CM", "Control Manager", "WRIO", null);
@@ -552,7 +542,7 @@ class CallIeStatusSnapshotServiceTest {
         h.service.captureFromSleeperTransition(batchVerify);
         assertEquals(0, h.snapshotStore.size());
 
-        // WorkflowId=2 PAUSE -> captured, using vendor_plant fallback RIO ("South" -> "SRIO")
+        // WorkflowId=2 PAUSE -> not captured
         SleeperWorkflowTransaction pauseTx = new SleeperWorkflowTransaction();
         pauseTx.setWorkflowTransitionId(702);
         pauseTx.setWorkflowId(2L);
@@ -563,6 +553,7 @@ class CallIeStatusSnapshotServiceTest {
         pauseTx.setAssignedToUser(151L);
         pauseTx.setCreatedDate(LocalDateTime.of(2026, 11, 26, 18, 0));
         h.service.captureFromSleeperTransition(pauseTx);
+        assertEquals(0, h.snapshotStore.size());
 
         // WorkflowId=2 FINISH -> captured
         SleeperWorkflowTransaction finishTx = new SleeperWorkflowTransaction();
@@ -577,14 +568,13 @@ class CallIeStatusSnapshotServiceTest {
         h.service.captureFromSleeperTransition(finishTx);
 
         List<CallIeStatusSnapshotDto> snaps = h.service.getSnapshotsByCallNo("SF-26110022");
-        assertEquals(2, snaps.size());
+        assertEquals(1, snaps.size());
         assertEquals("SLEEPER", snaps.get(0).getProduct());
         assertEquals("FINISHED", snaps.get(0).getEventType());
         assertEquals("SRIO", snaps.get(0).getCallRio());
         assertEquals("WRIO", snaps.get(0).getIeRio());
         assertEquals("Sleeper Main IE", snaps.get(0).getIeRole());
         assertEquals("10500 - Sleeper CM", snaps.get(0).getCmDisplayName());
-        assertEquals("PAUSED", snaps.get(1).getEventType());
     }
 
     @Test

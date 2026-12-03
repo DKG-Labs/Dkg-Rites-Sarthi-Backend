@@ -490,4 +490,70 @@ class CmCallAssignmentServiceImplTest {
         assertTrue(crossResp.getResults().get(0).getMessage().contains("SRIO"));
         assertEquals(0, remaps.size());
     }
+
+    @Test
+    void rioHelpDeskCallerCanBulkAssignWithinOwnRioButNotAcrossRio() {
+        UserMaster caller = new UserMaster();
+        caller.setUserId(1024);
+        caller.setEmployeeCode("1024");
+        caller.setRoleName("RIO Help Desk");
+        caller.setRio("WRIO");
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(caller, null, caller.getAuthorities()));
+
+        UserMaster wrIe = makeIe(11, "201", "WR IE", "IE", "ERC", "WRIO", 500);
+        UserMaster nrIe = makeIe(12, "202", "NR IE", "IE", "ERC", "NRIO", 501);
+
+        WorkflowTransition wrCall = new WorkflowTransition();
+        wrCall.setRequestId("ER-26111001");
+        wrCall.setRio("WRIO");
+        wrCall.setStatus("INITIATE_INSPECTION");
+        wrCall.setAssignedToUser(10);
+
+        List<RemapSubmitDto> remaps = new ArrayList<>();
+        CmCallAssignmentServiceImpl service = new CmCallAssignmentServiceImpl(
+                proxy(UserMasterRepository.class, (p, m, a) -> {
+                    if ("findAllUsersOptimized".equals(m.getName())) return List.of(wrIe, nrIe);
+                    if ("findByUserId".equals(m.getName())) return Optional.ofNullable(Map.of(11, wrIe, 12, nrIe).get(a[0]));
+                    return List.of();
+                }),
+                proxy(UserRoleMasterRepository.class, (p, m, a) -> List.of()),
+                proxy(IeProfileRepository.class, (p, m, a) -> List.of()),
+                proxy(RioUserRepository.class, (p, m, a) -> List.of()),
+                proxy(WorkflowService.class, (p, m, a) -> {
+                    if ("submitRemap".equals(m.getName())) remaps.add((RemapSubmitDto) a[0]);
+                    return null;
+                }),
+                proxy(WorkflowTransitionRepository.class, (p, m, a) -> {
+                    if ("findFirstByRequestIdAndRioIsNotNullOrderByWorkflowTransitionIdDesc".equals(m.getName())
+                            || "findTopByRequestIdOrderByWorkflowTransitionIdDesc".equals(m.getName())) {
+                        return "ER-26111001".equals(a[0]) ? wrCall : null;
+                    }
+                    return null;
+                }),
+                proxy(InspectionCallRepository.class, (p, m, a) -> "findPoiByCallNo".equals(m.getName()) ? "POI-9" : null),
+                proxy(SleeperWorkflowService.class, (p, m, a) -> null),
+                proxy(SleeperWorkflowRepository.class, (p, m, a) -> List.of()),
+                proxy(RailWorkflowService.class, (p, m, a) -> null),
+                proxy(RailWorkflowTransactionRepository.class, (p, m, a) -> List.of()),
+                proxy(RailInspectionCallRepository.class, (p, m, a) -> Optional.empty()),
+                noopTxManager()
+        );
+
+        List<CmAvailableIeDto> available = service.getAvailableIes("ERC", "Raw Material", null, false, null);
+        assertEquals(1, available.size());
+        assertEquals("201", available.get(0).getEmployeeCode());
+
+        CmBulkAssignRequestDto validReq = new CmBulkAssignRequestDto();
+        validReq.setCallNumbers(List.of("ER-26111001"));
+        validReq.setTargetUserId(11);
+        CmBulkAssignResponseDto resp = service.bulkAssignCalls(validReq);
+        assertEquals(1, resp.getSuccessCount());
+        assertEquals(1, remaps.size());
+
+        CmBulkAssignRequestDto crossRioReq = new CmBulkAssignRequestDto();
+        crossRioReq.setCallNumbers(List.of("ER-26111001"));
+        crossRioReq.setTargetUserId(12);
+        assertThrows(IllegalArgumentException.class, () -> service.bulkAssignCalls(crossRioReq));
+    }
 }
