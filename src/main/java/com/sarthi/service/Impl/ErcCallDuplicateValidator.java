@@ -39,9 +39,19 @@ public class ErcCallDuplicateValidator {
 
     private static final int STRIPE_COUNT = 256;
 
-    private static final Set<String> PROCESS_INSPECTION_STARTED_STATUSES = Set.of(
+    /**
+     * Statuses from which a new call (any stage: RM, Process, Final) for the same unit + PO serial is allowed:
+     * the earlier call's inspection has started. Only pending calls (created / verified / registered / scheduled) block.
+     */
+    private static final Set<String> INSPECTION_STARTED_STATUSES = Set.of(
             "INITIATE_INSPECTION",
-            "VERIFY_PO_DETAILS"
+            "VERIFY_PO_DETAILS",
+            "ENTER_SHIFT_DETAILS_AND_START_INSPECTION",
+            "PAUSE_INSPECTION_RESUME_NEXT_DAY",
+            // inspection done, IC pending
+            "INSPECTION_COMPLETE_CONFIRM",
+            "GENERATE_IC",
+            "DSC_SIGN_IC"
     );
 
     private final InspectionCallRepository inspectionCallRepository;
@@ -219,9 +229,8 @@ public class ErcCallDuplicateValidator {
             return false;
         }
 
-        boolean isProcess = "PROCESS".equals(normalizedStage)
-                || (icNumber != null && icNumber.trim().toUpperCase(Locale.ROOT).startsWith("EP-"));
-        if (isProcess && PROCESS_INSPECTION_STARTED_STATUSES.contains(normalizedStatus)) {
+        // Earlier call's inspection has started (any stage): a new call for the same unit + PO serial is allowed
+        if (INSPECTION_STARTED_STATUSES.contains(normalizedStatus)) {
             return false;
         }
 
