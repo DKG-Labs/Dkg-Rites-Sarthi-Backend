@@ -1270,6 +1270,15 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 sleeperType, vendorId, vendorCodeStr, parsedUserId));
         cbMark.accept("completed batch ids (" + batchIds.size() + ")");
 
+        // Lots rejected after a failed test are offered with every sleeper as rejected, even without final inspection
+        for (Long rejectedId : productionDeclarationRepository.findIdsByLotStatusAndSleeperTypeAndVendor(
+                com.sarthi.Sleeper.entity.ProductionDeclaration.LotStatus.REJECTED,
+                sleeperType, vendorId, vendorCodeStr, parsedUserId)) {
+            if (rejectedId != null && !batchIds.contains(rejectedId)) {
+                batchIds.add(rejectedId);
+            }
+        }
+
         // In edit mode (excludeCallNo provided), ensure batches of this call are included!
         List<String> callBatchNos = new ArrayList<>();
         if (excludeCallNo != null && !excludeCallNo.isBlank()) {
@@ -1474,9 +1483,13 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
 
             String currentBatchNo = declaration.getBatchNumber().trim();
 
-            // A lot rejected by a failed water cube test is never offered, not even when editing a call that carried it
+            // A rejected lot (failed water cube / MR test) is offered only as rejected: every sleeper is a bad sleeper,
+            // none is good, and the lab-test gate does not apply (the lot already failed)
             if (waterCubeLotService.isRejected(declaration)) {
-                System.out.println("BATCH_SKIPPED: batchNo=" + currentBatchNo + " lot rejected (water cube test failed)");
+                responseList.add(buildRejectedLotResponse(declaration, batchId, currentBatchNo,
+                        prodSleepersByBatchId.getOrDefault(batchId, Collections.emptyList()),
+                        sleeperType, raisedSleeperIds, raisedBadSleeperKeys));
+                System.out.println("BATCH_LOT_REJECTED: batchNo=" + currentBatchNo + " offered with all sleepers as rejected");
                 continue;
             }
 
@@ -1966,6 +1979,62 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
 
         cbMark.accept("loop done (" + responseList.size() + " batches returned)");
         return responseList;
+    }
+
+    /**
+     * Raise-call entry for a rejected lot: every production sleeper of the requested sleeper type is a bad sleeper
+     * (reason = the lot's stored rejection reason) and none is good. "Already offered" is decided exactly as for any
+     * other bad sleeper, so a sleeper already carried by a call is not offered twice.
+     */
+    private BatchInspectionResponseDto buildRejectedLotResponse(ProductionDeclaration declaration, Long batchId,
+                                                                String currentBatchNo, List<ProductionSleeper> prodSleepers,
+                                                                String sleeperType, Set<Long> raisedSleeperIds,
+                                                                Set<String> raisedBadSleeperKeys) {
+        List<BadSleeperDto> badSleepers = new ArrayList<>();
+        Set<Long> seenIds = new HashSet<>();
+        for (ProductionSleeper ps : prodSleepers) {
+            // Same sleeper-type rule as the uninspected-sleeper recovery in getCompletedBatches
+            String psType = null;
+            if (ps.getBenchGroup() != null && ps.getBenchGroup().getSleeperType() != null) {
+                psType = ps.getBenchGroup().getSleeperType().trim();
+            } else if (ps.getGang() != null && ps.getGang().getSleeperType() != null) {
+                psType = ps.getGang().getSleeperType().trim();
+            }
+            if (sleeperType != null && !sleeperType.isBlank() && psType != null && !psType.isBlank()
+                    && !psType.equalsIgnoreCase(sleeperType.trim())) {
+                continue;
+            }
+            if (ps.getId() != null && !seenIds.add(ps.getId())) {
+                continue;
+            }
+
+            BadSleeperDto bad = new BadSleeperDto();
+            bad.setSleeperId(ps.getId());
+            bad.setSleeperNo(ps.getSleeperNo());
+            bad.setReason(declaration.getLotRejectionReason());
+            bad.setModuleName("Lot Rejected");
+
+            String badKey = ps.getSleeperNo() != null ? (currentBatchNo + "_" + ps.getSleeperNo().trim()) : "";
+            boolean isRaised = (ps.getId() != null && ps.getId() > 0 && raisedSleeperIds.contains(ps.getId()))
+                    || (!badKey.isEmpty() && raisedBadSleeperKeys.contains(badKey));
+            bad.setCallRaised(isRaised);
+
+            badSleepers.add(bad);
+        }
+
+        BatchInspectionResponseDto response = new BatchInspectionResponseDto();
+        response.setBatchId(batchId);
+        response.setBatchNumber(currentBatchNo);
+        response.setCastDate(declaration.getCastingDate() != null ? declaration.getCastingDate().toString() : "");
+        response.setTotalSleepers((long) badSleepers.size());
+        response.setGoodCount(0L);
+        response.setBadCount((long) badSleepers.size());
+        response.setGoodSleepers(new ArrayList<>());
+        response.setBadSleepers(badSleepers);
+        response.setPlantId(declaration.getPlantId());
+        response.setLotRejected(true);
+        response.setLotRejectionReason(declaration.getLotRejectionReason());
+        return response;
     }
 
     private boolean isBatchLabPassed(String batchNo, Set<String> passedBatchNos) {

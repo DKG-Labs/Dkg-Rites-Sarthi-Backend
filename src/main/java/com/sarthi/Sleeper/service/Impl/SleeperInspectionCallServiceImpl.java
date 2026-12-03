@@ -56,16 +56,24 @@ public class SleeperInspectionCallServiceImpl implements SleeperInspectionCallSe
         this.ibsPoiMappingRepository = ibsPoiMappingRepository;
     }
 
-    /** Lots rejected by a failed water cube test are returned to the vendor and cannot be offered in a call. */
+    /**
+     * A rejected lot (failed water cube / MR test) may be offered only as rejected: its sleepers can be carried as bad
+     * sleepers, but none of them can be offered as good.
+     */
     private void assertNoRejectedLots(SleeperInspectionCallSubmitDto dto, String plantId) {
         if (dto.getBatchesSelected() == null) {
             return;
         }
         for (SleeperInspectionCallBatchDto batchDto : dto.getBatchesSelected()) {
-            if (batchDto != null) {
+            if (batchDto != null && offersGoodSleepers(batchDto)) {
                 waterCubeLotService.assertNotRejected(batchDto.getBatchNo(), plantId);
             }
         }
+    }
+
+    private static boolean offersGoodSleepers(SleeperInspectionCallBatchDto batchDto) {
+        return (batchDto.getGoodSleepers() != null && !batchDto.getGoodSleepers().isEmpty())
+                || (batchDto.getGoodSleeperIds() != null && !batchDto.getGoodSleeperIds().isEmpty());
     }
 
     @Override
