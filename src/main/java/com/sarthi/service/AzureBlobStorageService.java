@@ -313,6 +313,15 @@ public class AzureBlobStorageService {
         return uploadFileBytes(fileBytes, fileName, this.containerName);
     }
 
+    /** Uploads bytes exactly as given (no PDF compression) with the given content type; returns the blob URL. */
+    public String uploadRawBytes(byte[] fileBytes, String blobName, String targetContainerName, String contentType) {
+        BlobClient blobClient = getContainerClient(targetContainerName).getBlobClient(blobName);
+        blobClient.upload(new ByteArrayInputStream(fileBytes), fileBytes.length, true);
+        blobClient.setHttpHeaders(new com.azure.storage.blob.models.BlobHttpHeaders().setContentType(contentType));
+        log.info("Uploaded '{}' ({} bytes) to container '{}'", blobName, fileBytes.length, targetContainerName);
+        return blobClient.getBlobUrl();
+    }
+
     /**
      * Deletes a file from Azure Blob Storage using the default container
      *

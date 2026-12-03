@@ -1067,6 +1067,130 @@ Page<Object[]> fetchManufacturerSummary(
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
+    /**
+     * ERC monthly report – process IC figures per unit (place of inspection), Nos. only, same IC-date rule as
+     * fetchProcessIcStatsByVendorUom. Columns: poi_code, unit name, rio, inspected, rejected.
+     */
+    @Query(value = """
+    SELECT x.poi_code, MAX(x.unit_name) AS unit_name, MAX(x.rio) AS rio,
+           SUM(x.inspected) AS inspected, SUM(x.rejected) AS rejected
+    FROM (
+        SELECT ic.place_of_inspection AS poi_code,
+               CONCAT_WS(' - ', NULLIF(TRIM(poi.company_name), ''), NULLIF(TRIM(poi.unit_name), '')) AS unit_name,
+               (SELECT MAX(ie.rio) FROM ie_fields_mapping ie WHERE ie.pin_code = poi.pin_code AND ie.product = 'ERC') AS rio,
+               COALESCE(
+                   (SELECT pi2.uom FROM po_item pi2
+                     WHERE pi2.po_header_id = ph.id
+                       AND (pi2.item_sr_no = SUBSTRING_INDEX(ic.po_serial_no, '/', -1) OR pi2.item_sr_no = ic.po_serial_no)
+                     ORDER BY pi2.id LIMIT 1),
+                   (SELECT pi3.uom FROM po_item pi3 WHERE pi3.po_header_id = ph.id ORDER BY pi3.id LIMIT 1),
+                   ''
+               ) AS uom_raw,
+               COALESCE(pl.inspected, 0) AS inspected,
+               COALESCE(pl.rejected, 0)  AS rejected
+        FROM inspection_calls ic
+        JOIN pincode_poi_mapping poi ON poi.poi_code = ic.place_of_inspection
+        JOIN (SELECT inspection_call_no,
+                     SUM(COALESCE(total_manufactured, 0)) AS inspected,
+                     SUM(COALESCE(total_rejected, 0))     AS rejected
+              FROM process_line_final_result GROUP BY inspection_call_no) pl
+          ON pl.inspection_call_no = ic.ic_number
+        LEFT JOIN po_header ph ON ph.po_no COLLATE utf8mb4_unicode_ci = ic.po_no COLLATE utf8mb4_unicode_ci
+        WHERE UPPER(ic.status) IN ('SEND_CALL_TO_IBS', 'SENT_TO_IBS')
+          AND (SELECT MAX(pe.created_at) FROM process_ic_edit pe
+                WHERE pe.deleted_by IS NULL
+                  AND pe.ic_number COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ic.ic_number COLLATE utf8mb4_unicode_ci, '%'))
+              BETWEEN :startDate AND DATE_ADD(:endDate, INTERVAL 1 DAY) - INTERVAL 1 SECOND
+    ) x
+    WHERE NOT (LOWER(TRIM(x.uom_raw)) IN ('mt', 'mts', 'mts.', 'metric ton', 'ton', 'tons') OR LOWER(TRIM(x.uom_raw)) LIKE 'set%')
+    GROUP BY x.poi_code
+    """, nativeQuery = true)
+    List<Object[]> fetchProcessIcStatsByPoi(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
+    /** Tempering accepted quantity per unit (place of inspection) from the lot results, any call status. */
+    @Query(value = """
+    SELECT ic.place_of_inspection AS poi_code, SUM(COALESCE(pl.tempering_accepted, 0)) AS accepted
+    FROM process_line_final_result pl
+    JOIN inspection_calls ic ON ic.ic_number = pl.inspection_call_no
+    WHERE COALESCE(pl.date_of_inspection, DATE(pl.created_at)) BETWEEN :startDate AND :endDate
+    GROUP BY ic.place_of_inspection
+    """, nativeQuery = true)
+    List<Object[]> fetchTemperingAcceptedByPoi(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
+    /**
+     * ERC monthly report – unit-wise (place of inspection) defect-wise rejection for process ICs issued in the range
+     * (same IC-date rule as fetchProcessIcStatsByVendorUom). Columns: poi_code, unit name, rio, inspected, rejected, rod_dia, cut_length,
+     * sheared_edges, surface, turning_length, turning_dia, mpi, dimension, forging_embossing, marking, hardness.
+     * Stage tables are summed per call first, so no row multiplication.
+     */
+    @Query(value = """
+    SELECT ic.place_of_inspection AS poi_code,
+           MAX(CONCAT_WS(' - ', NULLIF(TRIM(poi.company_name), ''), NULLIF(TRIM(poi.unit_name), ''))) AS manufacturer,
+           MAX((SELECT MAX(ie.rio) FROM ie_fields_mapping ie WHERE ie.pin_code = poi.pin_code AND ie.product = 'ERC')) AS rio,
+           SUM(COALESCE(pl.inspected, 0)) AS inspected,
+           SUM(COALESCE(pl.rejected, 0))  AS rejected,
+           SUM(COALESCE(sh.rod_dia, 0))   AS rod_dia,
+           SUM(COALESCE(sh.cut_length, 0)) AS cut_length,
+           SUM(COALESCE(sh.edges, 0))     AS sheared_edges,
+           SUM(COALESCE(fc.surface, 0))   AS surface,
+           SUM(COALESCE(tu.t_length, 0))  AS turning_length,
+           SUM(COALESCE(tu.t_dia, 0))     AS turning_dia,
+           SUM(COALESCE(mp.mpi, 0))       AS mpi,
+           SUM(COALESCE(fc.dim, 0) + COALESCE(qu.dim, 0)) AS dimension,
+           SUM(COALESCE(fo.forging, 0) + COALESCE(fc.emboss, 0)) AS forging_embossing,
+           SUM(COALESCE(fc.marking, 0))   AS marking,
+           SUM(COALESCE(fc.hardness, 0) + COALESCE(qu.hardness, 0)) AS hardness
+    FROM inspection_calls ic
+    JOIN pincode_poi_mapping poi ON poi.poi_code = ic.place_of_inspection
+    JOIN (SELECT inspection_call_no,
+                 SUM(COALESCE(total_manufactured, 0)) AS inspected,
+                 SUM(COALESCE(total_rejected, 0))     AS rejected
+          FROM process_line_final_result GROUP BY inspection_call_no) pl
+      ON pl.inspection_call_no = ic.ic_number
+    LEFT JOIN (SELECT inspection_call_no,
+                      SUM(COALESCE(improper_dia_rejected, 0)) AS rod_dia,
+                      SUM(COALESCE(length_cut_bar_rejected, 0)) AS cut_length,
+                      SUM(COALESCE(sharp_edges_rejected, 0) + COALESCE(cracked_edges_rejected, 0)) AS edges
+               FROM process_shearing_data GROUP BY inspection_call_no) sh ON sh.inspection_call_no = ic.ic_number
+    LEFT JOIN (SELECT inspection_call_no,
+                      SUM(COALESCE(parallel_length_rejected, 0) + COALESCE(full_turning_length_rejected, 0)) AS t_length,
+                      SUM(COALESCE(turning_dia_rejected, 0)) AS t_dia
+               FROM process_turning_data GROUP BY inspection_call_no) tu ON tu.inspection_call_no = ic.ic_number
+    LEFT JOIN (SELECT inspection_call_no, SUM(COALESCE(mpi_rejected, 0)) AS mpi
+               FROM process_mpi_data GROUP BY inspection_call_no) mp ON mp.inspection_call_no = ic.ic_number
+    LEFT JOIN (SELECT inspection_call_no,
+                      SUM(COALESCE(improper_forging_rejected, 0) + COALESCE(forging_defect_rejected, 0)
+                          + COALESCE(embossing_defect_rejected, 0)) AS forging
+               FROM process_forging_data GROUP BY inspection_call_no) fo ON fo.inspection_call_no = ic.ic_number
+    LEFT JOIN (SELECT inspection_call_no,
+                      SUM(COALESCE(box_gauge_rejected, 0) + COALESCE(flat_bearing_area_rejected, 0)
+                          + COALESCE(falling_gauge_rejected, 0)) AS dim,
+                      SUM(COALESCE(quenching_hardness_rejected, 0)) AS hardness
+               FROM process_quenching_data GROUP BY inspection_call_no) qu ON qu.inspection_call_no = ic.ic_number
+    LEFT JOIN (SELECT inspection_call_no,
+                      SUM(COALESCE(surface_defect_rejected, 0)) AS surface,
+                      SUM(COALESCE(box_gauge_rejected, 0) + COALESCE(flat_bearing_area_rejected, 0)
+                          + COALESCE(falling_gauge_rejected, 0)) AS dim,
+                      SUM(COALESCE(embossing_defect_rejected, 0)) AS emboss,
+                      SUM(COALESCE(marking_rejected, 0)) AS marking,
+                      SUM(COALESCE(tempering_hardness_rejected, 0)) AS hardness
+               FROM process_final_check_data GROUP BY inspection_call_no) fc ON fc.inspection_call_no = ic.ic_number
+    WHERE UPPER(ic.status) IN ('SEND_CALL_TO_IBS', 'SENT_TO_IBS')
+          AND (SELECT MAX(pe.created_at) FROM process_ic_edit pe
+                WHERE pe.deleted_by IS NULL
+                  AND pe.ic_number COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ic.ic_number COLLATE utf8mb4_unicode_ci, '%'))
+              BETWEEN :startDate AND DATE_ADD(:endDate, INTERVAL 1 DAY) - INTERVAL 1 SECOND
+    GROUP BY ic.place_of_inspection
+    ORDER BY manufacturer
+    """, nativeQuery = true)
+    List<Object[]> fetchProcessDefectsByPoi(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
     @Query(value = """
     SELECT
         v.company_name AS manufacturer,
