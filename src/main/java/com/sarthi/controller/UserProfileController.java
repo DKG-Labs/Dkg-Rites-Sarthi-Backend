@@ -41,6 +41,11 @@ public class UserProfileController {
         }
         Object principal = authentication.getPrincipal();
         if (principal instanceof com.sarthi.entity.UserMaster userMaster) {
+            // The user id from the token is unique; USERNAME is the person's name and can repeat
+            // (several "Ankit Kumar" accounts), which resolved another user's profile.
+            if (userMaster.getUserId() != null) {
+                return com.sarthi.service.Impl.UserProfileServiceImpl.USER_ID_PREFIX + userMaster.getUserId();
+            }
             if (userMaster.getUsername() != null && !userMaster.getUsername().trim().isEmpty()) {
                 return userMaster.getUsername().trim();
             }
