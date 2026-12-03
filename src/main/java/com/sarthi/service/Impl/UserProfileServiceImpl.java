@@ -31,6 +31,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class UserProfileServiceImpl implements UserProfileService {
 
+    /** Prefix of the identifier that carries the logged-in user's unique user id (USERNAME can repeat). */
+    public static final String USER_ID_PREFIX = "uid:";
+
     private final UserMasterRepository userMasterRepository;
     private final UserProfileAuditRepository userProfileAuditRepository;
     private final PasswordEncoder passwordEncoder;
@@ -70,6 +73,13 @@ public class UserProfileServiceImpl implements UserProfileService {
         this.roleMasterRepository = roleMasterRepository;
     }
 
+    /** Audit name: the identifier passed in, or the user's employee code / name when it is the internal user-id form. */
+    private static String updatedByOf(UserMaster user, String identifier) {
+        if (identifier == null || !identifier.startsWith(USER_ID_PREFIX)) return identifier;
+        if (user.getEmployeeCode() != null && !user.getEmployeeCode().isBlank()) return user.getEmployeeCode();
+        return user.getUsername() != null ? user.getUsername() : String.valueOf(user.getUserId());
+    }
+
     private UserMaster getUserByUsernameOrEmpCode(String identifier) {
         if (identifier == null || identifier.trim().isEmpty()) {
             throw new BusinessException(new ErrorDetails(
@@ -77,6 +87,18 @@ public class UserProfileServiceImpl implements UserProfileService {
         }
 
         String trimmed = identifier.trim();
+
+        // Logged-in user, identified by the unique user id from the token (see UserProfileController)
+        if (trimmed.startsWith(USER_ID_PREFIX)) {
+            try {
+                Integer uid = Integer.valueOf(trimmed.substring(USER_ID_PREFIX.length()));
+                return userMasterRepository.findByUserId(uid)
+                        .orElseThrow(() -> new BusinessException(new ErrorDetails(
+                                404, 404, "ERROR", "User profile not found for user id " + uid)));
+            } catch (NumberFormatException e) {
+                throw new BusinessException(new ErrorDetails(404, 404, "ERROR", "Invalid user id"));
+            }
+        }
 
         // Prefer the login name used by authentication so a repeated employee code cannot resolve
         // another account.
@@ -351,7 +373,7 @@ public class UserProfileServiceImpl implements UserProfileService {
         }
 
         if (!modifiedFieldsList.isEmpty()) {
-            user.setUpdatedBy(username);
+            user.setUpdatedBy(updatedByOf(user, username));
             user.setUpdatedDate(LocalDateTime.now());
             userMasterRepository.save(user);
 
@@ -379,7 +401,7 @@ public class UserProfileServiceImpl implements UserProfileService {
 
         String previousStatus = user.getStatus() == null ? AppConstant.USER_STATUS : user.getStatus();
         user.setStatus(AppConstant.USER_STATUS_INACTIVE);
-        user.setUpdatedBy(username);
+        user.setUpdatedBy(updatedByOf(user, username));
         user.setUpdatedDate(LocalDateTime.now());
         userMasterRepository.save(user);
         logAudit(user.getUserId(), "DEACTIVATE_ACCOUNT", "Account Status", previousStatus, AppConstant.USER_STATUS_INACTIVE);
@@ -401,7 +423,7 @@ public class UserProfileServiceImpl implements UserProfileService {
 
         // Save as encrypted password
         user.setPassword(com.sarthi.util.PasswordEncryptionUtil.encrypt(request.getNewPassword()));
-        user.setUpdatedBy(username);
+        user.setUpdatedBy(updatedByOf(user, username));
         user.setUpdatedDate(LocalDateTime.now());
 
         userMasterRepository.save(user);
@@ -482,7 +504,7 @@ public class UserProfileServiceImpl implements UserProfileService {
 
         String oldValue = String.valueOf(user.getLoginSecurityEnabled());
         user.setLoginSecurityEnabled(request.getLoginSecurityEnabled());
-        user.setUpdatedBy(username);
+        user.setUpdatedBy(updatedByOf(user, username));
         user.setUpdatedDate(LocalDateTime.now());
 
         userMasterRepository.save(user);
