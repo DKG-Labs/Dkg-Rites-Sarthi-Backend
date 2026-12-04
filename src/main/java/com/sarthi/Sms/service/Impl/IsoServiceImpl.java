@@ -367,6 +367,62 @@ public class IsoServiceImpl implements IsoService {
                 .collect(Collectors.toList());
     }
 
+    /** VI form defect values that print under a different code on the ISO sheet; others print as saved. */
+    private static final Map<String, String> VI_ISO_CODE = Map.of(
+            "ASY(+)", "ASY", "ASY(-)", "ASY", "ASY+", "ASY", "ASY-", "ASY",
+            "CP(+)", "CP", "CP(-)", "CP",
+            "-C -R/C", "C-R/C", "C/RC", "C-R/C");
+
+    @Override
+    public List<com.sarthi.Sms.dto.iso.ViDefectAnalysisIsoDto> getViDefectAnalysisIso(FilterDto req) {
+        Map<String, Long> cells = new java.util.LinkedHashMap<>();
+        for (Object[] o : vmr.findViDefectAnalysisIso(
+                RailMillCommonUtils.convertStringToDateObject(req.getDate()), req.getShift(), req.getMill())) {
+            String raw = o[0] == null ? "" : o[0].toString().trim().toUpperCase();
+            String code = VI_ISO_CODE.getOrDefault(raw, raw);
+            String key = code + "|" + o[1] + "|" + o[2];
+            cells.merge(key, ((Number) o[3]).longValue(), Long::sum);
+        }
+        return cells.entrySet().stream().map(e -> {
+            String[] k = e.getKey().split("\\|", -1);
+            return new com.sarthi.Sms.dto.iso.ViDefectAnalysisIsoDto(k[0], k[1], k[2], e.getValue());
+        }).collect(Collectors.toList());
+    }
+
+    @Override
+    public com.sarthi.Sms.dto.iso.WeldPanelInspIsoDto getWeldPanelInspIso(FilterDto req) {
+        java.time.LocalDate date = RailMillCommonUtils.convertStringToDateObject(req.getDate());
+        List<com.sarthi.Sms.dto.iso.WeldPanelInspIsoDto.Joint> joints = wmr.findPanelJoints(date, req.getShift(), req.getRailSection())
+                .stream()
+                .map(o -> new com.sarthi.Sms.dto.iso.WeldPanelInspIsoDto.Joint(str(o[0]), str(o[1])))
+                .collect(Collectors.toList());
+        Object[] tlt = first(wmr.findLatestTlt(date));
+        Object[] hard = first(wmr.findLatestHardness(date));
+        Object[] macro = first(wmr.findLatestMacro(date));
+        return new com.sarthi.Sms.dto.iso.WeldPanelInspIsoDto(joints,
+                tlt == null ? null : str(tlt[0]), tlt == null ? null : isoDate(tlt[1]),
+                hard == null ? null : str(hard[0]), hard == null ? null : isoDate(hard[1]),
+                macro == null ? null : str(macro[0]), macro == null ? null : isoDate(macro[1]),
+                tlt == null ? null : wmr.countJointsBetween(toLocalDate(tlt[1]), date),
+                macro == null ? null : wmr.countJointsBetween(toLocalDate(macro[1]), date));
+    }
+
+    private static Object[] first(List<Object[]> rows) {
+        return rows == null || rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private static String str(Object o) {
+        return o == null ? null : o.toString();
+    }
+
+    private static java.time.LocalDate toLocalDate(Object o) {
+        return o instanceof java.sql.Date d ? d.toLocalDate() : (java.time.LocalDate) o;
+    }
+
+    private static String isoDate(Object o) {
+        return o == null ? null : RailMillCommonUtils.convertDateToString(toLocalDate(o));
+    }
+
     @Override
     public List<WeldDimCheckDto> getWeldDimCheckDtls(FilterDto req) {
         System.out.println("IsoServiceImpl.getWeldDimCheckDtls called with date: " + req.getDate() +

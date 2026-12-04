@@ -106,12 +106,14 @@ public class ViServiceImpl implements ViService {
         }
 
         LocalDate date = RailMillCommonUtils.convertStringToDateObject(req.getStartDate());
+        com.sarthi.Sms.util.RailMillDutyRules.validateVi(req.getOrganisation(), req.getMill(), req.getLineNo(), req.getStdOffLength());
 
         String dutyId = dss.generateDutyId(DutyEnum.VISUAL_INSPECTION, date);
         ve.setDutyId(dutyId);
         ve.setUserId(userId);
         ve.setDate(date);
         ve.setShift(req.getShift());
+        ve.setOrganisation(req.getOrganisation().trim().toUpperCase());
         ve.setMill(req.getMill());
         ve.setLineNo(req.getLineNo());
         ve.setRailGrade(req.getRailGrade());
@@ -130,6 +132,7 @@ public class ViServiceImpl implements ViService {
         sdrd.setDate(RailMillCommonUtils.convertDateToString(ve.getDate()));
         sdrd.setDutyId(ve.getDutyId());
         sdrd.setShift(ve.getShift());
+        sdrd.setOrganisation(ve.getOrganisation());
         sdrd.setMill(ve.getMill());
         sdrd.setLineNo(ve.getLineNo());
         sdrd.setRailGrade(ve.getRailGrade());
@@ -193,6 +196,7 @@ public class ViServiceImpl implements ViService {
             sdrd.setDate(RailMillCommonUtils.convertDateToString(vde.getDate()));
             sdrd.setDutyId(vde.getDutyId());
             sdrd.setShift(vde.getShift());
+            sdrd.setOrganisation(vde.getOrganisation());
             sdrd.setMill(vde.getMill());
             sdrd.setLineNo(vde.getLineNo());
             sdrd.setRailGrade(vde.getRailGrade());

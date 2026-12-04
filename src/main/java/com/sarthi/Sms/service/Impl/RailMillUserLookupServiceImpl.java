@@ -6,6 +6,7 @@ import com.sarthi.entity.UserMaster;
 import com.sarthi.repository.UserMasterRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -26,6 +27,21 @@ public class RailMillUserLookupServiceImpl implements UserLookupService {
                 .filter(u -> u.getStatus() == null || !"Inactive".equalsIgnoreCase(String.valueOf(u.getStatus())))
                 .map(this::toDto)
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UserListResponseDto> getRailIeUsersForDropdown() {
+        return userMasterRepository.findActiveRailIeUsers().stream().map(o -> {
+            UserListResponseDto d = new UserListResponseDto();
+            d.setUserId(String.valueOf(o[0]));
+            d.setEmployeeId(o[1] != null ? o[1].toString().trim() : String.valueOf(o[0]));
+            d.setFirstName(o[2] != null ? o[2].toString().trim() : "");
+            d.setLastName("");
+            d.setUserType(o[3] != null ? o[3].toString() : null);
+            d.setIsActive(true);
+            return d;
+        }).toList();
     }
 
     @Override

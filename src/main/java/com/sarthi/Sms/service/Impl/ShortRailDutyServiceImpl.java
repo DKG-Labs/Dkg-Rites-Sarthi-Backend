@@ -71,6 +71,7 @@ public class ShortRailDutyServiceImpl implements ShortRailService {
     }
 
     LocalDate date = RailMillCommonUtils.convertStringToDateObject(request.getStartDate());
+    com.sarthi.Sms.util.RailMillDutyRules.validate(date, request.getShift(), request.getOrganisation());
 
     // Generate a unique Duty ID
     String dutyId = dss.generateDutyId(DutyEnum.SRI, date);
@@ -78,6 +79,7 @@ public class ShortRailDutyServiceImpl implements ShortRailService {
     entity.setUserId(userId);
     entity.setDate(date);
     entity.setShift(request.getShift());
+    entity.setOrganisation(request.getOrganisation().trim().toUpperCase());
     entity.setStartTime(LocalDateTime.now());
 
     // Save the duty record
@@ -88,6 +90,7 @@ public class ShortRailDutyServiceImpl implements ShortRailService {
     responseDto.setDate(RailMillCommonUtils.convertDateToString(entity.getDate()));
     responseDto.setDutyId(entity.getDutyId());
     responseDto.setShift(entity.getShift());
+    responseDto.setOrganisation(entity.getOrganisation());
 
     responseDto.setStartTime(RailMillCommonUtils.extractTime(entity.getStartTime()));
 
@@ -143,6 +146,7 @@ public class ShortRailDutyServiceImpl implements ShortRailService {
       sdrd.setDutyId(rde.getDutyId());
       sdrd.setStartTime(RailMillCommonUtils.extractTime(rde.getStartTime()));
       sdrd.setShift(rde.getShift());
+      sdrd.setOrganisation(rde.getOrganisation());
       sdrd.setDate(RailMillCommonUtils.convertDateToString(rde.getDate()));
 
     }
@@ -212,6 +216,8 @@ public class ShortRailDutyServiceImpl implements ShortRailService {
     masterEntity.setUtnpRefinish13m(req.getUtnpRefinish13m());
     masterEntity.setCreatedAt(createdAt);
     masterEntity.setRemarks(req.getRemarks());
+    com.sarthi.Sms.util.RailMillDutyRules.validateOrganisation(req.getOrganisation());
+    masterEntity.setOrganisation(req.getOrganisation().trim().toUpperCase());
 
     // Save Entity to the database
     srmr.save(masterEntity);
@@ -300,6 +306,8 @@ public class ShortRailDutyServiceImpl implements ShortRailService {
     masterEntity.setUtnpRefinish13m(req.getUtnpRefinish13m());
     masterEntity.setCreatedAt(createdAt);
     masterEntity.setRemarks(req.getRemarks());
+    com.sarthi.Sms.util.RailMillDutyRules.validateOrganisation(req.getOrganisation());
+    masterEntity.setOrganisation(req.getOrganisation().trim().toUpperCase());
 
     // Save Entity to the database
     srmr.save(masterEntity);
@@ -393,6 +401,7 @@ public class ShortRailDutyServiceImpl implements ShortRailService {
       resDto.setUtnpRefinish26m(entity.getUtnpRefinish26m());
       resDto.setUtnpRefinish13m(entity.getUtnpRefinish13m());
       resDto.setRemarks(entity.getRemarks());
+      resDto.setOrganisation(entity.getOrganisation());
 
       List<ShortRailRejectionAnalysisEntity> srraeList = srrar
           .findByDutyIdAndRailGradeInspectedAndRailSectionInspected(
@@ -609,6 +618,7 @@ public class ShortRailDutyServiceImpl implements ShortRailService {
     resDto.setUtnpRefinish26m(res.getUtnpRefinish26m());
     resDto.setUtnpRefinish13m(res.getUtnpRefinish13m());
     resDto.setRemarks(res.getRemarks());
+    resDto.setOrganisation(res.getOrganisation());
 
     List<ShortRailRejectionAnalysisEntity> srraeList = srrar
         .findByDutyIdAndRailGradeInspectedAndRailSectionInspected(

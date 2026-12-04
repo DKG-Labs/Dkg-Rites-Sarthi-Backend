@@ -3658,8 +3658,8 @@ public List<WorkflowTransitionDto> allPendingWorkflowTransition(String roleName)
             .filter(Objects::nonNull)
             .distinct()
             .toList();
-    Map<String, VendorMaster> vendorMap = vendorMasterRepository.findByVendorCodeIn(vendorCodes).stream()
-            .collect(Collectors.toMap(VendorMaster::getVendorCode, Function.identity(), (a, b) -> a));
+    Map<String, VendorMaster> vendorMap = vendorMasterRepository.findByVendorCodeIn(withVendorCodeVariants(vendorCodes)).stream()
+            .collect(Collectors.toMap(v -> vendorKey(v.getVendorCode()), Function.identity(), (a, b) -> a));
 
 //    Map<String, InspectionCall> inspectionMap = inspectionCallRepository.findByIcNumberIn(requestIds) .stream()
 //            .collect(Collectors.toMap( InspectionCall::getIcNumber, Function.identity() ));
@@ -3872,7 +3872,7 @@ public List<WorkflowTransitionDto> allPendingWorkflowTransition(String roleName)
             dto.setIbsCaseNo(ph != null ? ph.getCaseNo() : "");
 
             // Vendor Name from Master
-            VendorMaster vm = vendorMap.get(i.vendorId());
+            VendorMaster vm = vendorMap.get(vendorKey(i.vendorId()));
             dto.setVendorName(vm != null ? vm.getVendorName() : i.vendorId());
 
             dto.setProductType(i.typeOfCall());
@@ -3970,10 +3970,10 @@ public List<WorkflowTransitionDto> allPendingWorkflowTransition(String roleName)
                 .toList();
 
         Map<String, VendorMaster> vendorMap =
-                vendorMasterRepository.findByVendorCodeIn(vendorCodes)
+                vendorMasterRepository.findByVendorCodeIn(withVendorCodeVariants(vendorCodes))
                         .stream()
                         .collect(Collectors.toMap(
-                                VendorMaster::getVendorCode,
+                                v -> vendorKey(v.getVendorCode()),
                                 Function.identity(),
                                 (a, b) -> a
                         ));
@@ -4572,8 +4572,8 @@ private Integer getProcessIeUserFromPoi(String poiCode, Integer processIe) {
                 .distinct()
                 .toList();
 
-        Map<String, VendorMaster> vendorMap = vendorMasterRepository.findByVendorCodeIn(vendorCodes).stream()
-                .collect(Collectors.toMap(VendorMaster::getVendorCode, Function.identity(), (a, b) -> a));
+        Map<String, VendorMaster> vendorMap = vendorMasterRepository.findByVendorCodeIn(withVendorCodeVariants(vendorCodes)).stream()
+                .collect(Collectors.toMap(v -> vendorKey(v.getVendorCode()), Function.identity(), (a, b) -> a));
 
         List<String> poiCodes = icMap.values().stream()
                 .map(InspectionDataDto::placeOfInspection)
@@ -4675,7 +4675,7 @@ private Integer getProcessIeUserFromPoi(String poiCode, Integer processIe) {
                 dto.setIbsCaseNo(ph != null ? ph.getCaseNo() : "");
 
                 // Vendor Name from Master
-                VendorMaster vm = vendorMap.get(ic.vendorId());
+                VendorMaster vm = vendorMap.get(vendorKey(ic.vendorId()));
                 dto.setVendorName(vm != null ? vm.getVendorName() : ic.vendorId());
 
                 dto.setProductType("ERC-" + ic.typeOfCall());
@@ -4768,8 +4768,8 @@ private Integer getProcessIeUserFromPoi(String poiCode, Integer processIe) {
                 .distinct()
                 .toList();
 
-        Map<String, VendorMaster> vendorMap = vendorMasterRepository.findByVendorCodeIn(vendorCodes).stream()
-                .collect(Collectors.toMap(VendorMaster::getVendorCode, Function.identity(), (a, b) -> a));
+        Map<String, VendorMaster> vendorMap = vendorMasterRepository.findByVendorCodeIn(withVendorCodeVariants(vendorCodes)).stream()
+                .collect(Collectors.toMap(v -> vendorKey(v.getVendorCode()), Function.identity(), (a, b) -> a));
 
         List<String> poiCodes = icMap.values().stream()
                 .map(InspectionDataDto::placeOfInspection)
@@ -4832,7 +4832,7 @@ private Integer getProcessIeUserFromPoi(String poiCode, Integer processIe) {
                 dto.setIbsCaseNo(ph != null ? ph.getCaseNo() : "");
 
                 // Vendor Name from Master
-                VendorMaster vm = vendorMap.get(ic.vendorId());
+                VendorMaster vm = vendorMap.get(vendorKey(ic.vendorId()));
                 dto.setVendorName(vm != null ? vm.getVendorName() : ic.vendorId());
 
                 dto.setProductType("ERC-" + ic.typeOfCall());
@@ -4908,8 +4908,8 @@ private Integer getProcessIeUserFromPoi(String poiCode, Integer processIe) {
                 .distinct()
                 .toList();
 
-        Map<String, VendorMaster> vendorMap = vendorMasterRepository.findByVendorCodeIn(vendorCodes).stream()
-                .collect(Collectors.toMap(VendorMaster::getVendorCode, Function.identity(), (a, b) -> a));
+        Map<String, VendorMaster> vendorMap = vendorMasterRepository.findByVendorCodeIn(withVendorCodeVariants(vendorCodes)).stream()
+                .collect(Collectors.toMap(v -> vendorKey(v.getVendorCode()), Function.identity(), (a, b) -> a));
 
         // 4. Batch fetch POIs & IE mappings
         List<String> poiCodes = icMap.values().stream()
@@ -4993,7 +4993,7 @@ private Integer getProcessIeUserFromPoi(String poiCode, Integer processIe) {
                 dto.setPoNo(formattedPo);
                 dto.setIbsCaseNo(ph != null ? ph.getCaseNo() : "");
 
-                VendorMaster vm = vendorMap.get(ic.vendorId());
+                VendorMaster vm = vendorMap.get(vendorKey(ic.vendorId()));
                 dto.setVendorName(vm != null ? vm.getVendorName() : ic.vendorId());
 
                 dto.setProductType("ERC-" + ic.typeOfCall());
@@ -5329,8 +5329,8 @@ private Integer getProcessIeUserFromPoi(String poiCode, Integer processIe) {
                 .filter(Objects::nonNull)
                 .distinct()
                 .collect(Collectors.toList());
-        Map<String, VendorMaster> vendorMap = vendorMasterRepository.findByVendorCodeIn(vendorCodes).stream()
-                .collect(Collectors.toMap(VendorMaster::getVendorCode, Function.identity(), (a, b) -> a));
+        Map<String, VendorMaster> vendorMap = vendorMasterRepository.findByVendorCodeIn(withVendorCodeVariants(vendorCodes)).stream()
+                .collect(Collectors.toMap(v -> vendorKey(v.getVendorCode()), Function.identity(), (a, b) -> a));
 
         Map<Integer, List<Integer>> finalIeMap =
                 finalIeMappingRepository.findByWorkflowTransitionIdIn(wtIds)
@@ -5445,8 +5445,8 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
             .filter(Objects::nonNull)
             .distinct()
             .collect(Collectors.toList());
-    Map<String, VendorMaster> vendorMap = vendorMasterRepository.findByVendorCodeIn(vendorCodes).stream()
-            .collect(Collectors.toMap(VendorMaster::getVendorCode, Function.identity(), (a, b) -> a));
+    Map<String, VendorMaster> vendorMap = vendorMasterRepository.findByVendorCodeIn(withVendorCodeVariants(vendorCodes)).stream()
+            .collect(Collectors.toMap(v -> vendorKey(v.getVendorCode()), Function.identity(), (a, b) -> a));
 
     Map<Integer, List<Integer>> finalIeMap =
             finalIeMappingRepository.findByWorkflowTransitionIdIn(wtIds)
@@ -7013,4 +7013,23 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
             log.info("Payment marked as 'Approved by RITES Finance' for call {} via IBS verification.", cleanCallNo);
         }
     }
+
+    /** Vendor code without the leading ':' and upper-cased, so ":1024626" and "1024626" find the same vendor. */
+    private static String vendorKey(String code) {
+        return code == null ? null : code.trim().replaceFirst("^:+", "").toUpperCase();
+    }
+
+    /** Vendor codes as stored in vendor_master (with ':') plus the bare form some calls carry (e.g. diversion calls). */
+    private static List<String> withVendorCodeVariants(List<String> codes) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        for (String c : codes) {
+            if (c == null || c.isBlank()) continue;
+            String bare = c.trim().replaceFirst("^:+", "");
+            out.add(c.trim());
+            out.add(bare);
+            out.add(":" + bare);
+        }
+        return new java.util.ArrayList<>(out);
+    }
+
 }

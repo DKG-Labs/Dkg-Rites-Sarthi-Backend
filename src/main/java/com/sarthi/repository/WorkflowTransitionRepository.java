@@ -144,6 +144,10 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
     @Query(value = "SELECT rio FROM WORKFLOW_TRANSITION WHERE requestid = :callNo AND job_status = 'Created' ORDER BY WORKFLOWTRANSITIONID ASC LIMIT 1", nativeQuery = true)
     String findRioByCallNoAndStatusCreated(@Param("callNo") String callNo);
 
+    /** RIO of the call from its first workflow row that has one (diversion calls have no 'Created' row). */
+    @Query(value = "SELECT rio FROM WORKFLOW_TRANSITION WHERE requestid = :callNo AND rio IS NOT NULL AND TRIM(rio) <> '' ORDER BY WORKFLOWTRANSITIONID ASC LIMIT 1", nativeQuery = true)
+    String findFirstRioByCallNo(@Param("callNo") String callNo);
+
     WorkflowTransition findTopByRequestIdOrderByWorkflowTransitionIdDesc(String requestId);
 
     WorkflowTransition findFirstByRequestIdOrderByWorkflowTransitionIdDesc(String requestId);

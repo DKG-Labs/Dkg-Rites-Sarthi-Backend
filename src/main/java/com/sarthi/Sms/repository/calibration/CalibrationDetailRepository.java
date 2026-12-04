@@ -29,5 +29,19 @@ public interface CalibrationDetailRepository extends JpaRepository<CalibrationDe
            """)
     List<CalibrationDetailEntity> findAllLatestCalibrations();
 
+    /** Same as findAllLatestCalibrations, only instruments whose latest calibration belongs to the plant. */
+    @Query("""
+           SELECT c
+           FROM CalibrationDetailEntity c
+           WHERE c.organisation = :organisation
+             AND c.calibrationDate = (
+               SELECT MAX(innerC.calibrationDate)
+               FROM CalibrationDetailEntity innerC
+               WHERE innerC.id.serialNumber = c.id.serialNumber
+           )
+           ORDER BY c.calibrationDate DESC
+           """)
+    List<CalibrationDetailEntity> findAllLatestCalibrationsByOrganisation(@Param("organisation") String organisation);
+
     List<CalibrationDetailEntity> findByInstrumentIn(List<String> instruments);
 }

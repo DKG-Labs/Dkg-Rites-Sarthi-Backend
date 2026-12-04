@@ -112,9 +112,18 @@ public class CalibrationController {
         return new ResponseEntity<>(SmsResponseBuilder.getSuccessResponse(response), HttpStatus.OK);
     }
 
+    @PostMapping("/selectPlant")
+    public ResponseEntity<Object> selectPlant(@RequestHeader("Authorization") String ah, @RequestBody StartDutyReqDto req) {
+        StartDutyResDto res = calibrationDutyService.selectPlant(ah, req);
+        return new ResponseEntity<Object>(SmsResponseBuilder.getSuccessResponse(res), HttpStatus.OK);
+    }
+
+    /** organisation (BSP / JSPL) is optional; without it all plants are returned, as before. */
     @GetMapping("/getAllLatestCalibrations")
-    public ResponseEntity<Object> getAllLatestCalibrations() {
-        List<CalibrationDetailDto> response = calibrationDutyService.getAllLatestCalibrations();
+    public ResponseEntity<Object> getAllLatestCalibrations(@RequestParam(value = "organisation", required = false) String organisation) {
+        List<CalibrationDetailDto> response = organisation == null || organisation.isBlank()
+                ? calibrationDutyService.getAllLatestCalibrations()
+                : calibrationDutyService.getAllLatestCalibrations(organisation);
         return new ResponseEntity<>(SmsResponseBuilder.getSuccessResponse(response), HttpStatus.OK);
     }
 

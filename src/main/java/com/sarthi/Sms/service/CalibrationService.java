@@ -45,6 +45,12 @@ public interface CalibrationService {
 
     List<CalibrationDetailDto> getAllLatestCalibrations();
 
+    /** Latest calibration of every instrument of one manufacturing plant (BSP / JSPL). */
+    List<CalibrationDetailDto> getAllLatestCalibrations(String organisation);
+
+    /** Sets the manufacturing plant on the user's open calibration duty, starting one (today IST, current shift) if none is open. */
+    StartDutyResDto selectPlant(String ah, StartDutyReqDto req);
+
     void saveBulkCalibration(String authorizationHeader,BulkCalibrationReqDto bulkCalibrationRequestDto );
     
     public StartDutyResDto getOngoingDutyDtls(String ah);

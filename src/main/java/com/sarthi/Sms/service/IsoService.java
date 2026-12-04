@@ -24,6 +24,12 @@ public interface IsoService {
     List<RollingControlDto> getRollingControlDtls(FilterDto req);
     public RollingVerificationDto getRollingVerificationDtls(FilterDto req);
     public List<ViOnlineInspectionDto> getViOnlineInspDtls(FilterDto req);
+
+    /** Weld panel inspection report for a date (optional shift / section). */
+    com.sarthi.Sms.dto.iso.WeldPanelInspIsoDto getWeldPanelInspIso(FilterDto req);
+
+    /** VI defect analysis ISO (RSM/URM) for a date, optional shift and mill. */
+    List<com.sarthi.Sms.dto.iso.ViDefectAnalysisIsoDto> getViDefectAnalysisIso(FilterDto req);
     public List<WeldDimCheckDto> getWeldDimCheckDtls(FilterDto req);
     public List<WeldJointTestDto> getWeldJointtestDtls(FilterDto req);
     public WeldtltDtlDto getWeldTltDtls(FilterDto req);

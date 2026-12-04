@@ -23,5 +23,6 @@ public final class MonthlyReportUploadConstants {
             "pptx", new String[] { "PPTX", "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
 
     public static final Set<String> UPLOAD_ROLES = Set.of("RITES ADMIN");
-    public static final Set<String> VIEW_ROLES = Set.of("RITES ADMIN", "ADMIN", "SUPER ADMIN", "RAILWAY BOARD", "RAILWAY_BOARD", "RB");
+    public static final Set<String> VIEW_ROLES = Set.of("RITES ADMIN", "ADMIN", "SUPER ADMIN", "RAILWAY BOARD", "RAILWAY_BOARD", "RB",
+            "CM", "CONTROL MANAGER", "CONTROLLING MANAGER");
 }

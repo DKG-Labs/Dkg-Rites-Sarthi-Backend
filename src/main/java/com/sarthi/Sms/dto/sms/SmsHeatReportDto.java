@@ -12,6 +12,8 @@ public class SmsHeatReportDto {
     private String casterNumber;
     private String railGrade;
     private String dateAndShiftOfCasting;
+    /** sms_duty.organisation (BSP / JSPL), same as the SMS Summary. */
+    private String manufacturer;
     private String sequenceNo;
     private Integer turnDownTemp;
     private BigDecimal degassingVacuum;

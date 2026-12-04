@@ -128,6 +128,7 @@ public class CalibrationServiceImpl implements CalibrationService {
             CalibrationDutyEntity rde = rdeOpt.get();
             sdrd.setDate(RailMillCommonUtils.convertDateToString(rde.getDate()));
             sdrd.setShift(rde.getShift());
+            sdrd.setOrganisation(rde.getOrganisation());
             sdrd.setDutyId(rde.getDutyId());
             sdrd.setStartTime(RailMillCommonUtils.extractTime(rde.getStartTime()));
         }
@@ -165,6 +166,7 @@ public class CalibrationServiceImpl implements CalibrationService {
         calibrationEntity.setInstrument(request.getInstrument());
         calibrationEntity.setDetail(request.getDetail());
         calibrationEntity.setRailSection(request.getRailSection());
+        calibrationEntity.setOrganisation(plantOf(calibrationDutyEntity));
 
         calibrationEntity.setNotificationAfterDays(request.getCalibrationExpiryNumberOfDays());
         calibrationEntity.setCalibrationDate(convertDateString(request.getCalibrationDate()));
@@ -203,8 +205,54 @@ public class CalibrationServiceImpl implements CalibrationService {
 
     @Override
     public List<CalibrationDetailDto> getAllLatestCalibrations() {
-        List<CalibrationDetailEntity> latestCalibrations = calibrationDetailRepository.findAllLatestCalibrations();
+        return toLatestDtos(calibrationDetailRepository.findAllLatestCalibrations());
+    }
 
+    @Override
+    public List<CalibrationDetailDto> getAllLatestCalibrations(String organisation) {
+        com.sarthi.Sms.util.RailMillDutyRules.validateOrganisation(organisation);
+        return toLatestDtos(calibrationDetailRepository.findAllLatestCalibrationsByOrganisation(organisation.trim().toUpperCase()));
+    }
+
+    @Override
+    @Transactional
+    public StartDutyResDto selectPlant(String ah, StartDutyReqDto req) {
+        com.sarthi.Sms.util.RailMillDutyRules.validateOrganisation(req.getOrganisation());
+        String userId = RailMillCommonUtils.getUserIdFromAuthHeader(ah);
+        CalibrationDutyEntity duty = cdr.getOngoingDutyDtls(userId).orElseGet(() -> {
+            java.time.ZonedDateTime now = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Kolkata"));
+            int h = now.getHour();
+            CalibrationDutyEntity ce = new CalibrationDutyEntity();
+            ce.setDutyId(dss.generateDutyId(DutyEnum.CLB, now.toLocalDate()));
+            ce.setUserId(userId);
+            ce.setDate(now.toLocalDate());
+            ce.setShift(h >= 6 && h < 14 ? "A" : h >= 14 && h < 22 ? "B" : "C");
+            ce.setStartTime(LocalDateTime.now());
+            return ce;
+        });
+        duty.setOrganisation(req.getOrganisation().trim().toUpperCase());
+        duty = cdr.save(duty);
+
+        StartDutyResDto sdrd = new StartDutyResDto();
+        sdrd.setDate(RailMillCommonUtils.convertDateToString(duty.getDate()));
+        sdrd.setDutyId(duty.getDutyId());
+        sdrd.setShift(duty.getShift());
+        sdrd.setOrganisation(duty.getOrganisation());
+        sdrd.setStartTime(RailMillCommonUtils.extractTime(duty.getStartTime()));
+        return sdrd;
+    }
+
+    /** Plant of a calibration duty; calibrations can only be saved after a plant is chosen. */
+    private String plantOf(CalibrationDutyEntity duty) {
+        if (duty.getOrganisation() == null || duty.getOrganisation().isBlank()) {
+            throw new SmsInvalidArgumentException(new SmsErrorDetails(RailMillAppConstant.ERROR_CODE_VALIDATION,
+                    RailMillAppConstant.ERROR_TYPE_CODE_VALIDATION, RailMillAppConstant.ERROR_TYPE_VALIDATION,
+                    "Select the manufacturing plant before saving a calibration."));
+        }
+        return duty.getOrganisation();
+    }
+
+    private List<CalibrationDetailDto> toLatestDtos(List<CalibrationDetailEntity> latestCalibrations) {
         return latestCalibrations.stream()
                 .map(calibration -> CalibrationDetailDto.builder()
                         .instrumentCategory(calibration.getInstrumentCategory())
@@ -223,6 +271,11 @@ public class CalibrationServiceImpl implements CalibrationService {
     @Override
     @Transactional
     public void saveBulkCalibration( String authHeader,BulkCalibrationReqDto req) {
+        CalibrationDutyEntity duty = cdr.findById(req.getDutyId())
+                .orElseThrow(() -> new SmsInvalidArgumentException(new SmsErrorDetails(
+                        RailMillAppConstant.ERROR_CODE_VALIDATION, RailMillAppConstant.ERROR_TYPE_CODE_VALIDATION,
+                        RailMillAppConstant.ERROR_TYPE_VALIDATION, "Invalid Duty ID provided.")));
+        String plant = plantOf(duty);
         for(String serialNumber : req.getSerialNumberList()){
 
             CalibrationDetailEntity cde1 = calibrationDetailRepository
@@ -253,6 +306,13 @@ public class CalibrationServiceImpl implements CalibrationService {
             }
 
             cde.setRailSection(cde1.getRailSection());
+
+            if (cde1.getOrganisation() != null && !cde1.getOrganisation().equalsIgnoreCase(plant)) {
+                throw new SmsInvalidArgumentException(new SmsErrorDetails(RailMillAppConstant.ERROR_CODE_VALIDATION,
+                        RailMillAppConstant.ERROR_TYPE_CODE_VALIDATION, RailMillAppConstant.ERROR_TYPE_VALIDATION,
+                        "Instrument " + serialNumber + " belongs to " + cde1.getOrganisation() + ", not " + plant + "."));
+            }
+            cde.setOrganisation(plant);
 
             cde.setResult(req.getCalibrationResult());
 

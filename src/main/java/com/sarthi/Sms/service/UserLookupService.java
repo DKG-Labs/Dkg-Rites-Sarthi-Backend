@@ -11,6 +11,9 @@ public interface UserLookupService {
      * @return List of active users
      */
     List<UserListResponseDto> getActiveUsersForDropdown();
+
+    /** Active users with an R Main IE / R Process IE role (RITES IE dropdowns on rail-mill duty forms). */
+    List<UserListResponseDto> getRailIeUsersForDropdown();
     
     /**
      * Get user display name by user ID

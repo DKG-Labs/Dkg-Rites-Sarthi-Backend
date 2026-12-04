@@ -45,5 +45,19 @@ public interface NdtShiftSummaryRepository extends JpaRepository<NdtShiftSummary
     List<Object[]> getNdtReport(@Param("startDate") LocalDate startDate,
                         @Param("endDate") LocalDate endDate);
 
-}
+    /** NDT report rows per shift: date, shift, ndt, grade, section, rail length and the shift summary counts. */
+    @Query(value = """
+        SELECT d.date, d.shift, d.ndt, d.rail_grade, d.rail_section, s.rail_length,
+               s.total_rails_inspected, s.total_ut_suspected_rails, s.total_recycled_rails,
+               s.total_ut_rejected_rails, s.ect_suspected_rails, s.body_straightness_result_a,
+               s.body_straightness_result_a_1, s.body_straightness_result_marked, s.total_profile_marked,
+               d.organisation
+        FROM ndt_duty d
+        JOIN ndt_shift_summary s ON s.duty_id = d.duty_id
+        WHERE d.date BETWEEN :startDate AND :endDate
+        ORDER BY d.date, d.shift, d.ndt
+    """, nativeQuery = true)
+    List<Object[]> findNdtReportRows(@Param("startDate") LocalDate startDate,
+                                     @Param("endDate") LocalDate endDate);
 
+}

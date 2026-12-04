@@ -1109,17 +1109,33 @@ Page<Object[]> fetchManufacturerSummary(
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
 
-    /** Tempering accepted quantity per unit (place of inspection) from the lot results, any call status. */
+    /**
+     * Qty under process per unit (place of inspection) for a month ending :endDate:
+     * tempered    = tempering accepted, all lots up to today, of every process call except withdrawn / rejected /
+     *               cancelled (pending, under inspection, inspection complete and IC issued);
+     * ic_accepted = tempering accepted of the process calls whose IC was issued up to :endDate.
+     */
     @Query(value = """
-    SELECT ic.place_of_inspection AS poi_code, SUM(COALESCE(pl.tempering_accepted, 0)) AS accepted
-    FROM process_line_final_result pl
-    JOIN inspection_calls ic ON ic.ic_number = pl.inspection_call_no
-    WHERE COALESCE(pl.date_of_inspection, DATE(pl.created_at)) BETWEEN :startDate AND :endDate
-    GROUP BY ic.place_of_inspection
+    SELECT c.poi_code,
+           SUM(l.tempered) AS tempered,
+           SUM(CASE WHEN c.ic_dt < DATE_ADD(:endDate, INTERVAL 1 DAY) THEN l.tempered ELSE 0 END) AS ic_accepted
+    FROM (
+        SELECT ic.ic_number, ic.place_of_inspection AS poi_code,
+               (SELECT MAX(pe.created_at) FROM process_ic_edit pe
+                 WHERE pe.deleted_by IS NULL
+                   AND pe.ic_number COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ic.ic_number COLLATE utf8mb4_unicode_ci, '%')) AS ic_dt,
+               (SELECT UPPER(wt.STATUS) FROM workflow_transition wt
+                 WHERE wt.REQUESTID = ic.ic_number ORDER BY wt.WORKFLOWTRANSITIONID DESC LIMIT 1) AS latest_status
+        FROM inspection_calls ic
+        WHERE ic.ic_number LIKE 'EP%'
+    ) c
+    JOIN (SELECT inspection_call_no, SUM(COALESCE(tempering_accepted, 0)) AS tempered
+          FROM process_line_final_result GROUP BY inspection_call_no) l
+      ON l.inspection_call_no = c.ic_number
+    WHERE COALESCE(c.latest_status, '') NOT IN ('CANCELLED', 'WITHDRAW', 'WITHDRAWN', 'REJECTED')
+    GROUP BY c.poi_code
     """, nativeQuery = true)
-    List<Object[]> fetchTemperingAcceptedByPoi(
-            @Param("startDate") LocalDate startDate,
-            @Param("endDate") LocalDate endDate);
+    List<Object[]> fetchQtyUnderProcessByPoi(@Param("endDate") LocalDate endDate);
 
     /**
      * ERC monthly report – unit-wise (place of inspection) defect-wise rejection for process ICs issued in the range

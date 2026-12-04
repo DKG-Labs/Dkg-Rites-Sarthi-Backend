@@ -192,4 +192,49 @@ List<Object[]> findJointTestingDtl(
     @Query(value = "SELECT wd FROM WeldingDetailEntity wd WHERE wd.inspectionMasterId = :inspectionMasterId")
     List<WeldingDetailEntity> findDetailsByInspectionMasterId(@Param("inspectionMasterId") Integer inspectionMasterId);
 
+    // ---- Weld Panel Inspection ISO -------------------------------------------------------------
+
+    /** Joints welded on a date (optional shift / section): [joint_number, panel_id]. */
+    @Query(value = """
+        SELECT wid.joint_number, wim.panel_id
+        FROM welding_inspection_detail wid
+        JOIN welding_inspection_master wim ON wim.inspection_master_id = wid.inspection_master_id
+        JOIN welding_inspection_duty d ON d.duty_id = wim.duty_id
+        WHERE d.date = :date
+          AND (:shift IS NULL OR :shift = '' OR d.shift = :shift)
+          AND (:section IS NULL OR :section = '' OR d.rail_section = :section)
+        ORDER BY wim.panel_id, wid.joint_number
+    """, nativeQuery = true)
+    List<Object[]> findPanelJoints(@Param("date") java.time.LocalDate date, @Param("shift") String shift, @Param("section") String section);
+
+    /** Latest TLT up to a date: [joint_number, date]. */
+    @Query(value = """
+        SELECT t.joint_number, d.date FROM welding_tlt t JOIN welding_inspection_duty d ON d.duty_id = t.duty_id
+        WHERE d.date <= :date ORDER BY d.date DESC, t.created_at DESC LIMIT 1
+    """, nativeQuery = true)
+    List<Object[]> findLatestTlt(@Param("date") java.time.LocalDate date);
+
+    /** Latest hardness test up to a date: [joint_number, date]. */
+    @Query(value = """
+        SELECT t.joint_number, d.date FROM welding_hardness t JOIN welding_inspection_duty d ON d.duty_id = t.duty_id
+        WHERE d.date <= :date ORDER BY d.date DESC, t.created_at DESC LIMIT 1
+    """, nativeQuery = true)
+    List<Object[]> findLatestHardness(@Param("date") java.time.LocalDate date);
+
+    /** Latest macro test up to a date: [joint_number, date]. */
+    @Query(value = """
+        SELECT t.joint_number, d.date FROM welding_macro t JOIN welding_inspection_duty d ON d.duty_id = t.duty_id
+        WHERE d.date <= :date ORDER BY d.date DESC, t.created_at DESC LIMIT 1
+    """, nativeQuery = true)
+    List<Object[]> findLatestMacro(@Param("date") java.time.LocalDate date);
+
+    /** Joints welded after one date up to another (both by duty date). */
+    @Query(value = """
+        SELECT COUNT(*) FROM welding_inspection_detail wid
+        JOIN welding_inspection_master wim ON wim.inspection_master_id = wid.inspection_master_id
+        JOIN welding_inspection_duty d ON d.duty_id = wim.duty_id
+        WHERE d.date > :after AND d.date <= :upTo
+    """, nativeQuery = true)
+    long countJointsBetween(@Param("after") java.time.LocalDate after, @Param("upTo") java.time.LocalDate upTo);
+
 }

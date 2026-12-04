@@ -60,6 +60,16 @@ public class RailMillIsoController {
         return new ResponseEntity<Object>(SmsResponseBuilder.getSuccessResponse(res), HttpStatus.OK);
     }
 
+    @PostMapping("/getWeldPanelInspIso")
+    public ResponseEntity<Object> getWeldPanelInspIso(@RequestBody FilterDto req) {
+        return new ResponseEntity<>(SmsResponseBuilder.getSuccessResponse(isoService.getWeldPanelInspIso(req)), HttpStatus.OK);
+    }
+
+    @PostMapping("/getViDefectAnalysisIso")
+    public ResponseEntity<Object> getViDefectAnalysisIso(@RequestBody FilterDto req) {
+        return new ResponseEntity<>(SmsResponseBuilder.getSuccessResponse(isoService.getViDefectAnalysisIso(req)), HttpStatus.OK);
+    }
+
     @PostMapping("/getViOnlineInspDtls")
     public ResponseEntity<Object> getViOnlineInspDtls(@RequestBody FilterDto req) {
         List<ViOnlineInspectionDto> res = isoService.getViOnlineInspDtls(req);

@@ -66,6 +66,7 @@ public class TestingServiceImpl implements TestingService{
         }
 
         LocalDate date = RailMillCommonUtils.convertStringToDateObject(req.getStartDate());
+        com.sarthi.Sms.util.RailMillDutyRules.validate(date, req.getShift(), req.getOrganisation());
 
         String dutyId = dss.generateDutyId(DutyEnum.TESTING, date);
 
@@ -74,6 +75,7 @@ public class TestingServiceImpl implements TestingService{
         tde.setStartTime(LocalDateTime.now());
         tde.setUserId(userId);
         tde.setShift(req.getShift());
+        tde.setOrganisation(req.getOrganisation().trim().toUpperCase());
 
         tde = tdr.save(tde);
 
@@ -82,6 +84,7 @@ public class TestingServiceImpl implements TestingService{
         sdrd.setDutyId(tde.getDutyId());
         sdrd.setStartTime(RailMillCommonUtils.extractTime(tde.getStartTime()));
         sdrd.setShift(tde.getShift());
+        sdrd.setOrganisation(tde.getOrganisation());
 
         return sdrd;
     }
