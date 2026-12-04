@@ -4283,6 +4283,9 @@ public class IbsServiceImpl implements IbsService {
                 records = workflowTransitionRepository
                         .findByRequestIdAndStatus(callNumber.trim(), "SENT_TO_IBS");
             }
+            if (records.isEmpty() && revertErcCancellation(callNumber.trim(), deletedBy, now)) {
+                return "SUCCESS";
+            }
             if (records.isEmpty()) {
                 throw new BusinessException(new ErrorDetails(
                         AppConstant.ERROR_CODE_INVALID, AppConstant.ERROR_TYPE_CODE_INVALID,
@@ -4290,6 +4293,65 @@ public class IbsServiceImpl implements IbsService {
                         "No SEND_CALL_TO_IBS workflow transition found for: " + callNumber));
             }
             for (WorkflowTransition wt : records) {
+                archiveAndDeleteErcTransition(wt, deletedBy, now);
+            }
+        }
+
+        log.info("[IBS-REVERT] Reverted call {} to completed (deleted SEND_CALL_TO_IBS transition)", callNumber);
+        return "SUCCESS";
+    }
+
+    /**
+     * ERC cancelled call in the IBS pending list (no SEND_CALL_TO_IBS row to delete): undo the cancellation so the
+     * call goes back to Under Inspection and leaves the IBS list. Cancel/blocked workflow rows and the
+     * call_cancellation_details row are copied to workflow_delete_history first (audit), then removed.
+     * Returns false when the call is not cancelled, so the caller keeps its normal error.
+     */
+    private boolean revertErcCancellation(String callNumber, Integer deletedBy, java.util.Date now) {
+        Optional<com.sarthi.entity.rawmaterial.InspectionCall> icOpt = inspectionCallsRepository.findByIcNumber(callNumber);
+        Optional<CallCancellationDetail> cdOpt = callCancellationDetailRepository.findByCallNumber(callNumber);
+        boolean icCancelled = icOpt.map(ic -> ic.getStatus() != null && ic.getStatus().toUpperCase().contains("CANCEL")).orElse(false);
+        if (!icCancelled && cdOpt.isEmpty()) {
+            return false;
+        }
+
+        for (WorkflowTransition wt : workflowTransitionRepository.findByRequestId(callNumber)) {
+            String st = wt.getStatus() == null ? "" : wt.getStatus().toUpperCase();
+            String js = wt.getJobStatus() == null ? "" : wt.getJobStatus().toUpperCase();
+            if (st.contains("CANCEL") || js.contains("CANCEL") || "BLOCKED".equals(st)) {
+                archiveAndDeleteErcTransition(wt, deletedBy, now);
+            }
+        }
+
+        cdOpt.ifPresent(cd -> {
+            WorkflowDeleteHistory hist = new WorkflowDeleteHistory();
+            hist.setRequestId(callNumber);
+            hist.setRequestType("ERC");
+            hist.setStatus("CALL_CANCELLATION_DETAILS");
+            hist.setJobStatus("CANCELLATION_REVERTED");
+            try {
+                hist.setRemarks(objectMapper.writeValueAsString(cd));
+            } catch (Exception e) {
+                hist.setRemarks("call_cancellation_details id=" + cd.getId());
+            }
+            hist.setDeletedBy(deletedBy);
+            hist.setDeletedOn(now);
+            workflowDeleteHistoryRepository.save(hist);
+            callCancellationDetailRepository.delete(cd);
+        });
+
+        icOpt.filter(ic -> ic.getStatus() != null && ic.getStatus().toUpperCase().contains("CANCEL"))
+                .ifPresent(ic -> {
+                    ic.setStatus("UNDER_INSPECTION");
+                    inspectionCallsRepository.save(ic);
+                });
+
+        log.info("[IBS-REVERT] Cancellation of {} reverted: back to UNDER_INSPECTION, removed from IBS pending (by {})", callNumber, deletedBy);
+        return true;
+    }
+
+    /** Copies an ERC workflow step to workflow_delete_history, then deletes it (with its final_ie_mapping row). */
+    private void archiveAndDeleteErcTransition(WorkflowTransition wt, Integer deletedBy, java.util.Date now) {
                 WorkflowDeleteHistory hist = new WorkflowDeleteHistory();
                 hist.setRequestId(wt.getRequestId());
                 hist.setRequestType("ERC");
@@ -4322,11 +4384,6 @@ public class IbsServiceImpl implements IbsService {
                     finalIeMappingRepository.deleteByWorkflowTransitionId(wt.getWorkflowTransitionId());
                 }
                 workflowTransitionRepository.delete(wt);
-            }
-        }
-
-        log.info("[IBS-REVERT] Reverted call {} to completed (deleted SEND_CALL_TO_IBS transition)", callNumber);
-        return "SUCCESS";
     }
 
     private String resolveEmployeeCode(UserMaster user) {
