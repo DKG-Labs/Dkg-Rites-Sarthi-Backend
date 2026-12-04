@@ -177,7 +177,7 @@ public class FinalCallInspectionServiceImpl implements FinalCallInspectionServic
                 res.setRlyPoNo(poHeader.getRlyShortName() + " / " + poHeader.getPoNo() + " / " + call.getSrNo());
                 res.setPoDate(poHeader.getPoDate());
                 res.setVendorName(poHeader.getVendorDetails());
-                res.setPurchasingAuthority(poHeader.getPurchaserDetail());
+                res.setPurchasingAuthority(com.sarthi.util.PurchaserFormatter.format(poHeader.getPurchaserDetail()));
             } else {
                 res.setRlyPoNo(call.getPoNo() + " / " + call.getSrNo());
             }

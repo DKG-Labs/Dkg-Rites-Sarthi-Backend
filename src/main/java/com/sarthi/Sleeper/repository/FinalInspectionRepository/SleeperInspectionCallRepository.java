@@ -787,7 +787,9 @@ ORDER BY ies.employee_code
 
         COALESCE(pi.consignee_detail, pi.imms_consignee_name, pi.consignee_cd, ph.purchaser_detail) AS consignee,
 
-        ph.purchaser_detail AS purchasingAuthority,
+        TRIM(BOTH '/' FROM REPLACE(
+            REGEXP_REPLACE(REGEXP_REPLACE(TRIM(ph.purchaser_detail), '(~[0-9]*)*~?#$', ''), '~[0-9]+~', '/'),
+            '~', '/')) AS purchasingAuthority,
 
         sic.sr_no AS itemNo,
 
