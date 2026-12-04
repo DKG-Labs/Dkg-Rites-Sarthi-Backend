@@ -103,6 +103,20 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
     @Autowired
     private RawMaterialSourceRepository rawMaterialSourceRepository;
     @Autowired
+    private HtsWireRepository htsWireRepository;
+    @Autowired
+    private CementReceiptRepository cementReceiptRepository;
+    @Autowired
+    private AdmixtureInventoryRepository admixtureInventoryRepository;
+    @Autowired
+    private AggregatesInventoryRepository aggregatesInventoryRepository;
+    @Autowired
+    private SgciInsertInventoryRepository sgciInsertInventoryRepository;
+    @Autowired
+    private DowelInventoryRepository dowelInventoryRepository;
+    @Autowired
+    private RawMaterialConsumptionRepository rawMaterialConsumptionRepository;
+    @Autowired
     private NotificationService notificationService;
     @Autowired
     private VendorPlantRepository vendorPlantRepository;
@@ -1828,12 +1842,140 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
             }
         }
 
-        Page<SleeperWorkflowTransaction> page = repository.findLastPendingRequestsByRole(roleName, moduleId, cleanPlantId, pageable);
+        Page<SleeperWorkflowTransaction> page = repository.findLatestPendingByModulePaged(roleName, moduleId, cleanPlantId,
+                org.springframework.data.domain.PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()));
 
-        return page.map(this::mapToModuleWisePendingResponse);
+        return mapModuleWisePage(page);
     }
 
-    private SleeperWorkflowTransactionDto mapToModuleWisePendingResponse(SleeperWorkflowTransaction tx) {
+    /**
+     * Per-page lookups for module-wise lists: incoming-RM rows are bulk-loaded with one
+     * findAllById per material, and POI / vendor / user lookups are memoised so each
+     * distinct key hits the DB once per page instead of once per row.
+     */
+    private final class ModuleWisePageLookups {
+        private final java.util.Map<String, Object> rmRows = new java.util.HashMap<>();
+        private final java.util.Map<String, List<SleeperPoiIeMapping>> mainIeMappings = new java.util.HashMap<>();
+        private final java.util.Map<String, List<SleeperPoiIeMapping>> poiMappings = new java.util.HashMap<>();
+        private final java.util.Map<String, String> vendorByPoi = new java.util.HashMap<>();
+        private final java.util.Map<Integer, java.util.Optional<UserMaster>> users = new java.util.HashMap<>();
+
+        ModuleWisePageLookups(List<SleeperWorkflowTransaction> txs) {
+            java.util.Map<Integer, List<Long>> idsByModule = new java.util.HashMap<>();
+            for (SleeperWorkflowTransaction tx : txs) {
+                int m = tx.getModuleId().intValue();
+                if ((m >= 5 && m <= 10) || (m >= 13 && m <= 18)) {
+                    idsByModule.computeIfAbsent(m, k -> new ArrayList<>()).add(Long.valueOf(tx.getRequestId().trim()));
+                }
+            }
+            idsByModule.forEach((m, ids) -> {
+                List<?> rows = switch (m) {
+                    case 5 -> htsWireRepository.findAllById(ids);
+                    case 6 -> cementReceiptRepository.findAllById(ids);
+                    case 7 -> admixtureInventoryRepository.findAllById(ids);
+                    case 8 -> aggregatesInventoryRepository.findAllById(ids);
+                    case 9 -> sgciInsertInventoryRepository.findAllById(ids);
+                    case 10 -> dowelInventoryRepository.findAllById(ids);
+                    default -> rawMaterialConsumptionRepository.findAllById(ids);
+                };
+                for (Object r : rows) rmRows.put(m + ":" + rmId(r), r);
+            });
+        }
+
+        private Long rmId(Object r) {
+            if (r instanceof com.sarthi.Sleeper.entity.VendorHtsWire.HtsWire x) return x.getId();
+            if (r instanceof com.sarthi.Sleeper.entity.Cement.CementReceipt x) return x.getId();
+            if (r instanceof com.sarthi.Sleeper.entity.AdmixtureInventory x) return x.getId();
+            if (r instanceof com.sarthi.Sleeper.entity.AggregatesInventory x) return x.getId();
+            if (r instanceof com.sarthi.Sleeper.entity.SgciInsertInventory x) return x.getId();
+            if (r instanceof com.sarthi.Sleeper.entity.DowelInventory x) return x.getId();
+            return ((com.sarthi.Sleeper.entity.RawMaterialConsumption) r).getId();
+        }
+
+        Object rm(SleeperWorkflowTransaction tx) {
+            return rmRows.get(tx.getModuleId().intValue() + ":" + Long.valueOf(tx.getRequestId().trim()));
+        }
+
+        List<SleeperPoiIeMapping> mainIe(String poi, String plant) {
+            return mainIeMappings.computeIfAbsent(poi + "|" + plant,
+                    k -> poiIeMappingRepository.findByPoiCodeAndPlantIdAndIeType(poi, plant, "Main IE"));
+        }
+
+        List<SleeperPoiIeMapping> poi(String poi, String plant) {
+            return poiMappings.computeIfAbsent(poi + "|" + plant,
+                    k -> poiIeMappingRepository.findByPoiCodeAndPlantId(poi, plant));
+        }
+
+        String vendor(String poi) {
+            return vendorByPoi.computeIfAbsent(String.valueOf(poi), k -> sleeperPincodePoIMappingRepository
+                    .findVendorCodeByPoiCode(poi)
+                    .orElseThrow(() -> new RuntimeException("Vendor not found for POI " + poi)));
+        }
+
+        java.util.Optional<UserMaster> user(Long id) {
+            return users.computeIfAbsent(id.intValue(), userMasterRepository::findById);
+        }
+    }
+
+    private Page<SleeperWorkflowTransactionDto> mapModuleWisePage(Page<SleeperWorkflowTransaction> page) {
+        ModuleWisePageLookups lookups = new ModuleWisePageLookups(page.getContent());
+        return page.map(tx -> mapToModuleWisePendingResponse(tx, lookups));
+    }
+
+    /** Fills Brand / Grade / Batch etc. for incoming RM modules 5-10 from the preloaded row. */
+    private void enrichIncomingRm(Object r, SleeperWorkflowTransactionDto dto) {
+        if (r instanceof com.sarthi.Sleeper.entity.VendorHtsWire.HtsWire x) {
+            dto.setManufacturer(x.getManufacturer());
+            dto.setGradeSpec(x.getGradeSpec());
+            dto.setInvoiceNumber(x.getInvoiceNumber());
+            dto.setRitesIcNumber(x.getRitesIcNumber());
+            dto.setDateOfReceipt(x.getDateOfReceipt());
+            dto.setTotalQtyReceived(x.getTotalQtyReceived());
+        } else if (r instanceof com.sarthi.Sleeper.entity.Cement.CementReceipt x) {
+            dto.setManufacturer(x.getManufacturer());
+            dto.setGradeSpec(x.getGradeSpec());
+            dto.setInvoiceNumber(x.getInvoiceNumber());
+            dto.setDateOfReceipt(x.getDateOfReceipt());
+            dto.setTotalQtyReceived(x.getTotalQtyReceived());
+        } else if (r instanceof com.sarthi.Sleeper.entity.AdmixtureInventory x) {
+            dto.setManufacturer(x.getManufacturer());
+            dto.setGradeSpec(x.getGradeSpec());
+            dto.setInvoiceNumber(x.getInvoiceNumber());
+            dto.setDateOfReceipt(x.getDateOfReceipt());
+            dto.setTotalQtyReceived(x.getTotalQuantity());
+        } else if (r instanceof com.sarthi.Sleeper.entity.AggregatesInventory x) {
+            dto.setSource(x.getSource());
+            dto.setManufacturer(x.getSource());
+            dto.setGradeSpec(x.getGradeSpec());
+            dto.setChallanNumber(x.getChallanNumber());
+            dto.setDateOfReceipt(x.getDateOfReceipt());
+            dto.setTotalQtyReceived(x.getTotalQtyReceived());
+        } else if (r instanceof com.sarthi.Sleeper.entity.SgciInsertInventory x) {
+            dto.setManufacturer(x.getManufacturer());
+            dto.setGradeSpec(x.getGradeType());
+            dto.setInvoiceNumber(x.getInvoiceNumber());
+            dto.setRitesIcNumber(x.getRitesIcNumber());
+            dto.setDateOfReceipt(x.getDateOfReceipt());
+            dto.setTotalQtyReceived(x.getTotalQtyReceived() == null ? null : x.getTotalQtyReceived().doubleValue());
+        } else if (r instanceof com.sarthi.Sleeper.entity.RawMaterialConsumption x) {
+            dto.setDateOfUse(x.getDateOfUse());
+            dto.setRawMaterial(x.getRawMaterial());
+            dto.setSubType(x.getSubType());
+            dto.setUsedFor(x.getUsedFor());
+            dto.setSleepersMade(x.getSleepersMade());
+            dto.setEstimatedQty(x.getEstimatedQty());
+            dto.setActualQty(x.getActualQty());
+        } else if (r instanceof com.sarthi.Sleeper.entity.DowelInventory x) {
+            dto.setManufacturer(x.getManufacturer());
+            dto.setGradeSpec(x.getGradeType());
+            dto.setInvoiceNumber(x.getInvoiceNumber());
+            dto.setRitesIcNumber(x.getRitesIcNumber());
+            dto.setDateOfReceipt(x.getDateOfReceipt());
+            dto.setTotalQtyReceived(x.getTotalQtyReceived() == null ? null : x.getTotalQtyReceived().doubleValue());
+        }
+    }
+
+    private SleeperWorkflowTransactionDto mapToModuleWisePendingResponse(SleeperWorkflowTransaction tx, ModuleWisePageLookups lookups) {
 
         SleeperWorkflowTransactionDto dto = new SleeperWorkflowTransactionDto();
 
@@ -1862,7 +2004,6 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
         dto.setUpdatedDate(tx.getUpdatedDate());
 
         dto.setRio(tx.getRio());
-        System.out.println(tx.getPoiCode());
         // Fetch users who can access this POI
 
         List<SleeperPoiIeMapping> mappings = null;
@@ -1921,6 +2062,8 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
                     });
         }
 
+        enrichIncomingRm(lookups.rm(tx), dto);
+
 
 
 
@@ -1932,24 +2075,15 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
             // mappings = poiIeMappingRepository.findByPoiCodeAndIeType(tx.getPoiCode(),
             // "Main IE");
 
-            mappings = poiIeMappingRepository
-                    .findByPoiCodeAndPlantIdAndIeType(
-                            tx.getPoiCode(),
-                            tx.getPlantId(),
-                            "Main IE");
+            mappings = lookups.mainIe(tx.getPoiCode(), tx.getPlantId());
         } else {
             if ("Vendor".equalsIgnoreCase(tx.getNextRole())) {
-                vendorId = sleeperPincodePoIMappingRepository
-                        .findVendorCodeByPoiCode(tx.getPoiCode())
-                        .orElseThrow(() -> new RuntimeException("Vendor not found for POI "));
+                vendorId = lookups.vendor(tx.getPoiCode());
             } else {
                 // Existing logic
                 // mappings = poiIeMappingRepository.findByPoiCode(tx.getPoiCode());
 
-                mappings = poiIeMappingRepository
-                        .findByPoiCodeAndPlantId(
-                                tx.getPoiCode(),
-                                tx.getPlantId());
+                mappings = lookups.poi(tx.getPoiCode(), tx.getPlantId());
             }
         }
         if (mappings != null) {
@@ -1967,7 +2101,7 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
         dto.setAccessibleUserIds(userIds);
 
         if (dto.getAssignedToUser() != null) {
-            userMasterRepository.findById(dto.getAssignedToUser().intValue()).ifPresent(user -> {
+            lookups.user(dto.getAssignedToUser()).ifPresent(user -> {
                 dto.setAssignedToUserName(user.getFullName());
                 dto.setIeName(user.getFullName());
                 dto.setAssignedToUserEmployeeCode(user.getEmployeeCode());
@@ -2036,9 +2170,10 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
             String plantId,
             Pageable pageable) {
 
-        Page<SleeperWorkflowTransaction> page = repository.findCompletedRequests(moduleId, plantId, pageable);
+        Page<SleeperWorkflowTransaction> page = repository.findLatestCompletedByModulePaged(moduleId, plantId,
+                org.springframework.data.domain.PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()));
 
-        return page.map(this::mapToModuleWisePendingResponse);
+        return mapModuleWisePage(page);
     }
 
     @Override
