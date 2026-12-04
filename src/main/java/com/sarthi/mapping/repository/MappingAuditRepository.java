@@ -20,6 +20,10 @@ public interface MappingAuditRepository extends JpaRepository<MappingAudit, Long
     """)
     Page<MappingAudit> search(@Param("category") String category, @Param("entity") String entity, Pageable pageable);
 
+    /** Change marker: every mapping save / deactivate adds an audit row, so a new max id means the data changed. */
+    @Query("SELECT COALESCE(MAX(a.id), 0) FROM MappingAudit a")
+    long latestId();
+
     /** History of one entity in one category, newest first (e.g. all CM changes of IE user 123). */
     List<MappingAudit> findTop50ByCategoryAndEntityBOrderByChangedAtDescIdDesc(String category, String entityB);
 }
