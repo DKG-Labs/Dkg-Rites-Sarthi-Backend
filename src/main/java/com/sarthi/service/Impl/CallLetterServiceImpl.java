@@ -1013,7 +1013,7 @@ public class CallLetterServiceImpl implements CallLetterService {
                     PoHeader ph = phOpt.get();
                     dto.setRlyShortName(ph.getRlyShortName());
                     dto.setPoNo(ph.getPoNo());
-                    dto.setPurchaserDetail(cleanTildes(ph.getPurchaserDetail()));
+                    dto.setPurchaserDetail(com.sarthi.util.PurchaserFormatter.format(ph.getPurchaserDetail()));
                     String resolvedCaseNo = resolveSleeperCaseNo(ph.getCaseNo(), dto.getRio());
                     dto.setCaseNo(resolvedCaseNo);
                     if (ph.getPoDate() != null) {

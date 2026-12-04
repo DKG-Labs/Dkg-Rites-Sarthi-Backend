@@ -177,7 +177,7 @@ public class FinalCallInspectionServiceImpl implements FinalCallInspectionServic
                 res.setRlyPoNo(poHeader.getRlyShortName() + " / " + poHeader.getPoNo() + " / " + call.getSrNo());
                 res.setPoDate(poHeader.getPoDate());
                 res.setVendorName(poHeader.getVendorDetails());
-                res.setPurchasingAuthority(poHeader.getPurchaserDetail());
+                res.setPurchasingAuthority(com.sarthi.util.PurchaserFormatter.format(poHeader.getPurchaserDetail()));
             } else {
                 res.setRlyPoNo(call.getPoNo() + " / " + call.getSrNo());
             }
@@ -234,7 +234,26 @@ public class FinalCallInspectionServiceImpl implements FinalCallInspectionServic
 
         res.setCallQtyMt(call.getTotalOffered());
 
-        res.setPlaceOfInspection(poHeader.getFirmDetails());
+        // Place of Inspection = the plant the call was raised for (vendor_plant.plant_name via call.plant_id),
+        // not the PO firm's registered address. Falls back to firm details if the plant cannot be resolved.
+        String plantPoi = null;
+        try {
+            if (call.getPlantId() != null && !call.getPlantId().isBlank() && vendorPlantRepository != null) {
+                List<VendorPlant> vps = vendorPlantRepository.findMatchingPlants(call.getPlantId().trim());
+                if (vps != null && !vps.isEmpty()) {
+                    VendorPlant vp = vps.stream()
+                            .filter(p -> p.getPlantId() != null && p.getPlantId().trim().equals(call.getPlantId().trim()))
+                            .findFirst()
+                            .orElse(vps.get(0));
+                    if (vp.getPlantName() != null && !vp.getPlantName().isBlank()) {
+                        plantPoi = vp.getPlantName().trim();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            plantPoi = null;
+        }
+        res.setPlaceOfInspection(plantPoi != null ? plantPoi : poHeader.getFirmDetails());
 
         res.setProcessIcNumbers(null);
         res.setRemarks(null);
