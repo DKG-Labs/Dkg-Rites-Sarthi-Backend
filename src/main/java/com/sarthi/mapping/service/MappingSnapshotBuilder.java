@@ -6,6 +6,7 @@ import com.sarthi.mapping.model.MappingSnapshot;
 import com.sarthi.mapping.model.MappingSnapshot.Emp;
 import com.sarthi.mapping.model.MappingSnapshot.Plant;
 import com.sarthi.mapping.model.MappingSnapshot.PlantLink;
+import com.sarthi.mapping.repository.MappingAuditRepository;
 import com.sarthi.mapping.repository.MappingReadRepository;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,8 @@ import java.util.function.Supplier;
  * Builds all mapping data with one lean query per table (12 queries, run in parallel, no per-row lookups).
  * Reads are served from memory: an expired snapshot is returned at once while a new one builds in the background,
  * so a user only waits on the very first load after start-up. Writes call {@link #fresh()} so rules use current data.
+ * Every read also compares the latest mapping audit id with the one the snapshot was built at: a save on any server
+ * (UAT/prod run several instances, each with its own snapshot) adds an audit row, so the next read rebuilds at once.
  */
 @Slf4j
 @Component
@@ -43,6 +46,7 @@ public class MappingSnapshotBuilder {
     private static final long TTL_MS = 60_000L;
 
     private final MappingReadRepository readRepository;
+    private final MappingAuditRepository auditRepository;
 
     private final ExecutorService pool = Executors.newFixedThreadPool(4, r -> {
         Thread t = new Thread(r, "mapping-snapshot");
@@ -52,10 +56,14 @@ public class MappingSnapshotBuilder {
     private final AtomicBoolean refreshing = new AtomicBoolean(false);
     private volatile MappingSnapshot cached;
     private volatile long cachedAt;
+    /** Latest mapping_audit id when the cached snapshot was built. */
+    private volatile long cachedMarker = -1L;
 
     public MappingSnapshot get() {
         MappingSnapshot snap = cached;
         if (snap == null) return firstLoad();
+        long marker = auditRepository.latestId();
+        if (marker != cachedMarker) return rebuildIfChanged(marker);
         if (System.currentTimeMillis() - cachedAt >= TTL_MS && refreshing.compareAndSet(false, true)) {
             CompletableFuture.runAsync(this::refreshQuietly, pool);
         }
@@ -64,9 +72,15 @@ public class MappingSnapshotBuilder {
 
     /** Always reloads (before every write, so rules run on current data). */
     public MappingSnapshot fresh() {
+        long marker = auditRepository.latestId();
         MappingSnapshot snap = build();
-        store(snap);
+        store(snap, marker);
         return snap;
+    }
+
+    /** A mapping changed since the snapshot was built (on this or another server): rebuild once, others wait. */
+    private synchronized MappingSnapshot rebuildIfChanged(long marker) {
+        return cachedMarker >= marker && cached != null ? cached : fresh();
     }
 
     /**
@@ -89,7 +103,7 @@ public class MappingSnapshotBuilder {
 
     private void rebuildNow() {
         try {
-            store(build());
+            fresh();
         } catch (Exception e) {
             log.warn("Mapping snapshot rebuild after save failed, next read will retry: {}", e.getMessage());
         }
@@ -106,7 +120,7 @@ public class MappingSnapshotBuilder {
 
     private void refreshQuietly() {
         try {
-            store(build());
+            fresh();
         } catch (Exception e) {
             log.warn("Mapping snapshot refresh failed, keeping the previous one: {}", e.getMessage());
         } finally {
@@ -114,8 +128,11 @@ public class MappingSnapshotBuilder {
         }
     }
 
-    private void store(MappingSnapshot snap) {
+    /** Keeps the newer snapshot: a slow background build that started before a save must not overwrite it. */
+    private synchronized void store(MappingSnapshot snap, long marker) {
+        if (marker < cachedMarker) return;
         cached = snap;
+        cachedMarker = marker;
         cachedAt = System.currentTimeMillis();
     }
 
