@@ -343,9 +343,10 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
         if (testedSleepers == null) testedSleepers = 0L;
 
         String batchNo = decl != null ? decl.getBatchNumber() : productionDeclarationRepository.getBatchNoById(batchId);
+        String plantId = decl != null ? decl.getPlantId() : null;
 
         Long demouldRejected =
-                demouldingInspectionRepository.countDemouldingRejected(batchNo);
+                demouldingInspectionRepository.countDemouldingRejected(batchNo, plantId);
         if (demouldRejected == null) demouldRejected = 0L;
 
         double total = (totalSleepers != null ? totalSleepers : 0L);
@@ -781,7 +782,7 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
         Map<String, Long> demouldRejectedCounts = new java.util.HashMap<>();
         for (int i = 0; i < batchNumbers.size(); i += 1000) {
             List<String> chunk = batchNumbers.subList(i, Math.min(i + 1000, batchNumbers.size()));
-            List<Object[]> results = demouldingInspectionRepository.countDemouldingRejectedByBatchNos(chunk);
+            List<Object[]> results = demouldingInspectionRepository.countDemouldingRejectedByBatchNos(chunk, plantId);
             for (Object[] row : results) {
                 if (row[0] != null) {
                     demouldRejectedCounts.put(((String) row[0]).trim(), ((Number) row[1]).longValue());
@@ -837,7 +838,7 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 }
             }
 
-            boolean completed = isHeaderCompleted;
+            boolean completed = (testedCount == 0) && isHeaderCompleted;
 
             // MODULE 1 → VISUAL (100% Mandatory)
             if (moduleId == 1) {
