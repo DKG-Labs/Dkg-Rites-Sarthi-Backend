@@ -26,4 +26,5 @@ public class InspectionCallDetailDto {
     private String ieName;
     private String ieContactNo;
     private String ieNameAndNumber;
+    private String desiredInspectionDate;
 }
