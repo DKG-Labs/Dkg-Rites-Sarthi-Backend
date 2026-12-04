@@ -84,6 +84,14 @@ public class VendorCalibrationController {
      * Get all calibration groups for a specific createdBy user
      * GET /api/vendor/calibration/createdBy/{createdBy}
      */
+    /** Same as /vendor/{vendorCode} but as a query param, for keys containing '/' (sleeper plant ids like ":41647/Kargi"). */
+    @GetMapping("/by-vendor")
+    public ResponseEntity<Object> getCalibrationsByVendorParam(@RequestParam String vendorCode) {
+        return new ResponseEntity<>(
+                ResponseBuilder.getSuccessResponse(calibrationService.getCalibrationsByVendor(vendorCode)),
+                HttpStatus.OK);
+    }
+
     @GetMapping("/createdBy/{createdBy}")
     public ResponseEntity<Object> getCalibrationsByCreatedBy(@PathVariable String createdBy) {
         logger.info("Received request to fetch calibration groups for createdBy: {}", createdBy);

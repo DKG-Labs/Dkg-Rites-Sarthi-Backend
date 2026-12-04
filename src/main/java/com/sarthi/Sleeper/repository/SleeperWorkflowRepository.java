@@ -1071,4 +1071,97 @@ AND t.workflowTransitionId = (
             @Param("zonalRailway") String zonalRailway,
             @Param("startDate") java.time.LocalDate startDate,
             @Param("endDate") java.time.LocalDate endDate);
+
+    // ─────────────────────────────────────────────────────────────────────────
+    //  Fast module-wise queries (RM inventory / IE verification).
+    //  "Latest row per request" is computed once in a derived table joined back,
+    //  instead of a correlated IN (SELECT MAX ...) that MySQL re-evaluates.
+    //  Backed by index idx_swt_module_request_id (module_id, request_id, workflow_transition_id).
+    // ─────────────────────────────────────────────────────────────────────────
+
+    String PENDING_PLANT_FILTER = """
+          AND (
+              :plantId IS NULL OR :plantId = ''
+              OR t.plant_id IS NULL OR t.plant_id = ''
+              OR LOWER(t.plant_id) LIKE LOWER(CONCAT('%', :plantId, '%'))
+              OR LOWER(:plantId) LIKE LOWER(CONCAT('%', t.plant_id, '%'))
+              OR REPLACE(LOWER(t.plant_id), ':', '') = REPLACE(LOWER(:plantId), ':', '')
+          )
+    """;
+
+    String PENDING_FROM = """
+        FROM sleeper_workflow_transaction t
+        JOIN (
+            SELECT MAX(x.workflow_transition_id) AS id
+            FROM sleeper_workflow_transaction x
+            WHERE x.module_id = :moduleId
+            GROUP BY x.request_id
+        ) latest ON latest.id = t.workflow_transition_id
+        WHERE UPPER(t.status) IN ('CREATED', 'PENDING', 'IN-PROGRESS', 'RESUBMITTED')
+          AND (t.next_role IS NULL OR UPPER(t.next_role) = UPPER(:roleName))
+    """;
+
+    @Query(value = "SELECT t.* " + PENDING_FROM + PENDING_PLANT_FILTER + " ORDER BY t.workflow_transition_id DESC",
+           countQuery = "SELECT COUNT(*) " + PENDING_FROM + PENDING_PLANT_FILTER,
+           nativeQuery = true)
+    Page<SleeperWorkflowTransaction> findLatestPendingByModulePaged(
+            @Param("roleName") String roleName,
+            @Param("moduleId") Integer moduleId,
+            @Param("plantId") String plantId,
+            Pageable pageable);
+
+    String COMPLETED_FROM = """
+        FROM sleeper_workflow_transaction t
+        JOIN (
+            SELECT MAX(x.workflow_transition_id) AS id
+            FROM sleeper_workflow_transaction x
+            WHERE x.module_id = :moduleId
+            GROUP BY x.request_id
+        ) latest ON latest.id = t.workflow_transition_id
+        WHERE t.status = 'Completed'
+          AND (:plantId IS NULL OR :plantId = '' OR t.plant_id = :plantId
+               OR REPLACE(COALESCE(t.plant_id, ''), ':', '') = REPLACE(:plantId, ':', ''))
+    """;
+
+    @Query(value = "SELECT t.* " + COMPLETED_FROM + " ORDER BY t.workflow_transition_id DESC",
+           countQuery = "SELECT COUNT(*) " + COMPLETED_FROM,
+           nativeQuery = true)
+    Page<SleeperWorkflowTransaction> findLatestCompletedByModulePaged(
+            @Param("moduleId") Integer moduleId,
+            @Param("plantId") String plantId,
+            Pageable pageable);
+
+    /** Pending IE count for many modules in ONE query. Rows: [module_id, count]. */
+    @Query(value = """
+        SELECT t.module_id, COUNT(*)
+        FROM sleeper_workflow_transaction t
+        JOIN (
+            SELECT MAX(x.workflow_transition_id) AS id
+            FROM sleeper_workflow_transaction x
+            WHERE x.module_id IN (:moduleIds)
+            GROUP BY x.module_id, x.request_id
+        ) latest ON latest.id = t.workflow_transition_id
+        WHERE UPPER(t.status) IN ('CREATED', 'PENDING', 'IN-PROGRESS', 'RESUBMITTED')
+          AND (t.next_role IS NULL OR UPPER(t.next_role) = 'IE')
+    """ + PENDING_PLANT_FILTER + " GROUP BY t.module_id", nativeQuery = true)
+    List<Object[]> countLatestPendingForIeByModules(
+            @Param("moduleIds") Collection<Long> moduleIds,
+            @Param("plantId") String plantId);
+
+    String RM_STOCK_PLANT_FILTER = """
+         (:plantId IS NULL OR (plant_id <> '' AND (
+              LOWER(plant_id) LIKE LOWER(CONCAT('%', :plantId, '%'))
+              OR LOWER(:plantId) LIKE LOWER(CONCAT('%', REPLACE(plant_id, ':', ''), '%')))))
+    """;
+
+    /** Received stock for all 6 RM materials in ONE query. Rows: [material_key, sum]. */
+    @Query(value =
+        "SELECT 'cement' AS k, COALESCE(SUM(total_qty_received), 0) FROM cement_receipt WHERE " + RM_STOCK_PLANT_FILTER +
+        " UNION ALL SELECT 'hts', COALESCE(SUM(total_qty_received), 0) FROM hts_wire WHERE " + RM_STOCK_PLANT_FILTER +
+        " UNION ALL SELECT 'aggregate', COALESCE(SUM(total_qty_received), 0) FROM aggregates_inventory WHERE " + RM_STOCK_PLANT_FILTER +
+        " UNION ALL SELECT 'sgci', COALESCE(SUM(total_qty_received), 0) FROM sgci_insert_inventory WHERE " + RM_STOCK_PLANT_FILTER +
+        " UNION ALL SELECT 'dowel', COALESCE(SUM(total_qty_received), 0) FROM dowel_inventory WHERE " + RM_STOCK_PLANT_FILTER +
+        " UNION ALL SELECT 'admixture', COALESCE(SUM(total_quantity), 0) FROM admixture_inventory WHERE " + RM_STOCK_PLANT_FILTER,
+        nativeQuery = true)
+    List<Object[]> sumRmReceivedStock(@Param("plantId") String plantId);
 }

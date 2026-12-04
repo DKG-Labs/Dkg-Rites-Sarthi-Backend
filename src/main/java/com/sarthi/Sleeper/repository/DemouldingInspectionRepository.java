@@ -83,21 +83,67 @@ SELECT COUNT(DISTINCT d.sleeper_no)
 FROM demoulding_defective_sleepers d
 JOIN demoulding_inspection di ON di.id = d.inspection_id
 WHERE REPLACE(UPPER(di.batch_no), ' ', '') = REPLACE(UPPER(:batchNo), ' ', '')
+  AND (
+      :plantId IS NULL OR :plantId = ''
+      OR di.plant_id = :plantId
+      OR REPLACE(di.plant_id, ':', '') = REPLACE(:plantId, ':', '')
+  )
+  AND di.id = (
+      SELECT MAX(sub.id)
+      FROM demoulding_inspection sub
+      WHERE REPLACE(UPPER(sub.batch_no), ' ', '') = REPLACE(UPPER(:batchNo), ' ', '')
+        AND (
+            :plantId IS NULL OR :plantId = ''
+            OR sub.plant_id = :plantId
+            OR REPLACE(sub.plant_id, ':', '') = REPLACE(:plantId, ':', '')
+        )
+  )
   AND d.sleeper_no IS NOT NULL
   AND TRIM(d.sleeper_no) <> ''
+  AND (
+      (d.visual_reason IS NOT NULL AND TRIM(d.visual_reason) <> '')
+      OR (d.dim_reason IS NOT NULL AND TRIM(d.dim_reason) <> '')
+  )
 """, nativeQuery = true)
-    Long countDemouldingRejected(@Param("batchNo") String batchNo);
+    Long countDemouldingRejected(@Param("batchNo") String batchNo, @Param("plantId") String plantId);
+
+    default Long countDemouldingRejected(String batchNo) {
+        return countDemouldingRejected(batchNo, null);
+    }
 
     @Query(value = """
 SELECT TRIM(di.batch_no), COUNT(DISTINCT d.sleeper_no)
 FROM demoulding_defective_sleepers d
 JOIN demoulding_inspection di ON di.id = d.inspection_id
 WHERE TRIM(di.batch_no) IN :batchNos
+  AND (
+      :plantId IS NULL OR :plantId = ''
+      OR di.plant_id = :plantId
+      OR REPLACE(di.plant_id, ':', '') = REPLACE(:plantId, ':', '')
+  )
+  AND di.id = (
+      SELECT MAX(sub.id)
+      FROM demoulding_inspection sub
+      WHERE TRIM(sub.batch_no) = TRIM(di.batch_no)
+        AND (
+            :plantId IS NULL OR :plantId = ''
+            OR sub.plant_id = :plantId
+            OR REPLACE(sub.plant_id, ':', '') = REPLACE(:plantId, ':', '')
+        )
+  )
   AND d.sleeper_no IS NOT NULL
   AND TRIM(d.sleeper_no) <> ''
+  AND (
+      (d.visual_reason IS NOT NULL AND TRIM(d.visual_reason) <> '')
+      OR (d.dim_reason IS NOT NULL AND TRIM(d.dim_reason) <> '')
+  )
 GROUP BY TRIM(di.batch_no)
 """, nativeQuery = true)
-    List<Object[]> countDemouldingRejectedByBatchNos(@Param("batchNos") List<String> batchNos);
+    List<Object[]> countDemouldingRejectedByBatchNos(@Param("batchNos") List<String> batchNos, @Param("plantId") String plantId);
+
+    default List<Object[]> countDemouldingRejectedByBatchNos(List<String> batchNos) {
+        return countDemouldingRejectedByBatchNos(batchNos, null);
+    }
 
     @Query(value = """
     SELECT di.inspection_date AS inspectionDate,

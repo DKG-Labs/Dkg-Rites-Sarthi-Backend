@@ -24,6 +24,46 @@ public class SleeperWorkflow {
     @Autowired
     SleeperWorkflowService workflowService;
 
+    @Autowired
+    com.sarthi.Sleeper.repository.SleeperWorkflowRepository sleeperWorkflowRepository;
+
+    /** Incoming RM module ids (5-10) and RM consumption module ids (13-18) per material card. */
+    private static final String[][] RM_CARDS = {
+            {"cement", "6", "14"}, {"hts", "5", "13"}, {"aggregate", "8", "16"},
+            {"sgci", "9", "17"}, {"dowel", "10", "18"}, {"admixture", "7", "15"},
+    };
+
+    /**
+     * IE "RM Inventory Management" cards. Exactly two SQL statements:
+     * one UNION ALL for received stock, one GROUP BY for pending counts of all 12 modules.
+     */
+    @GetMapping("/rm-inventory-summary")
+    public ResponseEntity<Object> rmInventorySummary(@RequestParam(required = false) String plantId) {
+        String p = plantId == null ? "" : plantId.replaceAll("^[:\\s]+", "").trim();
+        String plantArg = p.isEmpty() ? null : p;
+
+        java.util.Map<String, Double> stock = new java.util.HashMap<>();
+        for (Object[] r : sleeperWorkflowRepository.sumRmReceivedStock(plantArg)) {
+            stock.put((String) r[0], ((Number) r[1]).doubleValue());
+        }
+
+        java.util.List<Long> moduleIds = new java.util.ArrayList<>();
+        for (String[] c : RM_CARDS) { moduleIds.add(Long.valueOf(c[1])); moduleIds.add(Long.valueOf(c[2])); }
+        java.util.Map<Long, Long> pending = new java.util.HashMap<>();
+        for (Object[] r : sleeperWorkflowRepository.countLatestPendingForIeByModules(moduleIds, plantArg)) {
+            pending.put(((Number) r[0]).longValue(), ((Number) r[1]).longValue());
+        }
+
+        java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+        for (String[] c : RM_CARDS) {
+            java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("currentStock", stock.getOrDefault(c[0], 0d));
+            row.put("pendingProcurement", pending.getOrDefault(Long.valueOf(c[1]), 0L));
+            row.put("pendingConsumption", pending.getOrDefault(Long.valueOf(c[2]), 0L));
+            result.put(c[0], row);
+        }
+        return new ResponseEntity<>(ResponseBuilder.getSuccessResponse(result), HttpStatus.OK);
+    }
 
     @PostMapping("/initiateWorkflow")
     public ResponseEntity<Object> initiateWorkflow(@RequestParam String requestId, @RequestParam Long moduleId, @RequestParam Long workflowId, @RequestParam Long createdBy,@RequestParam String vendorCode,@RequestParam String plantId)  {

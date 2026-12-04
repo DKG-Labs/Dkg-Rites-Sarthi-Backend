@@ -277,6 +277,63 @@ GROUP BY d.id,d.batchNumber,g.sleeperType,g.sleeperCategory,d.totalCastedSleeper
                                                                 @Param("plantId") String plantId,
                                                                 @Param("status") com.sarthi.Sleeper.entity.ProductionDeclaration.LotStatus status);
 
+    /**
+     * Batches of this vendor and sleeper type with the given lot status, through stress bench groups. Vendor and
+     * sleeper type are matched exactly as in InspectionTestHeaderRepository.findCompletedBatchIdsBySleeperTypeAndVendor,
+     * but without requiring the final-inspection modules to be completed (a rejected lot is offered as rejected anyway).
+     */
+    @Query("""
+            SELECT DISTINCT c.declaration.id
+            FROM ProductionBenchGroup b
+            JOIN b.chamber c
+            WHERE c.declaration.lotStatus = :status
+              AND (c.declaration.createdBy = :userId OR :userId = 0
+                   OR c.declaration.vendorCode = :vendorCode
+                   OR c.declaration.vendorCode = :vendorCodeClean
+                   OR c.declaration.vendorCode = CONCAT(':', :vendorCodeClean)
+                   OR REPLACE(c.declaration.vendorCode, ':', '') = :vendorCodeClean)
+              AND (:sleeperType IS NULL OR :sleeperType = ''
+                   OR UPPER(TRIM(b.sleeperType)) = UPPER(TRIM(:sleeperType))
+                   OR UPPER(TRIM(REPLACE(b.sleeperType, ' ', ''))) = UPPER(TRIM(REPLACE(:sleeperType, ' ', ''))))
+            """)
+    List<Long> findIdsByLotStatusAndSleeperTypeAndVendorViaChamber(
+            @Param("status") com.sarthi.Sleeper.entity.ProductionDeclaration.LotStatus status,
+            @Param("sleeperType") String sleeperType,
+            @Param("userId") Long userId,
+            @Param("vendorCode") String vendorCode,
+            @Param("vendorCodeClean") String vendorCodeClean);
+
+    /** Same as {@link #findIdsByLotStatusAndSleeperTypeAndVendorViaChamber}, through long line gangs. */
+    @Query("""
+            SELECT DISTINCT g.declaration.id
+            FROM ProductionLongLineGang g
+            WHERE g.declaration.lotStatus = :status
+              AND (g.declaration.createdBy = :userId OR :userId = 0
+                   OR g.declaration.vendorCode = :vendorCode
+                   OR g.declaration.vendorCode = :vendorCodeClean
+                   OR g.declaration.vendorCode = CONCAT(':', :vendorCodeClean)
+                   OR REPLACE(g.declaration.vendorCode, ':', '') = :vendorCodeClean)
+              AND (:sleeperType IS NULL OR :sleeperType = ''
+                   OR UPPER(TRIM(g.sleeperType)) = UPPER(TRIM(:sleeperType))
+                   OR UPPER(TRIM(REPLACE(g.sleeperType, ' ', ''))) = UPPER(TRIM(REPLACE(:sleeperType, ' ', ''))))
+            """)
+    List<Long> findIdsByLotStatusAndSleeperTypeAndVendorViaGang(
+            @Param("status") com.sarthi.Sleeper.entity.ProductionDeclaration.LotStatus status,
+            @Param("sleeperType") String sleeperType,
+            @Param("userId") Long userId,
+            @Param("vendorCode") String vendorCode,
+            @Param("vendorCodeClean") String vendorCodeClean);
+
+    /** Stress and long line branches merged, each batch once. */
+    default List<Long> findIdsByLotStatusAndSleeperTypeAndVendor(
+            com.sarthi.Sleeper.entity.ProductionDeclaration.LotStatus status,
+            String sleeperType, Long userId, String vendorCode, String vendorCodeClean) {
+        java.util.LinkedHashSet<Long> ids = new java.util.LinkedHashSet<>(
+                findIdsByLotStatusAndSleeperTypeAndVendorViaChamber(status, sleeperType, userId, vendorCode, vendorCodeClean));
+        ids.addAll(findIdsByLotStatusAndSleeperTypeAndVendorViaGang(status, sleeperType, userId, vendorCode, vendorCodeClean));
+        return new java.util.ArrayList<>(ids);
+    }
+
     /** True when this water cube test is the one that rejected a batch (such a test is locked). */
     boolean existsByLotRejectedByTestId(Long lotRejectedByTestId);
 

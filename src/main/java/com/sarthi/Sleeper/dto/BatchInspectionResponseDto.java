@@ -18,4 +18,8 @@ public class BatchInspectionResponseDto {
     private List<SleeperDto> goodSleepers;
     private List<BadSleeperDto> badSleepers;
     private String plantId;
+
+    /** Whole lot rejected after a failed test: every sleeper is in badSleepers, none can be offered as good */
+    private Boolean lotRejected;
+    private String lotRejectionReason;
 }

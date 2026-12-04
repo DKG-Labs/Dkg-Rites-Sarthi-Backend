@@ -75,6 +75,25 @@ public class SleeperWorkflowTransactionDto {
 
 //rawmaterial
 
+    // Incoming RM (modules 5-10: HTS Wire, Cement, Admixture, Aggregates, SGCI, Dowel)
+    private String manufacturer;
+    private String source;
+    private String gradeSpec;
+    private String invoiceNumber;
+    private String challanNumber;
+    private String ritesIcNumber;
+    private LocalDate dateOfReceipt;
+    private Double totalQtyReceived;
+
+    // RM consumption (modules 13-18)
+    private String dateOfUse;
+    private String rawMaterial;
+    private String subType;
+    private String usedFor;
+    private Integer sleepersMade;
+    private Double estimatedQty;
+    private Double actualQty;
+
     private String rawMaterialType;
     private String supplierName;
     private String approvalReference;
