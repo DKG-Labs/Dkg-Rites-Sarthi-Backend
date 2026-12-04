@@ -562,7 +562,8 @@ AND t.workflowTransitionId = (
             END AS subStatus,
             (COALESCE(sic.total_offered, 0) + COALESCE(sic.total_rejected, 0)) AS callQty,
             COALESCE(um_ie.FULL_NAME, um_ie.USERNAME, 'Not Assigned') AS ieName,
-            COALESCE(um_ie.MOBILENUMBER, '') AS ieContactNo
+            COALESCE(um_ie.MOBILENUMBER, '') AS ieContactNo,
+            DATE_FORMAT(sic.desired_inspection_date, '%d/%m/%Y') AS desiredInspectionDate
         FROM sleeper_workflow_transaction swt
         INNER JOIN (
             SELECT request_id, MAX(workflow_transition_id) AS max_id
@@ -781,7 +782,8 @@ AND t.workflowTransitionId = (
                 GREATEST(0, COALESCE(sic.total_offered, 0) - COALESCE(sic.total_rejected, 0)),
                 0
             ) AS callQty,
-            COALESCE(pi.uom, sfr.sleeper_type, '') AS poUom
+            COALESCE(pi.uom, sfr.sleeper_type, '') AS poUom,
+            DATE_FORMAT(sic.desired_inspection_date, '%d/%m/%Y') AS desiredInspectionDate
         FROM sleeper_workflow_transaction swt
         INNER JOIN (
             SELECT request_id, MAX(workflow_transition_id) AS max_id

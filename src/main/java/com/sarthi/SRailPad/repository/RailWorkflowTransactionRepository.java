@@ -678,7 +678,8 @@ public interface RailWorkflowTransactionRepository extends JpaRepository<RailWor
                     ic.rail_pad_type AS railpadType,
                     ic.created_at AS rawCreatedAt,
                     COALESCE(um_ie.FULL_NAME, um_ie.USERNAME, 'Not Assigned') AS ieName,
-                    COALESCE(um_ie.MOBILENUMBER, '') AS ieContactNo
+                    COALESCE(um_ie.MOBILENUMBER, '') AS ieContactNo,
+                    DATE_FORMAT(ic.inspection_date, '%d/%m/%Y') AS desiredInspectionDate
                 FROM (
                     SELECT
                         rwt1.request_id,
@@ -998,7 +999,8 @@ public interface RailWorkflowTransactionRepository extends JpaRepository<RailWor
                             ic.total_qty, 0), ' Set')
                     ELSE CONCAT(COALESCE(ic.total_qty, 0), ' Nos')
                 END AS callQty,
-                ic.rail_pad_type AS railpadType
+                ic.rail_pad_type AS railpadType,
+                DATE_FORMAT(ic.inspection_date, '%d/%m/%Y') AS desiredInspectionDate
             FROM rail_workflow_transaction rwt
             INNER JOIN (
                 SELECT request_id, MAX(workflow_transition_id) AS max_id

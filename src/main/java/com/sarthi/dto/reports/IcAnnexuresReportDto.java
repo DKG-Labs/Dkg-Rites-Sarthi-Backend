@@ -23,4 +23,5 @@ public class IcAnnexuresReportDto {
     private Object callQty;
     private Object callQtySet;
     private Object callQtyNos;
+    private String desiredInspectionDate;
 }

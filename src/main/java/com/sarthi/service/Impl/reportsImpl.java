@@ -5542,6 +5542,7 @@ public class reportsImpl implements reports {
                                                                 .callQty(formatCallQtyWithUom(rawQty, icNum, rowStage))
                                                                 .ieName(ieName)
                                                                 .ieContactNo(ieContactNo)
+                                                                .desiredInspectionDate(lastColumn(row))
                                                                 .ieNameAndNumber(ieNameAndNumber)
                                                                 .build());
                         }
@@ -5608,6 +5609,7 @@ public class reportsImpl implements reports {
                                                 .callQty(formatCallQtyWithUom(rawQty, callNo, padStage, railpadType))
                                                 .ieName(ieName)
                                                 .ieContactNo(ieContactNo)
+                                                .desiredInspectionDate(lastColumn(row))
                                                 .ieNameAndNumber(ieNameAndNumber)
                                                 .build());
                         }
@@ -5658,6 +5660,7 @@ public class reportsImpl implements reports {
                                                 .subStatus(row[8] != null ? row[8].toString() : "")
                                                 .ieName(sIeName)
                                                 .ieContactNo(sIeContactNo)
+                                                .desiredInspectionDate(lastColumn(row))
                                                 .ieNameAndNumber(sIeNameAndNumber)
                                                 .build());
                         }
@@ -6633,6 +6636,7 @@ public class reportsImpl implements reports {
                                         .callQty(callQty)
                                         .callQtySet(callQtySet)
                                         .callQtyNos(callQtyNos)
+                                        .desiredInspectionDate(lastColumn(row))
                                         .build();
 
                         if (isRailPad || isSleeper) {
@@ -7808,6 +7812,12 @@ public class reportsImpl implements reports {
                                 .toList();
         }
 
+        /** Desired date of inspection (dd/mm/yyyy) – appended as the last column of the call / IC list queries. */
+        private static String lastColumn(Object[] row) {
+                Object v = row == null || row.length == 0 ? null : row[row.length - 1];
+                return v == null || v.toString().isBlank() ? "-" : v.toString();
+        }
+
         private InspectionCallDetailDto convertToInspectionCallDto(Object[] row) {
 
                 String status = row[6] != null ? row[6].toString() : "";
@@ -7828,6 +7838,7 @@ public class reportsImpl implements reports {
                                 .callQty(formatCallQtyWithUom(rawQty, callNumber, stage))
                                 .poSrNo((String) row[4])
                                 .dpDate((String) row[5])
+                                .desiredInspectionDate(lastColumn(row))
                                 .status(status)
                                 .mainStatus(getMainStatus(status))
                                 .subStatus(getSubStatus(status))

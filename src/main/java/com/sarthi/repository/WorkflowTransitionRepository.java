@@ -877,7 +877,8 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
                 ic.created_at,
 
                 COALESCE(um_ie.FULL_NAME, um_ie.USERNAME, um_poi.FULL_NAME, um_poi.USERNAME, 'Not Assigned') AS ieName,
-                COALESCE(um_ie.MOBILENUMBER, um_poi.MOBILENUMBER, '') AS ieContactNo
+                COALESCE(um_ie.MOBILENUMBER, um_poi.MOBILENUMBER, '') AS ieContactNo,
+                DATE_FORMAT(ic.desired_inspection_date, '%d/%m/%Y') AS desiredInspectionDate
 
             FROM inspection_calls ic
 
@@ -1141,7 +1142,8 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
                 COALESCE(
                     (SELECT pi2.uom FROM po_item pi2 WHERE (pi2.po_header_id = ph.id OR pi2.case_no = ph.case_no) ORDER BY (pi2.item_sr_no = SUBSTRING_INDEX(ic.po_serial_no, '/', -1) OR pi2.item_sr_no = ic.po_serial_no) DESC, pi2.id ASC LIMIT 1),
                     ''
-                ) AS poUom
+                ) AS poUom,
+                DATE_FORMAT(ic.desired_inspection_date, '%d/%m/%Y') AS desiredInspectionDate
             FROM workflow_transition wt
             INNER JOIN (
                 SELECT requestid, MAX(workflowtransitionid) latest_id
@@ -1407,7 +1409,12 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
                 DATE_FORMAT(ic.created_at,'%d/%m/%Y %H:%i:%s') AS callSubmissionDateTime,
                 '' AS stageOfInspection,
                 CONCAT(ic.po_no,'/',ic.po_serial_no) AS poSrNo,
-                DATE_FORMAT(ic.desired_inspection_date,'%d/%m/%Y') AS dpDate,
+                (SELECT DATE_FORMAT(COALESCE(dp_pi.extended_delivery_date, dp_pi.delivery_date), '%d/%m/%Y')
+                   FROM po_header dp_ph
+                   JOIN po_item dp_pi ON dp_pi.po_header_id = dp_ph.id
+                  WHERE dp_ph.po_no = ic.po_no
+                    AND (dp_pi.item_sr_no = SUBSTRING_INDEX(ic.po_serial_no, '/', -1) OR dp_pi.item_sr_no = ic.po_serial_no)
+                  ORDER BY dp_pi.id LIMIT 1) AS dpDate,
                 wt.status AS status,
                 COALESCE(
                     CASE
@@ -1428,7 +1435,8 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
                     0
                 ) AS callQty,
                 COALESCE(um_ie.FULL_NAME, um_ie.USERNAME, um_poi.FULL_NAME, um_poi.USERNAME, 'Not Assigned') AS ieName,
-                COALESCE(um_ie.MOBILENUMBER, um_poi.MOBILENUMBER, '') AS ieContactNo
+                COALESCE(um_ie.MOBILENUMBER, um_poi.MOBILENUMBER, '') AS ieContactNo,
+                DATE_FORMAT(ic.desired_inspection_date, '%d/%m/%Y') AS desiredInspectionDate
             FROM inspection_calls ic
             JOIN (
                 SELECT t.*
@@ -1519,7 +1527,12 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
                 DATE_FORMAT(ic.created_at,'%d/%m/%Y %H:%i:%s') AS callSubmissionDateTime,
                 '' AS stageOfInspection,
                 CONCAT(ic.po_no,'/',ic.po_serial_no) AS poSrNo,
-                DATE_FORMAT(ic.desired_inspection_date,'%d/%m/%Y') AS dpDate,
+                (SELECT DATE_FORMAT(COALESCE(dp_pi.extended_delivery_date, dp_pi.delivery_date), '%d/%m/%Y')
+                   FROM po_header dp_ph
+                   JOIN po_item dp_pi ON dp_pi.po_header_id = dp_ph.id
+                  WHERE dp_ph.po_no = ic.po_no
+                    AND (dp_pi.item_sr_no = SUBSTRING_INDEX(ic.po_serial_no, '/', -1) OR dp_pi.item_sr_no = ic.po_serial_no)
+                  ORDER BY dp_pi.id LIMIT 1) AS dpDate,
                 wt.status AS status,
                 COALESCE(
                     CASE
@@ -1540,7 +1553,8 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
                     0
                 ) AS callQty,
                 COALESCE(um_ie.FULL_NAME, um_ie.USERNAME, um_poi.FULL_NAME, um_poi.USERNAME, 'Not Assigned') AS ieName,
-                COALESCE(um_ie.MOBILENUMBER, um_poi.MOBILENUMBER, '') AS ieContactNo
+                COALESCE(um_ie.MOBILENUMBER, um_poi.MOBILENUMBER, '') AS ieContactNo,
+                DATE_FORMAT(ic.desired_inspection_date, '%d/%m/%Y') AS desiredInspectionDate
             FROM inspection_calls ic
             JOIN (
                 SELECT t.*
@@ -1625,7 +1639,12 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
                 DATE_FORMAT(ic.created_at,'%d/%m/%Y %H:%i:%s') AS callSubmissionDateTime,
                 '' AS stageOfInspection,
                 CONCAT(ic.po_no,'/',ic.po_serial_no) AS poSrNo,
-                DATE_FORMAT(ic.desired_inspection_date,'%d/%m/%Y') AS dpDate,
+                (SELECT DATE_FORMAT(COALESCE(dp_pi.extended_delivery_date, dp_pi.delivery_date), '%d/%m/%Y')
+                   FROM po_header dp_ph
+                   JOIN po_item dp_pi ON dp_pi.po_header_id = dp_ph.id
+                  WHERE dp_ph.po_no = ic.po_no
+                    AND (dp_pi.item_sr_no = SUBSTRING_INDEX(ic.po_serial_no, '/', -1) OR dp_pi.item_sr_no = ic.po_serial_no)
+                  ORDER BY dp_pi.id LIMIT 1) AS dpDate,
                 wt.status AS status,
                 COALESCE(
                     CASE
@@ -1646,7 +1665,8 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
                     0
                 ) AS callQty,
                 COALESCE(um_ie.FULL_NAME, um_ie.USERNAME, um_poi.FULL_NAME, um_poi.USERNAME, 'Not Assigned') AS ieName,
-                COALESCE(um_ie.MOBILENUMBER, um_poi.MOBILENUMBER, '') AS ieContactNo
+                COALESCE(um_ie.MOBILENUMBER, um_poi.MOBILENUMBER, '') AS ieContactNo,
+                DATE_FORMAT(ic.desired_inspection_date, '%d/%m/%Y') AS desiredInspectionDate
             FROM inspection_calls ic
             JOIN (
                 SELECT t.*
