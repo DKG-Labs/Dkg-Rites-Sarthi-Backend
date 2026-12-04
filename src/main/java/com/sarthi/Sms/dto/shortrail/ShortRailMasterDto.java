@@ -53,5 +53,6 @@ public class ShortRailMasterDto {
     private Integer utnpRefinish26m;
     private Integer utnpRefinish13m;
     private String remarks;
+    private String organisation;
     private List<RejectionAnalysisDtlsDto> rejectionAnalysisDtls;
 }

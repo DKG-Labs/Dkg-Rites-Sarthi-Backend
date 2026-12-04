@@ -84,6 +84,7 @@ public class WeldingServiceImpl implements WeldingService {
         }
 
         LocalDate date = RailMillCommonUtils.convertStringToDateObject(request.getStartDate());
+        com.sarthi.Sms.util.RailMillDutyRules.validateWelding(date, request.getShift(), request.getOrganisation(), request.getMill());
         String dutyId = dss.generateDutyId(DutyEnum.WLD, date);
         entity.setDutyId(dutyId);
         entity.setUserId(userId);
@@ -94,6 +95,7 @@ public class WeldingServiceImpl implements WeldingService {
         entity.setRailGrade(request.getRailGrade());
         entity.setRailSection(request.getRailSection());
         entity.setMill(request.getMill());
+        entity.setOrganisation(request.getOrganisation().trim().toUpperCase());
 
         wdtyr.save(entity);
 
@@ -104,6 +106,7 @@ public class WeldingServiceImpl implements WeldingService {
         startDutyResDto.setRailSection(entity.getRailSection());
         startDutyResDto.setWeldingLine(entity.getWeldingLine());
         startDutyResDto.setMill(entity.getMill());
+        startDutyResDto.setOrganisation(entity.getOrganisation());
         startDutyResDto.setShift(entity.getShift());
         startDutyResDto.setDate(RailMillCommonUtils.convertDateToString(entity.getDate()));
 
@@ -171,6 +174,7 @@ public class WeldingServiceImpl implements WeldingService {
             sdrd.setDate(RailMillCommonUtils.convertDateToString(rde.getDate()));
             sdrd.setShift(rde.getShift());
             sdrd.setMill(rde.getMill());
+            sdrd.setOrganisation(rde.getOrganisation());
             sdrd.setRailGrade(rde.getRailGrade());
             sdrd.setRailSection(rde.getRailSection());
             sdrd.setDutyId(rde.getDutyId());

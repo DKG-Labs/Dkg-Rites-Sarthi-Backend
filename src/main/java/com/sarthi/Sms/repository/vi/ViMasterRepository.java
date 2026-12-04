@@ -288,4 +288,27 @@ public interface ViMasterRepository extends JpaRepository<ViMasterEntity, String
         """, nativeQuery = true)
     List<ViMasterEntity> findByDateShiftLineAndMill(@Param("date") LocalDate date, @Param("shift") String shift, @Param("lineNumber") Integer lineNumber, @Param("mill") String mill);
     // Optional<ViMasterEntity> findById(@Param("railId") String railId);
+
+    /**
+     * VI defect analysis ISO (RSM/URM): rails per [defect_type, section block 52/60, length bucket SHORT (<= 13 m) / LONG].
+     * 52 = IRS52; 60 = 60E1 / UIC 60 / 60E1A1. Shift and mill optional.
+     */
+    @Query(value = """
+        SELECT d.defect_type,
+               CASE WHEN vid.rail_section = 'IRS52' THEN '52' ELSE '60' END AS sec,
+               CASE WHEN vm.actual_offered_length <= 13 THEN 'SHORT' ELSE 'LONG' END AS len,
+               COUNT(DISTINCT vm.rail_id) AS rails
+        FROM visual_inspection_duty vid
+        JOIN visual_inspection_master vm ON vm.duty_id = vid.duty_id
+        JOIN visual_inspection_defect_data d ON d.rail_id = vm.rail_id
+        WHERE vid.date = :date
+          AND (:shift IS NULL OR :shift = '' OR vid.shift = :shift)
+          AND (:mill IS NULL OR :mill = '' OR vid.mill = :mill)
+          AND vid.rail_section IN ('IRS52', '60E1', 'UIC 60', '60E1A1')
+        GROUP BY d.defect_type, sec, len
+    """, nativeQuery = true)
+    List<Object[]> findViDefectAnalysisIso(@Param("date") java.time.LocalDate date,
+                                           @Param("shift") String shift,
+                                           @Param("mill") String mill);
+
 }

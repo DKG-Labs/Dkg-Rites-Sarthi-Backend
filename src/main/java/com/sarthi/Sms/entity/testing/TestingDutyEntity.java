@@ -33,6 +33,10 @@ public class TestingDutyEntity {
     @Column(name="shift")
     private String shift;
 
+    /** Manufacturer: BSP / JSPL. */
+    @Column(name="organisation", length = 20)
+    private String organisation;
+
     @Column(name="shift_remarks")
     private String shiftRemarks;
 }

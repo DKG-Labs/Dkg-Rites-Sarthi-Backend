@@ -169,4 +169,19 @@ ORDER BY u.employeeCode
         FROM user_master u
     """, nativeQuery = true)
     List<Object[]> findAllForMappingList();
+
+    /** Active rail-mill IEs (R Main IE / R Process IE): [userid, employee_code, name, roles]. For the RITES IE dropdowns. */
+    @Query(value = """
+        SELECT um.USERID, um.EMPLOYEE_CODE, COALESCE(NULLIF(um.FULL_NAME, ''), um.USERNAME) AS name,
+               GROUP_CONCAT(DISTINCT rm.rolename ORDER BY rm.rolename SEPARATOR ', ') AS roles
+        FROM user_master um
+        JOIN user_role_master urm ON um.userid = urm.userid
+        JOIN role_master rm ON urm.roleid = rm.roleid
+        WHERE rm.rolename IN ('R Main IE', 'R Process IE')
+          AND (um.status IS NULL OR UPPER(um.status) NOT IN ('INACTIVE', 'DISABLED', 'DELETED'))
+        GROUP BY um.USERID, um.EMPLOYEE_CODE, name
+        ORDER BY name
+    """, nativeQuery = true)
+    java.util.List<Object[]> findActiveRailIeUsers();
+
 }

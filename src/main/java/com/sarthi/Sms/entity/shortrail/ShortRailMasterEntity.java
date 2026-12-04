@@ -273,6 +273,10 @@ public class ShortRailMasterEntity {
     @Column(name = "Remarks", length = 50)
     private String remarks;
 
+    /** Manufacturer of the inspected rails: BSP / JSPL. */
+    @Column(name = "organisation", length = 20)
+    private String organisation;
+
 
 
 }

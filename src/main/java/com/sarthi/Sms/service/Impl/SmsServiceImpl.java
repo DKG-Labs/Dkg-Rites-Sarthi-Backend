@@ -1208,6 +1208,7 @@ public class SmsServiceImpl implements SmsService {
             dto.setCasterNumber((String) result[2]);
             dto.setRailGrade((String) result[3]);
             dto.setDateAndShiftOfCasting((String) result[4]);
+            dto.setManufacturer(result.length > 30 ? (String) result[30] : null);
     
             dto.setSequenceNo((String) result[5]);
             dto.setTurnDownTemp(result[6] != null ? ((Number) result[6]).intValue() : null);

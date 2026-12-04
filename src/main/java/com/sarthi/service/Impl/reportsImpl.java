@@ -7938,6 +7938,24 @@ public class reportsImpl implements reports {
                                 rio = workflowTransitionRepository.findRioByCallNoAndStatusCreated(callNo);
                         }
                 }
+                // 3. Any workflow row of the call with a RIO (e.g. diversion calls start at PENDING_CM_APPROVAL)
+                if (rio == null && workflowTransitionRepository != null) {
+                        rio = workflowTransitionRepository.findFirstRioByCallNo(requestId);
+                        if (rio == null && !callNo.equals(requestId)) {
+                                rio = workflowTransitionRepository.findFirstRioByCallNo(callNo);
+                        }
+                }
+                // 4. First letter of the IC number: W/..., N/..., E/..., S/..., C/...
+                if (rio == null && callNo != null && callNo.contains("/")) {
+                        switch (callNo.trim().substring(0, 1).toUpperCase()) {
+                                case "N": rio = "NRIO"; break;
+                                case "W": rio = "WRIO"; break;
+                                case "S": rio = "SRIO"; break;
+                                case "E": rio = "ERIO"; break;
+                                case "C": rio = "CRIO"; break;
+                                default: break;
+                        }
+                }
                 String regionName = "RITES LIMITED, NORTHERN REGION, DELHI";
                 if (rio != null) {
                         switch (rio.toUpperCase()) {

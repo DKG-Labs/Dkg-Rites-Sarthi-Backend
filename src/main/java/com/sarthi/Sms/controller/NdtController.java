@@ -8,6 +8,8 @@ import com.sarthi.Sms.dto.sms.common.StartDutyResDto;
 import com.sarthi.Sms.dto.ndt.NdtCalibrationDto;
 import com.sarthi.Sms.dto.ndt.NdtCalibrationListResponseDto;
 import com.sarthi.Sms.dto.ndt.NdtReportDto;
+import com.sarthi.Sms.dto.ndt.NdtReportFilterDto;
+import com.sarthi.Sms.dto.ndt.NdtReportResponseDto;
 import com.sarthi.Sms.dto.ndt.NdtShiftSummaryReqDto;
 import java.util.List;
 import java.util.Optional;
@@ -84,6 +86,12 @@ public class NdtController {
     @PostMapping("/getReport")
     public ResponseEntity<Object> getReport(@RequestBody ReportReqDto req) {
         List<NdtReportDto> res = ndtDutyService.getNdtReport(req);
+        return new ResponseEntity<>(SmsResponseBuilder.getSuccessResponse(res), HttpStatus.OK);
+    }
+
+    @PostMapping("/report")
+    public ResponseEntity<Object> getReportView(@RequestBody NdtReportFilterDto req) {
+        NdtReportResponseDto res = ndtDutyService.getNdtReportView(req);
         return new ResponseEntity<>(SmsResponseBuilder.getSuccessResponse(res), HttpStatus.OK);
     }
 

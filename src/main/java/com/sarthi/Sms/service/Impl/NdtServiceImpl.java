@@ -6,6 +6,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.TreeSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -21,6 +25,9 @@ import com.sarthi.Sms.dto.ndt.NdtCalibrationDto;
 import com.sarthi.Sms.dto.ndt.NdtCalibrationListResponseDto;
 import com.sarthi.Sms.dto.ndt.NdtCalibrationResponseDto;
 import com.sarthi.Sms.dto.ndt.NdtReportDto;
+import com.sarthi.Sms.dto.ndt.NdtReportFilterDto;
+import com.sarthi.Sms.dto.ndt.NdtReportResponseDto;
+import com.sarthi.Sms.dto.ndt.NdtReportRowDto;
 import com.sarthi.Sms.dto.ndt.NdtShiftSummaryReqDto;
 import com.sarthi.Sms.entity.ndt.NdtCalibrationEntity;
 import com.sarthi.Sms.entity.ndt.NdtDutyClbPrevDataEntity;
@@ -341,6 +348,87 @@ public class NdtServiceImpl implements NdtService {
 
             return nrd;
         }).collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public NdtReportResponseDto getNdtReportView(NdtReportFilterDto req) {
+        LocalDate startDate = RailMillCommonUtils.convertStringToDateObject(req.getStartDate());
+        LocalDate endDate = RailMillCommonUtils.convertStringToDateObject(req.getEndDate());
+        if (endDate.isBefore(startDate)) {
+            throw new SmsInvalidArgumentException(new SmsErrorDetails(RailMillAppConstant.INVALID_DATE_CODE,
+                    RailMillAppConstant.INVALID_DATE_TYPE, RailMillAppConstant.ERROR_TYPE_ERROR, "To date is before From date"));
+        }
+        List<NdtShiftRow> all = nssr.findNdtReportRows(startDate, endDate).stream().map(NdtShiftRow::of).toList();
+
+        List<NdtShiftRow> kept = all.stream()
+                .filter(r -> matches(req.getNdtStations(), r.ndt))
+                .filter(r -> matches(req.getRailSections(), r.section))
+                .filter(r -> matches(req.getRailGrades(), r.grade))
+                .filter(r -> matches(req.getRailLengths(), r.length))
+                .toList();
+
+        boolean dayWise = "DAY".equalsIgnoreCase(req.getView());
+        Map<String, List<NdtShiftRow>> groups = new LinkedHashMap<>();
+        for (NdtShiftRow r : kept) {
+            String key = dayWise ? r.date.toString() : r.date + "|" + r.shift + "|" + r.ndt;
+            groups.computeIfAbsent(key, k -> new ArrayList<>()).add(r);
+        }
+        List<NdtReportRowDto> rows = groups.values().stream().map(g -> toRow(g, dayWise)).toList();
+
+        return new NdtReportResponseDto(rows,
+                distinct(all.stream().map(r -> r.ndt).toList()),
+                distinct(all.stream().map(r -> r.section).toList()),
+                distinct(all.stream().map(r -> r.grade).toList()),
+                distinct(all.stream().map(r -> r.length).toList()));
+    }
+
+    private static <T> boolean matches(List<T> wanted, T value) {
+        return wanted == null || wanted.isEmpty() || wanted.contains(value);
+    }
+
+    private static <T extends Comparable<T>> List<T> distinct(Collection<T> values) {
+        return new ArrayList<>(values.stream().filter(Objects::nonNull).collect(Collectors.toCollection(TreeSet::new)));
+    }
+
+    private static String joined(List<NdtShiftRow> g, java.util.function.Function<NdtShiftRow, Object> f, String suffix) {
+        return g.stream().map(f).filter(Objects::nonNull).map(v -> v + suffix).distinct().collect(Collectors.joining(", "));
+    }
+
+    private static NdtReportRowDto toRow(List<NdtShiftRow> g, boolean dayWise) {
+        NdtReportRowDto d = new NdtReportRowDto();
+        d.setDate(g.get(0).date);
+        d.setShift(dayWise ? null : g.get(0).shift);
+        d.setManufacturer(joined(g, r -> r.org, ""));
+        d.setNdtStation(joined(g, r -> r.ndt, ""));
+        d.setRailGrade(joined(g, r -> r.grade, ""));
+        d.setRailSection(joined(g, r -> r.section, ""));
+        d.setRailLength(joined(g, r -> r.length, "m"));
+        for (NdtShiftRow r : g) {
+            d.setRailsTested(d.getRailsTested() + r.n[0]);
+            d.setUtMarkedSuspected(d.getUtMarkedSuspected() + r.n[1]);
+            d.setRecycled(d.getRecycled() + r.n[2]);
+            d.setUtRejected(d.getUtRejected() + r.n[3]);
+            d.setEctSuspected(d.getEctSuspected() + r.n[4]);
+            d.setBodyStraightnessA(d.getBodyStraightnessA() + r.n[5]);
+            d.setBodyStraightnessA1(d.getBodyStraightnessA1() + r.n[6]);
+            d.setBodyStraightnessMarked(d.getBodyStraightnessMarked() + r.n[7]);
+            d.setPmgMarked(d.getPmgMarked() + r.n[8]);
+        }
+        return d;
+    }
+
+    /** One row of findNdtReportRows. */
+    private record NdtShiftRow(LocalDate date, String shift, String org, String ndt, String grade, String section, Integer length, int[] n) {
+        static NdtShiftRow of(Object[] o) {
+            int[] n = new int[9];
+            for (int i = 0; i < 9; i++) {
+                n[i] = o[6 + i] instanceof Number x ? x.intValue() : 0;
+            }
+            LocalDate date = o[0] instanceof Date sd ? sd.toLocalDate() : (LocalDate) o[0];
+            Integer length = o[5] instanceof Number x ? x.intValue() : null;
+            return new NdtShiftRow(date, (String) o[1], (String) o[15], (String) o[2], (String) o[3], (String) o[4], length, n);
+        }
     }
 
 }

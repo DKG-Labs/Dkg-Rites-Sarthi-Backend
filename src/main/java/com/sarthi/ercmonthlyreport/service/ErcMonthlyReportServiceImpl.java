@@ -40,7 +40,7 @@ public class ErcMonthlyReportServiceImpl implements ErcMonthlyReportService {
             rows = loadPlants(month);
             plantCache.put(month, new Object[]{now, rows});
         }
-        fillQtyUnderProcess(rows); // live, never cached
+        fillQtyUnderProcess(rows, month); // live, never cached
         return rows;
     }
 
@@ -69,19 +69,26 @@ public class ErcMonthlyReportServiceImpl implements ErcMonthlyReportService {
         }).toList();
     }
 
-    /** Current FY up to today: tempering accepted − process IC accepted, per unit. */
-    private void fillQtyUnderProcess(List<ErcPlantRowDTO> rows) {
+    /**
+     * Qty under process per unit for the month:
+     * tempering accepted till today (every process call except withdrawn / rejected / cancelled)
+     * − tempering accepted of the calls whose IC was issued up to the month end (today for the current month).
+     */
+    private void fillQtyUnderProcess(List<ErcPlantRowDTO> rows, YearMonth month) {
         if (rows.isEmpty()) return;
-        LocalDate today = LocalDate.now(IST);
-        LocalDate fyStart = fyStartOf(today);
-        Map<String, Double> tempered = new HashMap<>();
-        for (Object[] t : inspectionCallRepository.fetchTemperingAcceptedByPoi(fyStart, today)) tempered.put(str(t[0]), dbl(t[1]));
-        Map<String, Double> icAccepted = new HashMap<>();
-        for (Object[] r : inspectionCallRepository.fetchProcessIcStatsByPoi(fyStart, today)) {
-            icAccepted.put(str(r[0]), Math.max(0, dbl(r[3]) - dbl(r[4])));
+        LocalDate asOn = qtyUnderProcessDate(month);
+        Map<String, Double> underProcess = new HashMap<>();
+        for (Object[] r : inspectionCallRepository.fetchQtyUnderProcessByPoi(asOn)) {
+            underProcess.put(str(r[0]), Math.max(0, dbl(r[1]) - dbl(r[2])));
         }
-        rows.forEach(d -> d.setQtyUnderProcess(Math.max(0,
-                tempered.getOrDefault(d.getPoiCode(), 0d) - icAccepted.getOrDefault(d.getPoiCode(), 0d))));
+        rows.forEach(d -> d.setQtyUnderProcess(underProcess.getOrDefault(d.getPoiCode(), 0d)));
+    }
+
+    /** Month end, or today while the month is still running. */
+    static LocalDate qtyUnderProcessDate(YearMonth month) {
+        LocalDate today = LocalDate.now(IST);
+        LocalDate end = month.atEndOfMonth();
+        return end.isAfter(today) ? today : end;
     }
 
     private static LocalDate fyStartOf(LocalDate d) {

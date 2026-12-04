@@ -10,6 +10,8 @@ import com.sarthi.Sms.dto.sms.common.StartDutyResDto;
 import com.sarthi.Sms.dto.ndt.NdtCalibrationDto;
 import com.sarthi.Sms.dto.ndt.NdtCalibrationListResponseDto;
 import com.sarthi.Sms.dto.ndt.NdtReportDto;
+import com.sarthi.Sms.dto.ndt.NdtReportFilterDto;
+import com.sarthi.Sms.dto.ndt.NdtReportResponseDto;
 import com.sarthi.Sms.dto.ndt.NdtShiftSummaryReqDto;
 public interface NdtService {
     StartDutyResDto startDuty(String ah, StartDutyReqDto ndtStartDutyReqDto);
@@ -27,5 +29,8 @@ public interface NdtService {
     public void saveShiftSummary(NdtShiftSummaryReqDto shiftSummaryReqDto);
 
     public List<NdtReportDto> getNdtReport(ReportReqDto req);
+
+    /** Shift-wise or day-wise NDT report with optional station / section / grade / length filters. */
+    NdtReportResponseDto getNdtReportView(NdtReportFilterDto req);
     public NdtShiftSummaryReqDto getShiftSummary(String dutyId);
 }

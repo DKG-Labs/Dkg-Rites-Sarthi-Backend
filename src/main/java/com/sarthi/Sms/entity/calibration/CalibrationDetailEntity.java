@@ -34,6 +34,10 @@ public class CalibrationDetailEntity {
     @Column(name = "result", nullable = false)
     private String result;
 
+    /** Manufacturing plant of the instrument (from the calibrating duty): BSP / JSPL. */
+    @Column(name = "organisation", length = 20)
+    private String organisation;
+
     @Column(name = "calibration_valid_upto")
     private LocalDate calibrationValidUpto;
 }

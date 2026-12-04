@@ -30,6 +30,10 @@ public class CalibrationDutyEntity {
     @Column(name = "end_time")
     private LocalDateTime endTime;
 
+    /** Manufacturing plant chosen when the Calibration tab is opened: BSP / JSPL. */
+    @Column(name = "organisation", length = 20)
+    private String organisation;
+
     @Column(name = "shift_remarks", length = 50)
     private String shiftRemarks;
 }
