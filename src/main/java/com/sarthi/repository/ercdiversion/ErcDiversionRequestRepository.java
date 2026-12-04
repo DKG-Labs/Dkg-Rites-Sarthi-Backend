@@ -74,8 +74,11 @@ public interface ErcDiversionRequestRepository extends JpaRepository<ErcDiversio
     @Query("SELECT COUNT(r) FROM ErcDiversionRequest r WHERE r.stage = :stage")
     long countByStage(@Param("stage") DiversionStage stage);
 
+    /** Source ICs fully diverted to another PO (active COMPLETE diversion). A PARTIAL diversion leaves the rest of
+     *  the IC with its own PO, so that IC stays usable for the PO's next-stage call. */
     @Query("SELECT DISTINCT r.sourceIcNo FROM ErcDiversionRequest r " +
            "WHERE r.sourceIcNo IN :icNumbers " +
+           "AND r.diversionType = com.sarthi.enums.DiversionType.COMPLETE " +
            "AND r.status NOT IN (" +
            "com.sarthi.enums.DiversionRequestStatus.DRAFT, " +
            "com.sarthi.enums.DiversionRequestStatus.CM_RETURN_DIVERSION, " +
