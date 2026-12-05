@@ -1949,7 +1949,8 @@ public class CertificateServiceImpl implements CertificateService {
                 .offeredInstNo(calculateOfferedInstallment(inspectionCall.getPoNo()))
                 .passedInstNo(calculatePassedInstallment(inspectionCall.getPoNo()))
                 .contractor(buildContractorInfo(poHeader, inspectionCall))
-                .manufacturer(buildContractorInfo(poHeader, inspectionCall))
+                // Manufacturer defaults to the place of inspection; the IE can edit it (saved edits win)
+                .manufacturer(buildPlaceOfInspection(inspectionCall))
                 .placeOfInspection(buildPlaceOfInspection(inspectionCall))
                 .contractRef(buildContractRef(poHeader, inspectionCall))
                 .poDetails(inspectionCall.getPoNo() + " dated "
