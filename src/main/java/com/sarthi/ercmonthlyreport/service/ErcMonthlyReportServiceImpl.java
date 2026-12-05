@@ -56,14 +56,15 @@ public class ErcMonthlyReportServiceImpl implements ErcMonthlyReportService {
             d.setPoiCode(str(r[0]));
             d.setManufacturer(str(r[1]));
             d.setRio(str(r[2]));
-            d.setProcessInspected(dbl(r[3]));
+            // accepted = tempering accepted; inspected = accepted + rejected (same rule as the RB dashboard)
+            d.setProcessAccepted(dbl(r[3]));
             d.setProcessRejectedQty(dbl(r[4]));
-            d.setProcessAccepted(Math.max(0, d.getProcessInspected() - d.getProcessRejectedQty()));
+            d.setProcessInspected(d.getProcessAccepted() + d.getProcessRejectedQty());
             Object[] f = fy.get(d.getPoiCode());
             if (f != null) {
-                d.setFyInspected(dbl(f[3]));
+                d.setFyAccepted(dbl(f[3]));
                 d.setFyRejected(dbl(f[4]));
-                d.setFyAccepted(Math.max(0, d.getFyInspected() - d.getFyRejected()));
+                d.setFyInspected(d.getFyAccepted() + d.getFyRejected());
             }
             return d;
         }).toList();

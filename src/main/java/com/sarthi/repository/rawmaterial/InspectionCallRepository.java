@@ -1068,41 +1068,32 @@ Page<Object[]> fetchManufacturerSummary(
             @Param("endDate") LocalDate endDate);
 
     /**
-     * ERC monthly report – process IC figures per unit (place of inspection), Nos. only, same IC-date rule as
-     * fetchProcessIcStatsByVendorUom. Columns: poi_code, unit name, rio, inspected, rejected.
+     * ERC monthly report – process IC figures per unit (place of inspection). Same rule as the RB dashboard:
+     * status SEND_CALL_TO_IBS, latest process IC (process_ic_edit, matched by call no.) dated in the range,
+     * accepted = tempering accepted only, all PO units. Columns: poi_code, unit name, rio, accepted, rejected.
      */
     @Query(value = """
     SELECT x.poi_code, MAX(x.unit_name) AS unit_name, MAX(x.rio) AS rio,
-           SUM(x.inspected) AS inspected, SUM(x.rejected) AS rejected
+           SUM(x.accepted) AS accepted, SUM(x.rejected) AS rejected
     FROM (
         SELECT ic.place_of_inspection AS poi_code,
                CONCAT_WS(' - ', NULLIF(TRIM(poi.company_name), ''), NULLIF(TRIM(poi.unit_name), '')) AS unit_name,
                (SELECT MAX(ie.rio) FROM ie_fields_mapping ie WHERE ie.pin_code = poi.pin_code AND ie.product = 'ERC') AS rio,
-               COALESCE(
-                   (SELECT pi2.uom FROM po_item pi2
-                     WHERE pi2.po_header_id = ph.id
-                       AND (pi2.item_sr_no = SUBSTRING_INDEX(ic.po_serial_no, '/', -1) OR pi2.item_sr_no = ic.po_serial_no)
-                     ORDER BY pi2.id LIMIT 1),
-                   (SELECT pi3.uom FROM po_item pi3 WHERE pi3.po_header_id = ph.id ORDER BY pi3.id LIMIT 1),
-                   ''
-               ) AS uom_raw,
-               COALESCE(pl.inspected, 0) AS inspected,
+               COALESCE(pl.accepted, 0) AS accepted,
                COALESCE(pl.rejected, 0)  AS rejected
         FROM inspection_calls ic
         JOIN pincode_poi_mapping poi ON poi.poi_code = ic.place_of_inspection
         JOIN (SELECT inspection_call_no,
-                     SUM(COALESCE(total_manufactured, 0)) AS inspected,
+                     SUM(COALESCE(tempering_accepted, 0)) AS accepted,
                      SUM(COALESCE(total_rejected, 0))     AS rejected
               FROM process_line_final_result GROUP BY inspection_call_no) pl
           ON pl.inspection_call_no = ic.ic_number
-        LEFT JOIN po_header ph ON ph.po_no COLLATE utf8mb4_unicode_ci = ic.po_no COLLATE utf8mb4_unicode_ci
-        WHERE UPPER(ic.status) IN ('SEND_CALL_TO_IBS', 'SENT_TO_IBS')
+        WHERE UPPER(ic.status) = 'SEND_CALL_TO_IBS'
           AND (SELECT MAX(pe.created_at) FROM process_ic_edit pe
                 WHERE pe.deleted_by IS NULL
                   AND pe.ic_number COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ic.ic_number COLLATE utf8mb4_unicode_ci, '%'))
               BETWEEN :startDate AND DATE_ADD(:endDate, INTERVAL 1 DAY) - INTERVAL 1 SECOND
     ) x
-    WHERE NOT (LOWER(TRIM(x.uom_raw)) IN ('mt', 'mts', 'mts.', 'metric ton', 'ton', 'tons') OR LOWER(TRIM(x.uom_raw)) LIKE 'set%')
     GROUP BY x.poi_code
     """, nativeQuery = true)
     List<Object[]> fetchProcessIcStatsByPoi(
