@@ -1130,7 +1130,7 @@ Page<Object[]> fetchManufacturerSummary(
 
     /**
      * ERC monthly report – unit-wise (place of inspection) defect-wise rejection for process ICs issued in the range
-     * (same IC-date rule as fetchProcessIcStatsByVendorUom). Columns: poi_code, unit name, rio, inspected, rejected, rod_dia, cut_length,
+     * (same rule as fetchProcessIcStatsByPoi: inspected = tempering accepted + rejected). Columns: poi_code, unit name, rio, inspected, rejected, rod_dia, cut_length,
      * sheared_edges, surface, turning_length, turning_dia, mpi, dimension, forging_embossing, marking, hardness.
      * Stage tables are summed per call first, so no row multiplication.
      */
@@ -1154,7 +1154,7 @@ Page<Object[]> fetchManufacturerSummary(
     FROM inspection_calls ic
     JOIN pincode_poi_mapping poi ON poi.poi_code = ic.place_of_inspection
     JOIN (SELECT inspection_call_no,
-                 SUM(COALESCE(total_manufactured, 0)) AS inspected,
+                 SUM(COALESCE(tempering_accepted, 0) + COALESCE(total_rejected, 0)) AS inspected,
                  SUM(COALESCE(total_rejected, 0))     AS rejected
           FROM process_line_final_result GROUP BY inspection_call_no) pl
       ON pl.inspection_call_no = ic.ic_number
@@ -1186,7 +1186,7 @@ Page<Object[]> fetchManufacturerSummary(
                       SUM(COALESCE(marking_rejected, 0)) AS marking,
                       SUM(COALESCE(tempering_hardness_rejected, 0)) AS hardness
                FROM process_final_check_data GROUP BY inspection_call_no) fc ON fc.inspection_call_no = ic.ic_number
-    WHERE UPPER(ic.status) IN ('SEND_CALL_TO_IBS', 'SENT_TO_IBS')
+    WHERE UPPER(ic.status) = 'SEND_CALL_TO_IBS'
           AND (SELECT MAX(pe.created_at) FROM process_ic_edit pe
                 WHERE pe.deleted_by IS NULL
                   AND pe.ic_number COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ic.ic_number COLLATE utf8mb4_unicode_ci, '%'))
