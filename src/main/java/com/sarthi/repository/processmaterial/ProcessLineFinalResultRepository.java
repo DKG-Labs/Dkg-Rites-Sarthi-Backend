@@ -677,29 +677,25 @@ public interface ProcessLineFinalResultRepository extends JpaRepository<ProcessL
     @org.springframework.data.jpa.repository.Query("SELECT COALESCE(SUM(p.temperingAccepted), 0), COALESCE(SUM(p.totalRejected), 0) FROM ProcessLineFinalResult p")
     List<Object[]> sumProcessAcceptedAndRejected();
 
+    /**
+     * RB dashboard – process accepted / rejected for a date range. Same rule as the ERC monthly report:
+     * calls with status SEND_CALL_TO_IBS whose process IC (latest process_ic_edit, matched by call no.) is dated in
+     * the range; accepted = tempering accepted only. No fallback to other dates or accepted fields.
+     */
     @Query(value = """
                 SELECT
-                    SUM(COALESCE(p.total_accepted, p.tempering_accepted, 0)),
+                    SUM(COALESCE(p.tempering_accepted, 0)),
                     SUM(COALESCE(p.total_rejected, 0))
                 FROM inspection_calls ic
-                INNER JOIN po_header ph ON ic.po_no = ph.po_no
                 INNER JOIN process_line_final_result p ON p.inspection_call_no = ic.ic_number
-                INNER JOIN (
-                    SELECT w.REQUESTID, w.STATUS, w.CREATEDDATE
-                    FROM WORKFLOW_TRANSITION w
-                    INNER JOIN (
-                        SELECT REQUESTID, MAX(WORKFLOWTRANSITIONID) AS max_id
-                        FROM WORKFLOW_TRANSITION
-                        GROUP BY REQUESTID
-                    ) latest ON w.REQUESTID = latest.REQUESTID AND w.WORKFLOWTRANSITIONID = latest.max_id
-                ) wf ON wf.REQUESTID = ic.ic_number
-                LEFT JOIN (SELECT call_no, MAX(certificate_no) AS cert_no FROM inspection_complete_details GROUP BY call_no) icd ON icd.call_no = ic.ic_number
-                LEFT JOIN (SELECT ic_number COLLATE utf8mb4_unicode_ci AS ic_no, MAX(created_at) AS ic_dt FROM PROCESS_IC_EDIT GROUP BY ic_number) ied
-                       ON ied.ic_no = COALESCE(icd.cert_no, ic.ic_number) COLLATE utf8mb4_unicode_ci
+                LEFT JOIN po_header ph ON ph.po_no COLLATE utf8mb4_unicode_ci = ic.po_no COLLATE utf8mb4_unicode_ci
                 WHERE (:vendorPlantCode IS NULL OR :vendorPlantCode = '' OR ic.place_of_inspection = :vendorPlantCode)
                 AND (:zonalRailway IS NULL OR :zonalRailway = '' OR ph.rly_short_name = :zonalRailway)
-                AND wf.STATUS = 'SEND_CALL_TO_IBS'
-                AND DATE(COALESCE(ied.ic_dt, wf.CREATEDDATE)) BETWEEN :startDate AND :endDate
+                AND UPPER(ic.status) = 'SEND_CALL_TO_IBS'
+                AND (SELECT MAX(pe.created_at) FROM process_ic_edit pe
+                      WHERE pe.deleted_by IS NULL
+                        AND pe.ic_number COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ic.ic_number COLLATE utf8mb4_unicode_ci, '%'))
+                    BETWEEN :startDate AND DATE_ADD(:endDate, INTERVAL 1 DAY) - INTERVAL 1 SECOND
             """, nativeQuery = true)
     List<Object[]> sumProcessAcceptedAndRejectedRevisedLogic(
             @org.springframework.data.repository.query.Param("startDate") java.time.LocalDate startDate,
