@@ -47,6 +47,11 @@ public class CallLetterServiceImpl implements CallLetterService {
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
+    // Sleeper dimension forms save a rejection as "<parameter>: <sub-reason>" with a side token, e.g. "Rail Seat: Rail Seat (+)"
+    private static final String REASON_SEPARATOR = ":";
+    private static final String PLUS_SIDE = "(+)";
+    private static final String MINUS_SIDE = "(-)";
+
     private static class DefectDetail {
         final String reason;
         final Long moduleId;
@@ -1300,10 +1305,12 @@ public class CallLetterServiceImpl implements CallLetterService {
                                             int offeredInPrior = 0;
                                             if (pb.getGoodSleepers() != null) offeredInPrior += pb.getGoodSleepers().size();
                                             if (pb.getBadSleepers() != null) offeredInPrior += pb.getBadSleepers().size();
-                                            if (offeredInPrior > 0) {
-                                                priorOfferedByBatch.merge(pbRaw, offeredInPrior, Integer::sum);
-                                                priorOfferedByBatch.merge(pbClean, offeredInPrior, Integer::sum);
-                                                priorOfferedByBatch.merge("Batch " + pbClean, offeredInPrior, Integer::sum);
+                                            // Batch numbers repeat across casting dates, so a prior call only counts
+                                            // when it offered the SAME batch (batch no + cast date). One key per batch
+                                            // so the count is added once (raw and clean keys used to double it).
+                                            String pk = priorOfferedKey(pbClean, pb.getCastDate());
+                                            if (offeredInPrior > 0 && pk != null) {
+                                                priorOfferedByBatch.merge(pk, offeredInPrior, Integer::sum);
                                             }
                                         }
                                     }
@@ -1350,9 +1357,13 @@ public class CallLetterServiceImpl implements CallLetterService {
                     // Look up ProductionDeclaration directly from preloaded pdBatchCache
                     String castDateStr = batch.getCastDate();
                     Integer totalCasted = batch.getTotalCasted();
+                    // Prefer the value saved when the call was raised; otherwise count earlier calls of the
+                    // same PO/plant that offered this exact batch (batch no + cast date). Without a cast date
+                    // the batch cannot be told apart from older batches with the same number, so use 0.
+                    String prevKey = priorOfferedKey(cleanBatch, batch.getCastDate());
                     int prevOffered = batch.getPreviouslyOffered() != null && batch.getPreviouslyOffered() > 0
                             ? batch.getPreviouslyOffered()
-                            : priorOfferedByBatch.getOrDefault(cleanBatch, priorOfferedByBatch.getOrDefault(rawBatchNo, 0));
+                            : (prevKey != null ? priorOfferedByBatch.getOrDefault(prevKey, 0) : 0);
 
                     ProductionDeclaration pd = pdBatchCache.get(rawBatchNo);
                     if (pd == null) {
@@ -1713,6 +1724,8 @@ public class CallLetterServiceImpl implements CallLetterService {
             String r = reason.toUpperCase().trim();
             if (r.contains("TIGHT") && r.contains("SEAT")) return "RST";
             if (r.contains("LOOSE") && r.contains("SEAT")) return "RSL";
+            String sidedCode = mapSidedDimensionCode(r);
+            if (sidedCode != null) return sidedCode;
             if (r.contains("SEAT") && (r.contains("DEFECT") || r.contains("DAMAGE"))) return "RSD";
             if (r.contains("TOE") && r.contains("GAP") && r.contains("LOOSE")) return "TGL";
             if (r.contains("TOE") && r.contains("GAP") && r.contains("TIGHT")) return "TGT";
@@ -1742,6 +1755,24 @@ public class CallLetterServiceImpl implements CallLetterService {
             if (moduleId == 4L) return "RD";
         }
         return "SD";
+    }
+
+    /**
+     * Rail Seat / Toe Gap rejections from the Critical Dimension form carry the side as "(+)" (loose) or "(-)" (tight).
+     * Only the parameter part (before ':') is matched, so sub-reasons that merely mention a rail seat
+     * (e.g. "Width of Sleeper: Width at Rail Seat (+)") keep their existing code. Returns null when not a sided rejection.
+     */
+    private String mapSidedDimensionCode(String upperReason) {
+        boolean isPlusSide = upperReason.contains(PLUS_SIDE);
+        boolean isMinusSide = upperReason.contains(MINUS_SIDE);
+        // No side, or both sides (ambiguous): leave it to the existing rules
+        if (isPlusSide == isMinusSide) return null;
+
+        int separatorAt = upperReason.indexOf(REASON_SEPARATOR);
+        String parameter = separatorAt > 0 ? upperReason.substring(0, separatorAt).trim() : upperReason;
+        if (parameter.contains("SEAT")) return isPlusSide ? "RSL" : "RST";
+        if (parameter.contains("TOE") && parameter.contains("GAP")) return isPlusSide ? "TGL" : "TGT";
+        return null;
     }
 
     private String classifyRejectionCategory(String reason, String abbr, Long moduleId) {
@@ -1849,6 +1880,25 @@ public class CallLetterServiceImpl implements CallLetterService {
         if (batchNos == null || batchNos.isEmpty()) return "-";
         if (batchNos.size() == 1) return batchNos.get(0);
         return batchNos.get(0) + " To " + batchNos.get(batchNos.size() - 1);
+    }
+
+    /**
+     * Key identifying one production batch for previously-offered counts: batch no + cast date.
+     * Cast date is normalised to yyyy-MM-dd (stored as ISO or dd/MM/yyyy). Returns null when the
+     * cast date is missing, because the batch cannot then be told apart from older ones with the same number.
+     */
+    private static String priorOfferedKey(String cleanBatchNo, String castDate) {
+        if (cleanBatchNo == null || cleanBatchNo.isBlank() || castDate == null) return null;
+        String d = castDate.trim();
+        if (d.isEmpty() || "-".equals(d) || "N/A".equalsIgnoreCase(d)) return null;
+        try {
+            if (d.matches("^\\d{4}-\\d{2}-\\d{2}.*")) {
+                d = java.time.LocalDate.parse(d.substring(0, 10)).toString();
+            } else if (d.matches("^\\d{2}/\\d{2}/\\d{4}.*")) {
+                d = java.time.LocalDate.parse(d.substring(0, 10), DateTimeFormatter.ofPattern("dd/MM/yyyy")).toString();
+            }
+        } catch (Exception ignore) {}
+        return cleanBatchNo.trim().toUpperCase() + "|" + d;
     }
 
     private boolean isPlantMatch(String callPlantId, String targetPlantId, String targetVendorCode) {
