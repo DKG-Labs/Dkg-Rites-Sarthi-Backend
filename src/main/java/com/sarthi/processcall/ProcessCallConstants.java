@@ -17,20 +17,17 @@ public final class ProcessCallConstants {
     public static final String RESULT_WITHDRAWN = "WITHDRAWN";
     public static final String RESULT_FAILED = "FAILED";
 
-    /**
-     * ERC workflow statuses before inspection starts. Only these are auto-withdrawn; any other status
-     * (inspection started, IC, unknown) is left alone.
-     */
-    public static final Set<String> ERC_PRE_INSPECTION_STATUSES = Set.of(
-            "CREATED", "SUBMITTED", "RESUBMITTED", "VERIFIED", "CALL_REGISTERED",
-            "IE_SCHEDULED", "SCHEDULED", "RESCHEDULED", "RE_SCHEDULED",
-            "RETURNED", "RETURNED_BY_CM", "RETURN_TO_VENDOR", "ROUTED_CORRECTION",
-            "PARKED", "PENDING", "PENDING_VERIFICATION");
-
     /** Rail Pad workflow actions before inspection starts (inspection starts at INITIATE_CALL). */
     public static final Set<String> RAIL_PRE_INSPECTION_ACTIONS = Set.of(
             "CREATED", "VERIFY", "MAIN_IE_SCHEDULE_CALL", "RESCHEDULE_CALL", "RESUBMIT",
             "RETURN", "RETURNED", "RETURN_TO_VENDOR", "FIX_ROUTING");
+
+    /**
+     * Auto-withdraw only these (confirmed 2026-12-07): verified / registered but not yet scheduled.
+     * Scheduled calls (ERC IE_SCHEDULED, Rail MAIN_IE_SCHEDULE_CALL) and any other status are never auto-withdrawn.
+     */
+    public static final Set<String> ERC_AUTO_WITHDRAW_STATUSES = Set.of("VERIFIED", "CALL_REGISTERED");
+    public static final Set<String> RAIL_AUTO_WITHDRAW_ACTIONS = Set.of("VERIFY");
 
     private ProcessCallConstants() {
     }

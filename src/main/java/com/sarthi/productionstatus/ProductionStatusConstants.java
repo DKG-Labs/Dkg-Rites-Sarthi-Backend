@@ -23,5 +23,8 @@ public final class ProductionStatusConstants {
     /** Summary cache lifetime (in-memory; the app uses the simple cache, no Redis). */
     public static final long CACHE_TTL_MS = 10 * 60 * 1000L;
 
+    /** Production / IC rows: near-live – reused for 60 s so filter, search and plant clicks don't re-query. */
+    public static final long ROWS_CACHE_TTL_MS = 60 * 1000L;
+
     public static final int MAX_PAGE_SIZE = 200;
 }

@@ -8,9 +8,14 @@ final class ProcessCallStatusRules {
     private ProcessCallStatusRules() {
     }
 
-    /** ERC row: latest wf status (or job status, or call status) is in the pre-inspection allow-list. */
-    static boolean isErcPending(Object[] r) {
-        return ProcessCallConstants.ERC_PRE_INSPECTION_STATUSES.contains(ercStatus(r));
+    /** ERC call the daily job may withdraw: status VERIFIED / CALL_REGISTERED only. */
+    static boolean isErcAutoWithdrawable(Object[] r) {
+        return ProcessCallConstants.ERC_AUTO_WITHDRAW_STATUSES.contains(ercStatus(r));
+    }
+
+    /** Rail Pad call the daily job may withdraw: latest action VERIFY only (not scheduled), not withdrawn / cancelled. */
+    static boolean isRailAutoWithdrawable(Object[] r) {
+        return isRailPending(r) && ProcessCallConstants.RAIL_AUTO_WITHDRAW_ACTIONS.contains(upper(r[6]));
     }
 
     static String ercStatus(Object[] r) {

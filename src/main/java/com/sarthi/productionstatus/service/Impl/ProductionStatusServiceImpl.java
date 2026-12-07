@@ -4,10 +4,10 @@ import static com.sarthi.productionstatus.ProductionStatusConstants.CACHE_TTL_MS
 import static com.sarthi.productionstatus.ProductionStatusConstants.ENTRY_ACCEPTANCE;
 import static com.sarthi.productionstatus.ProductionStatusConstants.MAX_PAGE_SIZE;
 import static com.sarthi.productionstatus.ProductionStatusConstants.PRODUCTS;
+import static com.sarthi.productionstatus.ProductionStatusConstants.ROWS_CACHE_TTL_MS;
 import static com.sarthi.productionstatus.ProductionStatusConstants.VIEW_ROLES;
 
 import java.time.LocalDate;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,6 +51,7 @@ import lombok.RequiredArgsConstructor;
  */
 @Service
 @RequiredArgsConstructor
+@lombok.extern.slf4j.Slf4j
 public class ProductionStatusServiceImpl implements ProductionStatusService {
 
     private final ProductionStatusRepository repository;
@@ -60,7 +61,7 @@ public class ProductionStatusServiceImpl implements ProductionStatusService {
     private record Cached<T>(long loadedAt, T value) {
     }
 
-    /** product|to -> rows (history up to the To date, unfiltered); product -> plant names. */
+    /** product|to -> rows (near-live, ROWS_CACHE_TTL_MS); product -> plant names (CACHE_TTL_MS). */
     private final Map<String, Cached<List<Row>>> rowCache = new ConcurrentHashMap<>();
     private final Map<String, Cached<Map<String, String>>> nameCache = new ConcurrentHashMap<>();
 
@@ -74,13 +75,13 @@ public class ProductionStatusServiceImpl implements ProductionStatusService {
         Map<String, String> names = names(p);
         Predicate<Row> match = attributes(filter).and(search(filter, names));
 
-        // one row per plant x product type x drawing (Rail Pad) x zonal railway; each keeps its own running balance
-        Map<List<String>, List<Row>> groups = all.stream().filter(r -> r.plantKey() != null).filter(match)
-                .collect(Collectors.groupingBy(r -> Arrays.asList(r.plantKey(), r.productType(), r.railway(), r.drawingNo()),
-                        LinkedHashMap::new, Collectors.toList()));
+        // one row per plant (unit): all its railways / types / drawings combined, listed comma-separated.
+        // Zonal railway / type / drawing filters narrow the rows first, so a filtered view shows only that slice.
+        Map<String, List<Row>> groups = all.stream().filter(r -> r.plantKey() != null).filter(match)
+                .collect(Collectors.groupingBy(Row::plantKey, LinkedHashMap::new, Collectors.toList()));
         List<PlantStatusDTO> plants = groups.entrySet().stream()
-                .map(e -> status(e.getKey().get(0), nameOf(names, e.getKey().get(0)), e.getKey().get(1),
-                        e.getKey().get(2), e.getKey().get(3), e.getValue(), from, to))
+                .map(e -> status(e.getKey(), nameOf(names, e.getKey()), joined(e.getValue(), Row::productType),
+                        joined(e.getValue(), Row::railway), joined(e.getValue(), Row::drawingNo), e.getValue(), from, to))
                 .filter(s -> s.produced() > 0 || s.accepted() > 0)
                 .sorted(Comparator.comparing(PlantStatusDTO::plantName, String.CASE_INSENSITIVE_ORDER)
                         .thenComparing(s -> nullToEmpty(s.productType()))
@@ -142,6 +143,12 @@ public class ProductionStatusServiceImpl implements ProductionStatusService {
                 distinct(rows, Row::drawingNo));
     }
 
+    /** Distinct values of a field, comma-separated (null when none) – for the combined plant row. */
+    private static String joined(List<Row> rows, Function<Row, String> field) {
+        List<String> values = distinct(rows, field);
+        return values.isEmpty() ? null : String.join(", ", values);
+    }
+
     private static List<String> distinct(List<Row> rows, Function<Row, String> field) {
         return rows.stream().map(field).filter(v -> !blank(v) && !"-".equals(v)).map(String::trim)
                 .distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
@@ -181,8 +188,17 @@ public class ProductionStatusServiceImpl implements ProductionStatusService {
         return new PlantStatusDTO(key, name, type, railway, drawing, produced, accepted, pending, pending);
     }
 
+    /** Near-live production and IC rows: loaded at most once a minute per product + To date. */
     private List<Row> rows(String product, LocalDate to) {
-        return cached(rowCache, product + "|" + to, () -> repository.load(product, to));
+        String key = product + "|" + to;
+        long now = System.currentTimeMillis();
+        Cached<List<Row>> hit = rowCache.get(key);
+        if (hit != null && now - hit.loadedAt() < ROWS_CACHE_TTL_MS) return hit.value();
+        List<Row> value = repository.load(product, to);
+        log.info("Production status rows {} up to {}: {} rows in {} ms", product, to, value.size(),
+                System.currentTimeMillis() - now);
+        rowCache.put(key, new Cached<>(now, value));
+        return value;
     }
 
     private Map<String, String> names(String product) {

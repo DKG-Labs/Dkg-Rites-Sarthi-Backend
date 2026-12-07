@@ -268,7 +268,10 @@ GROUP BY pd.plant_id
                itr.sleeper_no,
                itr.sleeper_id,
                itr.rejection_reason,
-               COALESCE(itr.module_id, ith.module_id) AS mod_id
+               COALESCE(itr.module_id, ith.module_id) AS mod_id,
+               pd.casting_date,
+               itr.id,
+               itr.active
         FROM inspection_test_result itr
         JOIN inspection_test_header ith ON itr.test_header_id = ith.id
         JOIN production_declaration pd ON ith.batch_id = pd.id

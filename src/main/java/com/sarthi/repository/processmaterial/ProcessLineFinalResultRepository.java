@@ -689,13 +689,18 @@ public interface ProcessLineFinalResultRepository extends JpaRepository<ProcessL
                 FROM inspection_calls ic
                 INNER JOIN process_line_final_result p ON p.inspection_call_no = ic.ic_number
                 LEFT JOIN po_header ph ON ph.po_no COLLATE utf8mb4_unicode_ci = ic.po_no COLLATE utf8mb4_unicode_ci
+                -- latest IC edit per process call, computed once (was a LIKE '%call%' sub-query per result row)
+                INNER JOIN (
+                    SELECT REGEXP_SUBSTR(pe.ic_number, 'EP-[0-9]+') COLLATE utf8mb4_unicode_ci AS call_no,
+                           MAX(pe.created_at) AS ic_dt
+                    FROM process_ic_edit pe
+                    WHERE pe.deleted_by IS NULL
+                    GROUP BY call_no
+                ) pe ON pe.call_no = ic.ic_number COLLATE utf8mb4_unicode_ci
                 WHERE (:vendorPlantCode IS NULL OR :vendorPlantCode = '' OR ic.place_of_inspection = :vendorPlantCode)
                 AND (:zonalRailway IS NULL OR :zonalRailway = '' OR ph.rly_short_name = :zonalRailway)
                 AND UPPER(ic.status) = 'SEND_CALL_TO_IBS'
-                AND (SELECT MAX(pe.created_at) FROM process_ic_edit pe
-                      WHERE pe.deleted_by IS NULL
-                        AND pe.ic_number COLLATE utf8mb4_unicode_ci LIKE CONCAT('%', ic.ic_number COLLATE utf8mb4_unicode_ci, '%'))
-                    BETWEEN :startDate AND DATE_ADD(:endDate, INTERVAL 1 DAY) - INTERVAL 1 SECOND
+                AND pe.ic_dt BETWEEN :startDate AND DATE_ADD(:endDate, INTERVAL 1 DAY) - INTERVAL 1 SECOND
             """, nativeQuery = true)
     List<Object[]> sumProcessAcceptedAndRejectedRevisedLogic(
             @org.springframework.data.repository.query.Param("startDate") java.time.LocalDate startDate,
