@@ -253,7 +253,8 @@ public class CmCallAssignmentServiceImpl implements CmCallAssignmentService {
             String product = detectProduct(callNo);
             try {
                 String previousIe = txTemplate.execute(status ->
-                        assignSingleCall(callNo, product, scopedCaller, targetUser, targetEffectiveRoles, targetUserRio, ieProfileRioMap, rioUserMap));
+                        assignSingleCall(callNo, product, scopedCaller, targetUser, targetEffectiveRoles, targetUserRio, ieProfileRioMap, rioUserMap,
+                                request.getOverrideConfirmed()));
                 results.add(new CmBulkAssignResultItemDto(
                         callNo,
                         product,
@@ -302,7 +303,8 @@ public class CmCallAssignmentServiceImpl implements CmCallAssignmentService {
             List<String> targetEffectiveRoles,
             String targetUserRio,
             Map<String, String> ieProfileRioMap,
-            Map<String, String> rioUserMap
+            Map<String, String> rioUserMap,
+            Boolean overrideConfirmed
     ) {
         String upperCall = callNo.toUpperCase(Locale.ROOT);
         String requiredIeRole = resolveRequiredIeRole(upperCall, product);
@@ -335,15 +337,16 @@ public class CmCallAssignmentServiceImpl implements CmCallAssignmentService {
         }
 
         if ("Sleeper".equals(product)) {
-            return assignSleeperCall(callNo, targetUser);
+            return assignSleeperCall(callNo, targetUser, overrideConfirmed, caller.userId());
         }
         if ("Rail Pad".equals(product)) {
-            return assignRailpadCall(callNo, targetUser);
+            return assignRailpadCall(callNo, targetUser, overrideConfirmed, caller.userId());
         }
-        return assignErcCall(callNo, upperCall, targetUser);
+        return assignErcCall(callNo, upperCall, targetUser, overrideConfirmed, caller.userId());
     }
 
-    private String assignErcCall(String callNo, String upperCall, UserMaster targetUser) {
+    private String assignErcCall(String callNo, String upperCall, UserMaster targetUser,
+                                 Boolean overrideConfirmed, Integer actionBy) {
         WorkflowTransition latest = workflowTransitionRepository.findTopByRequestIdOrderByWorkflowTransitionIdDesc(callNo);
         if (latest == null) {
             throw new IllegalArgumentException("No workflow record found for ERC call " + callNo);
@@ -381,12 +384,14 @@ public class CmCallAssignmentServiceImpl implements CmCallAssignmentService {
         dto.setPreviousEmpCode(prevEmpCode);
         dto.setNewEmpCode(newEmpCode);
         dto.setStage(stageCode);
+        dto.setOverrideConfirmed(overrideConfirmed);
+        dto.setActionBy(actionBy);
         workflowService.submitRemap(dto);
 
         return prevDisplay;
     }
 
-    private String assignSleeperCall(String callNo, UserMaster targetUser) {
+    private String assignSleeperCall(String callNo, UserMaster targetUser, Boolean overrideConfirmed, Integer actionBy) {
         List<SleeperWorkflowTransaction> txList = sleeperWorkflowRepository.findByRequestIdOrderByWorkflowTransitionIdDesc(callNo);
         SleeperWorkflowTransaction latestTx = (txList != null && !txList.isEmpty()) ? txList.get(0) : null;
         if (latestTx == null) {
@@ -410,12 +415,14 @@ public class CmCallAssignmentServiceImpl implements CmCallAssignmentService {
         dto.setOldUserId(oldUserId);
         dto.setNewUserId(targetUser.getUserId());
         dto.setUpdatePlantMapping(isPendingVerification);
+        dto.setOverrideConfirmed(overrideConfirmed);
+        dto.setActionBy(actionBy);
         sleeperWorkflowService.submitSleeperRemap(dto);
 
         return prevDisplay;
     }
 
-    private String assignRailpadCall(String callNo, UserMaster targetUser) {
+    private String assignRailpadCall(String callNo, UserMaster targetUser, Boolean overrideConfirmed, Integer actionBy) {
         List<RailWorkflowTransaction> txList = railWorkflowTransactionRepository.findByRequestIdOrderByWorkflowTransitionIdDesc(callNo);
         RailWorkflowTransaction latestTx = (txList != null && !txList.isEmpty()) ? txList.get(0) : null;
 
@@ -447,6 +454,8 @@ public class CmCallAssignmentServiceImpl implements CmCallAssignmentService {
         dto.setPlantId(plantId);
         dto.setOldUserId(oldUserId);
         dto.setNewUserId(targetUser.getUserId());
+        dto.setOverrideConfirmed(overrideConfirmed);
+        dto.setActionBy(actionBy);
 
         boolean isPendingVerification = latestTx == null
                 || (isPendingVerificationState(latestTx.getAction(), latestTx.getStatus())

@@ -54,6 +54,8 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
     private RailModuleRepository railModuleRepository;
     private RailTransitionMasterRepository railTransitionMasterRepository;
     private RailWorkflowTransactionRepository railWorkflowTransactionRepository;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.sarthi.callvalue.service.CallValueService callValueService;
     private RailWorkflowRepository railWorkflowRepository;
 
     private UserMasterRepository userMasterRepository;
@@ -330,6 +332,18 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
             List<RailPoiIeMapping> mMappings = poiIeMappingRepository.findMappingsByPlantOrPoiAndIeType(pId, mapping.getPoiCode(), "MAIN_IE");
             if (mMappings != null && !mMappings.isEmpty() && mMappings.get(0).getIeUserId() != null) {
                 Long targetAssignedUser = mMappings.get(0).getIeUserId().longValue();
+
+                // Call value rule: >= Rs 50 lakh (incl. GST) needs a Regular IE, else park at Call Desk
+                com.sarthi.callvalue.dto.AssignmentDecision decision = callValueService.checkAutoAssignment(
+                        com.sarthi.callvalue.CallValueConstants.PRODUCT_RAIL_PAD, requestId,
+                        List.of(targetAssignedUser.intValue()));
+                saved.setCallValue(decision.callValue());
+                saved.setParkReason(decision.parkReason());
+                saved = railWorkflowTransactionRepository.save(saved);
+                if (decision.parked()) {
+                    return mapToResponse(saved);
+                }
+
                 RailWorkflowTransaction verifiedTx = new RailWorkflowTransaction();
                 verifiedTx.setRequestId(requestId);
                 verifiedTx.setWorkflowId(2L);
@@ -1081,6 +1095,15 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
                 targetAssignedUser = pMappings.get(0).getIeUserId().longValue();
             }
         }
+        // (skip when no IE is mapped and the call falls back to the acting Call Desk user)
+        if ("VERIFY".equalsIgnoreCase(req.getAction()) && targetAssignedUser != null
+                && !targetAssignedUser.equals(req.getActionBy())) {
+            // Call value rule: >= Rs 50 lakh to a non-regular IE needs confirmation; note kept as history
+            tx.setParkReason(callValueService.guardManualAssignment(
+                    com.sarthi.callvalue.CallValueConstants.PRODUCT_RAIL_PAD, current.getRequestId(),
+                    List.of(targetAssignedUser.intValue()), req.getOverrideConfirmed(),
+                    req.getActionBy() != null ? req.getActionBy().intValue() : null));
+        }
         tx.setAssignedToUser(targetAssignedUser);
 
         tx.setCreatedBy(current.getCreatedBy());
@@ -1216,6 +1239,8 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
         dto.setAction(tx.getAction());
         dto.setStatus(tx.getStatus());
         dto.setRemarks(tx.getRemarks());
+        dto.setParkReason(tx.getParkReason());
+        dto.setCallValue(tx.getCallValue());
         dto.setCurrentRole(tx.getCurrentRole());
         dto.setNextRole(tx.getNextRole());
         dto.setShift(tx.getShift());
@@ -2551,9 +2576,17 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
             throw new IllegalArgumentException("callNo and newUserId are required for reassigning");
         }
 
+        // Call value rule: >= Rs 50 lakh to a non-regular IE needs confirmation; note kept as history
+        String overrideNote = callValueService.guardManualAssignment(
+                com.sarthi.callvalue.CallValueConstants.PRODUCT_RAIL_PAD, callNo.trim(), List.of(newUserId),
+                dto.getOverrideConfirmed(), dto.getActionBy());
+
         // 1. Update assigned_to_user in rail_workflow_transaction
         // Latest transaction = highest workflow_transition_id (not created_date — rows often share the same second)
         List<RailWorkflowTransaction> txList = railWorkflowTransactionRepository.findByRequestIdOrderByWorkflowTransitionIdDesc(callNo.trim());
+        if (overrideNote != null && txList != null && !txList.isEmpty()) {
+            txList.get(0).setParkReason(overrideNote);
+        }
         Integer smsOldIeUserId = dto.getOldUserId();
         if (txList != null && !txList.isEmpty()) {
             Long lastAssigned = txList.get(0).getAssignedToUser();

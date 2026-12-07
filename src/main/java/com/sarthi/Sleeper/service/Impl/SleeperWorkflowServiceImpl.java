@@ -62,6 +62,8 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
 
     @Autowired
     private SleeperWorkflowRepository repository;
+    @Autowired
+    private com.sarthi.callvalue.service.CallValueService callValueService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.sarthi.service.CallIeStatusSnapshotService callIeStatusSnapshotService;
@@ -338,6 +340,17 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
 
             if (ieMappings != null && !ieMappings.isEmpty() && ieMappings.get(0).getIeUserId() != null) {
                 Integer mappedIeUserId = ieMappings.get(0).getIeUserId();
+
+                // Call value rule: >= Rs 50 lakh (incl. GST) needs a Regular IE, else park at Call Desk
+                com.sarthi.callvalue.dto.AssignmentDecision decision = callValueService.checkAutoAssignment(
+                        com.sarthi.callvalue.CallValueConstants.PRODUCT_SLEEPER, requestId, List.of(mappedIeUserId));
+                saved.setCallValue(decision.callValue());
+                saved.setParkReason(decision.parkReason());
+                saved = repository.save(saved);
+                if (decision.parked()) {
+                    return mapToResponse(saved);
+                }
+
                 SleeperWorkflowTransaction verifiedTx = new SleeperWorkflowTransaction();
                 verifiedTx.setRequestId(requestId);
                 verifiedTx.setWorkflowId(2L);
@@ -390,6 +403,8 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
         dto.setAction(tx.getAction());
         dto.setStatus(tx.getStatus());
         dto.setRemarks(tx.getRemarks());
+        dto.setParkReason(tx.getParkReason());
+        dto.setCallValue(tx.getCallValue());
         dto.setJobStatus(tx.getJobStatus());
 
         dto.setCurrentRole(tx.getCurrentRole());
@@ -1416,6 +1431,13 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
 
             if (ieMappings != null && !ieMappings.isEmpty()) {
                 Integer mappedIeUserId = ieMappings.get(0).getIeUserId();
+                if ("VERIFY".equalsIgnoreCase(req.getAction())) {
+                    // Call value rule: >= Rs 50 lakh to a non-regular IE needs confirmation; note kept as history
+                    tx.setParkReason(callValueService.guardManualAssignment(
+                            com.sarthi.callvalue.CallValueConstants.PRODUCT_SLEEPER, current.getRequestId(),
+                            List.of(mappedIeUserId), req.getOverrideConfirmed(),
+                            req.getActionBy() != null ? req.getActionBy().intValue() : null));
+                }
                 tx.setAssignedToUser(Long.valueOf(mappedIeUserId));
             } else if (current.getAssignedToUser() != null) {
                 tx.setAssignedToUser(current.getAssignedToUser());
@@ -1986,6 +2008,8 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
         dto.setAction(tx.getAction());
         dto.setStatus(tx.getStatus());
         dto.setRemarks(tx.getRemarks());
+        dto.setParkReason(tx.getParkReason());
+        dto.setCallValue(tx.getCallValue());
         dto.setJobStatus(tx.getJobStatus());
 
         dto.setCurrentRole(tx.getCurrentRole());
@@ -2807,6 +2831,14 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
 
         if (plantId == null && latestTx != null) {
             plantId = latestTx.getPlantId();
+        }
+
+        // Call value rule: >= Rs 50 lakh to a non-regular IE needs confirmation; note kept as history
+        String overrideNote = callValueService.guardManualAssignment(
+                com.sarthi.callvalue.CallValueConstants.PRODUCT_SLEEPER, callNo, List.of(newUserId),
+                dto.getOverrideConfirmed(), dto.getActionBy());
+        if (overrideNote != null && latestTx != null) {
+            latestTx.setParkReason(overrideNote);
         }
 
         // Pending Verification remap: also move the plant's IE mapping from the old IE to the new IE.

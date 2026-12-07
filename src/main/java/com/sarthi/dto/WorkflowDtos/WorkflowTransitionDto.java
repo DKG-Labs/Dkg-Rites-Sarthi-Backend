@@ -53,4 +53,8 @@ public class WorkflowTransitionDto {
     private String dpDate;
     private String extDpDate;
 
+    /** Call value rule: why the call was parked at Call Desk, or the override note. */
+    private String parkReason;
+    /** Call value incl. GST (Rs) when the rule was applied. */
+    private java.math.BigDecimal callValue;
 }

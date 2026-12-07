@@ -127,4 +127,9 @@ public class SleeperWorkflowTransactionDto {
     private String ibsStatus;
     private String ibsReason;
     private String ibsCaseNo;
+
+    /** Call value rule: why the call was parked at Call Desk, or the override note. */
+    private String parkReason;
+    /** Call value incl. GST (Rs) when the rule was applied. */
+    private java.math.BigDecimal callValue;
 }
