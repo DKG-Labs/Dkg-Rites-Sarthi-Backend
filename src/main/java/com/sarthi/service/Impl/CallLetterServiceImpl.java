@@ -52,12 +52,117 @@ public class CallLetterServiceImpl implements CallLetterService {
     private static final String PLUS_SIDE = "(+)";
     private static final String MINUS_SIDE = "(-)";
 
-    private static class DefectDetail {
+    static class DefectDetail {
         final String reason;
         final Long moduleId;
         DefectDetail(String reason, Long moduleId) {
             this.reason = reason;
             this.moduleId = moduleId;
+        }
+    }
+
+    /** How strongly a rejected-result row speaks for its sleeper; see {@link #indexRejectionRows}. */
+    private record RejectionRank(boolean hasReason, boolean active, long id) {
+        boolean outranks(RejectionRank other) {
+            if (hasReason != other.hasReason) return hasReason;
+            if (active != other.active) return active;
+            return id < other.id;
+        }
+    }
+
+    private static boolean toActive(Object value) {
+        if (value == null) return true; // only an explicit false marks a superseded row
+        if (value instanceof Boolean b) return b;
+        if (value instanceof Number n) return n.intValue() != 0;
+        String s = String.valueOf(value).trim();
+        return !(s.equals("0") || s.equalsIgnoreCase("false"));
+    }
+
+    /**
+     * Index rows of findRejectionDetailsByBatchNumbers
+     * (batch_number, sleeper_no, sleeper_id, rejection_reason, mod_id, casting_date, id, active) by sleeper.
+     * <p>
+     * Every inspection module saves its own row for a sleeper, and a later module re-saves a sleeper rejected earlier
+     * without knowing why. The module that first rejected the sleeper holds the reason, so per sleeper the row kept is:
+     * one with a reason, then an active one, then the earliest (lowest id). The row order of the query does not matter.
+     * <p>
+     * Batch and sleeper numbers repeat across casting dates, so a dated result is keyed by its cast date and is used only
+     * for that date (or for a call batch without a cast date); see {@link #findDefect}.
+     */
+    static java.util.Map<String, DefectDetail> indexRejectionRows(List<Object[]> rows) {
+        java.util.Map<String, DefectDetail> defects = new java.util.HashMap<>();
+        if (rows == null) return defects;
+        java.util.Map<String, RejectionRank> ranks = new java.util.HashMap<>();
+        for (Object[] row : rows) {
+            if (row == null || row.length < 4) continue;
+            String bNo = row[0] != null ? String.valueOf(row[0]).trim() : "";
+            String sNo = row[1] != null ? String.valueOf(row[1]).trim() : "";
+            if (sNo.isEmpty()) continue;
+            String reason = row[3] != null ? String.valueOf(row[3]).trim() : "";
+            Long modId = null;
+            if (row.length >= 5 && row[4] instanceof Number n) modId = n.longValue();
+            LocalDate rowCastDate = row.length >= 6 ? toLocalDate(row[5]) : null;
+            long id = row.length >= 7 && row[6] instanceof Number n ? n.longValue() : Long.MAX_VALUE;
+            boolean active = row.length < 8 || toActive(row[7]);
+
+            String cleanBNo = bNo.replaceAll("(?i)^batch\\s*[-_:]*\\s*", "").trim();
+            String cleanSNo = sNo.replaceAll("\\s+", "").toLowerCase();
+            DefectDetail dd = new DefectDetail(reason, modId);
+            RejectionRank rank = new RejectionRank(!reason.isEmpty(), active, id);
+
+            String prefix = rowCastDate != null ? ANY_DATE_PREFIX : "";
+            List<String> keys = new java.util.ArrayList<>();
+            if (rowCastDate != null) keys.add(defectKey(cleanBNo, rowCastDate, cleanSNo));
+            keys.add(prefix + cleanBNo.toLowerCase() + ":" + cleanSNo);
+            keys.add(prefix + bNo.toLowerCase() + ":" + cleanSNo);
+            keys.add(prefix + cleanSNo);
+            for (String key : keys) {
+                RejectionRank current = ranks.get(key);
+                if (current == null || rank.outranks(current)) {
+                    ranks.put(key, rank);
+                    defects.put(key, dd);
+                }
+            }
+        }
+        return defects;
+    }
+
+    /** Prefix of the batch-number-only keys of results that carry a cast date. */
+    private static final String ANY_DATE_PREFIX = "any|";
+
+    /** Rejection lookup key for one sleeper of one batch cast on one date. */
+    private static String defectKey(String cleanBatchNo, LocalDate castDate, String cleanSleeperNo) {
+        return cleanBatchNo.toLowerCase() + "@" + castDate + ":" + cleanSleeperNo;
+    }
+
+    /**
+     * The rejection of this sleeper in this batch. A call batch with a cast date uses the result of that cast date,
+     * else a result saved without a cast date; it never takes a result of another casting of the same batch number.
+     * A call batch without a cast date can use any result for the batch number (newest first).
+     */
+    private static DefectDetail findDefect(java.util.Map<String, DefectDetail> defects, String cleanBatchNo,
+                                           String rawBatchNo, LocalDate castDate, String cleanSleeperNo) {
+        DefectDetail dd = castDate != null ? defects.get(defectKey(cleanBatchNo, castDate, cleanSleeperNo)) : null;
+        for (String prefix : castDate != null ? new String[]{""} : new String[]{"", ANY_DATE_PREFIX}) {
+            if (dd == null) dd = defects.get(prefix + cleanBatchNo.toLowerCase() + ":" + cleanSleeperNo);
+            if (dd == null) dd = defects.get(prefix + rawBatchNo.toLowerCase() + ":" + cleanSleeperNo);
+            if (dd == null) dd = defects.get(prefix + cleanSleeperNo);
+        }
+        return dd;
+    }
+
+    /** A native query DATE column arrives as java.sql.Date, LocalDate or text depending on driver/Hibernate version. */
+    private static LocalDate toLocalDate(Object value) {
+        if (value == null) return null;
+        if (value instanceof LocalDate ld) return ld;
+        if (value instanceof java.sql.Date d) return d.toLocalDate();
+        if (value instanceof java.sql.Timestamp ts) return ts.toLocalDateTime().toLocalDate();
+        if (value instanceof java.time.LocalDateTime ldt) return ldt.toLocalDate();
+        String s = String.valueOf(value).trim();
+        try {
+            return s.length() >= 10 ? LocalDate.parse(s.substring(0, 10)) : null;
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -1198,29 +1303,7 @@ public class CallLetterServiceImpl implements CallLetterService {
                 if (!allBatchNames.isEmpty() && inspectionTestResultRepository != null) {
                     try {
                         List<Object[]> rejRows = inspectionTestResultRepository.findRejectionDetailsByBatchNumbers(allBatchNames);
-                        if (rejRows != null) {
-                            for (Object[] row : rejRows) {
-                                if (row != null && row.length >= 4) {
-                                    String bNo = row[0] != null ? String.valueOf(row[0]).trim() : "";
-                                    String sNo = row[1] != null ? String.valueOf(row[1]).trim() : "";
-                                    String reason = row[3] != null ? String.valueOf(row[3]).trim() : "";
-                                    Long modId = null;
-                                    if (row.length >= 5 && row[4] != null) {
-                                        try {
-                                            modId = ((Number) row[4]).longValue();
-                                        } catch (Exception ignore) {}
-                                    }
-                                    if (!sNo.isEmpty()) {
-                                        String cleanBNo = bNo.replaceAll("(?i)^batch\\s*[-_:]*\\s*", "").trim();
-                                        String cleanSNo = sNo.replaceAll("\\s+", "").toLowerCase();
-                                        DefectDetail dd = new DefectDetail(reason, modId);
-                                        defectByBatchAndSleeper.put(cleanBNo.toLowerCase() + ":" + cleanSNo, dd);
-                                        defectByBatchAndSleeper.put(bNo.toLowerCase() + ":" + cleanSNo, dd);
-                                        defectByBatchAndSleeper.putIfAbsent(cleanSNo, dd);
-                                    }
-                                }
-                            }
-                        }
+                        defectByBatchAndSleeper.putAll(indexRejectionRows(rejRows));
                     } catch (Exception ex) {
                         logger.warn("Error preloading rejection details by batch numbers: {}", ex.getMessage());
                     }
@@ -1481,9 +1564,7 @@ public class CallLetterServiceImpl implements CallLetterService {
                                 continue;
                             }
                             String cleanSNo = sNo.replaceAll("\\s+", "").toLowerCase();
-                            DefectDetail foundDd = defectByBatchAndSleeper.get(cleanBatch.toLowerCase() + ":" + cleanSNo);
-                            if (foundDd == null) foundDd = defectByBatchAndSleeper.get(rawBatchNo.toLowerCase() + ":" + cleanSNo);
-                            if (foundDd == null) foundDd = defectByBatchAndSleeper.get(cleanSNo);
+                            DefectDetail foundDd = findDefect(defectByBatchAndSleeper, cleanBatch, rawBatchNo, batchCastDate, cleanSNo);
 
                             String abbr = "SD";
                             if (foundDd != null) {
@@ -1513,9 +1594,7 @@ public class CallLetterServiceImpl implements CallLetterService {
                                 formattedBadSleepersList.add(sNo);
                             } else {
                                 String cleanSNo = sNo.replaceAll("\\s+", "").toLowerCase();
-                                DefectDetail foundDd = defectByBatchAndSleeper.get(cleanBatch.toLowerCase() + ":" + cleanSNo);
-                                if (foundDd == null) foundDd = defectByBatchAndSleeper.get(rawBatchNo.toLowerCase() + ":" + cleanSNo);
-                                if (foundDd == null) foundDd = defectByBatchAndSleeper.get(cleanSNo);
+                                DefectDetail foundDd = findDefect(defectByBatchAndSleeper, cleanBatch, rawBatchNo, batchCastDate, cleanSNo);
 
                                 String abbr = "SD";
                                 if (foundDd != null) {
@@ -1719,7 +1798,7 @@ public class CallLetterServiceImpl implements CallLetterService {
         return dto;
     }
 
-    private String mapToAbbreviation(String reason, Long moduleId) {
+    String mapToAbbreviation(String reason, Long moduleId) {
         if (reason != null && !reason.isBlank()) {
             String r = reason.toUpperCase().trim();
             if (r.contains("TIGHT") && r.contains("SEAT")) return "RST";

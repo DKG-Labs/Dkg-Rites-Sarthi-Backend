@@ -1011,6 +1011,45 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
 
      return dto;
  }*/
+
+    /**
+     * Per sleeper id, the reason of its earliest (lowest id) REJECTED result that has a reason. Every module saves its
+     * own row and a later module only carries an earlier rejection forward, so the first rejection holds the reason.
+     */
+    static Map<Long, String> firstRejectionReasonBySleeperId(List<InspectionTestResult> results) {
+        return firstRejectionReason(results, InspectionTestResult::getSleeperId);
+    }
+
+    /** As {@link #firstRejectionReasonBySleeperId}, keyed by the trimmed sleeper number. */
+    static Map<String, String> firstRejectionReasonBySleeperNo(List<InspectionTestResult> results) {
+        return firstRejectionReason(results,
+                r -> r.getSleeperNo() == null || r.getSleeperNo().isBlank() ? null : r.getSleeperNo().trim());
+    }
+
+    private static <K> Map<K, String> firstRejectionReason(List<InspectionTestResult> results,
+                                                           java.util.function.Function<InspectionTestResult, K> key) {
+        Map<K, InspectionTestResult> first = new HashMap<>();
+        if (results != null) {
+            for (InspectionTestResult r : results) {
+                if (r == null || !"REJECTED".equalsIgnoreCase(r.getResult())) continue;
+                if (r.getRejectionReason() == null || r.getRejectionReason().isBlank()) continue;
+                K k = key.apply(r);
+                if (k == null) continue;
+                InspectionTestResult current = first.get(k);
+                if (current == null || isEarlier(r, current)) first.put(k, r);
+            }
+        }
+        Map<K, String> reasons = new HashMap<>();
+        first.forEach((k, r) -> reasons.put(k, r.getRejectionReason().trim()));
+        return reasons;
+    }
+
+    private static boolean isEarlier(InspectionTestResult a, InspectionTestResult b) {
+        long idA = a.getId() != null ? a.getId() : Long.MAX_VALUE;
+        long idB = b.getId() != null ? b.getId() : Long.MAX_VALUE;
+        return idA < idB;
+    }
+
     @Override
 //    public BatchInspectionDetailDto getBatchInspection(Long batchId, Long moduleId) {
     public BatchInspectionDetailDto getBatchInspection(Long batchId, Long moduleId, String sleeperType){
@@ -1109,6 +1148,10 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                         (a, b) -> b
                 ));
 
+        // Reason of the first rejection, so a form that re-saves a sleeper rejected in another module sends it back
+        Map<Long, String> rejectedReasonMap = firstRejectionReasonBySleeperId(results);
+        Map<String, String> rejectedReasonMapByNo = firstRejectionReasonBySleeperNo(results);
+
         // ONLY ACTIVE RECORDS FOR MODULE
         List<InspectionTestResult> moduleResults =
                 resultRepository.findByTestHeader_BatchIdAndModuleIdAndActiveTrue(batchId, moduleId);
@@ -1190,12 +1233,14 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
 
                         sd.setStatus("REJECTED");
                         sd.setModuleId(rejectedMap.get(s.getId()));
+                        sd.setRejectionReason(rejectedReasonMap.get(s.getId()));
 
                     }
                     else if (s.getId() == null && !sNo.isEmpty() && rejectedMapByNo.containsKey(sNo)) {
 
                         sd.setStatus("REJECTED");
                         sd.setModuleId(rejectedMapByNo.get(sNo));
+                        sd.setRejectionReason(rejectedReasonMapByNo.get(sNo));
 
                     }
                     // Selected module result
@@ -1721,6 +1766,9 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 if (!isSleeperTypeMatch(targetSleeperType, mor.getSleeperType())) {
                     continue;
                 }
+                if (!isOnOrAfterCasting(declaration, mor.getCreatedDate())) {
+                    continue;
+                }
 
                 String testRes = mor.getTestResult() != null ? mor.getTestResult().trim() : "";
                 boolean isPass = testRes.equalsIgnoreCase("Pass") || testRes.equalsIgnoreCase("OK") || testRes.equalsIgnoreCase("Completed");
@@ -1797,6 +1845,9 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                     continue;
                 }
                 if (!isSleeperTypeMatch(targetSleeperType, mor.getSleeperType())) {
+                    continue;
+                }
+                if (!isOnOrAfterCasting(declaration, mor.getCreatedDate())) {
                     continue;
                 }
 
@@ -2126,6 +2177,12 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
         return !clean1.isEmpty() && clean1.equals(clean2);
     }
 
+    // Batch numbers are reused for later lots: a MOR row entered before this lot was cast belongs to an older lot
+    private boolean isOnOrAfterCasting(ProductionDeclaration declaration, java.time.LocalDateTime enteredAt) {
+        if (declaration == null || declaration.getCastingDate() == null || enteredAt == null) return true;
+        return !enteredAt.toLocalDate().isBefore(declaration.getCastingDate());
+    }
+
     private boolean isMorLabPassedForDeclaration(ProductionDeclaration declaration, List<MomentOfResistanceTest> allMorTests, String parsedUserId, String targetSleeperType) {
         if (declaration == null || declaration.getBatchNumber() == null) return false;
         String bNo = declaration.getBatchNumber().trim();
@@ -2137,6 +2194,7 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                     .filter(m -> m != null && m.getBatchNumber() != null && isBatchMatch(m.getBatchNumber(), bNo))
                     .filter(m -> isPlantMatch(declPlant, m.getPlantId()))
                     .filter(m -> isVendorMatch(declVendor, m.getVendorCode(), parsedUserId))
+                    .filter(m -> isOnOrAfterCasting(declaration, m.getCreatedDate()))
                     // The sleeper type on a MOR row is typed in by hand and is sometimes wrong, while a batch number is
                     // reused across sleeper types. Accept the row if its type matches OR its casting date is this
                     // declaration's own casting date; a reused batch number on another date still does not match.
