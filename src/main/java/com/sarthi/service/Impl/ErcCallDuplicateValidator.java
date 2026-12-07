@@ -173,40 +173,56 @@ public class ErcCallDuplicateValidator {
             }
         }
 
+        // Pending (not yet under inspection) calls for the same key. Process: up to 5 allowed, others: 1.
+        List<String> pending = new ArrayList<>();
+        String lastStatus = "";
         for (InspectionCall existing : matchingKeyCalls) {
             WorkflowTransition wt = latestTransitions.get(existing.getIcNumber());
             String effectiveStatus = resolveEffectiveStatus(existing, wt);
             if (isCallBlockingDuplicate(normalizedStage, existing.getIcNumber(), effectiveStatus)) {
-                String unitLabel = !safeTrim(request.getUnitName()).isEmpty()
-                        ? safeTrim(request.getUnitName())
-                        : safeTrim(request.getPlaceOfInspection());
-                String displaySerial = !safeTrim(request.getPoSerialNo()).isEmpty()
-                        ? safeTrim(request.getPoSerialNo())
-                        : normalizedSerial;
-                String displayStage = !safeTrim(request.getTypeOfCall()).isEmpty()
-                        ? safeTrim(request.getTypeOfCall())
-                        : normalizedStage;
-
-                String message = String.format(
-                        "Duplicate inspection call blocked: an active %s call (%s, status: %s) already exists for Unit/POI '%s' and PO Serial No '%s'.",
-                        displayStage,
-                        existing.getIcNumber(),
-                        effectiveStatus.isEmpty() ? "PENDING" : effectiveStatus,
-                        unitLabel,
-                        displaySerial);
-
-                logger.warn("Duplicate ERC call rejected: vendor={}, stage={}, po={}, serial={}, unit={}, poi={}, existingIc={}, status={}",
-                        vendorVariants.get(0), normalizedStage, normalizedPoNo, normalizedSerial,
-                        request.getUnitName(), request.getPlaceOfInspection(),
-                        existing.getIcNumber(), effectiveStatus);
-
-                throw new BusinessException(new ErrorDetails(
-                        AppConstant.RECORD_ALREADY_EXIST,
-                        AppConstant.ERROR_TYPE_CODE_VALIDATION,
-                        AppConstant.ERROR_TYPE_VALIDATION,
-                        message));
+                pending.add(existing.getIcNumber());
+                lastStatus = effectiveStatus;
             }
         }
+        int limit = maxPendingCalls(normalizedStage);
+        if (pending.size() < limit) {
+            return;
+        }
+
+        String unitLabel = !safeTrim(request.getUnitName()).isEmpty()
+                ? safeTrim(request.getUnitName())
+                : safeTrim(request.getPlaceOfInspection());
+        String displaySerial = !safeTrim(request.getPoSerialNo()).isEmpty()
+                ? safeTrim(request.getPoSerialNo())
+                : normalizedSerial;
+        String displayStage = !safeTrim(request.getTypeOfCall()).isEmpty()
+                ? safeTrim(request.getTypeOfCall())
+                : normalizedStage;
+
+        String message = limit > 1
+                ? String.format(
+                        "Call limit reached: %d %s calls are already pending (not yet under inspection) for Unit/POI '%s' and PO Serial No '%s' (%s). A new call can be raised when one of them goes under inspection or is withdrawn.",
+                        pending.size(), displayStage, unitLabel, displaySerial, String.join(", ", pending))
+                : String.format(
+                        "Duplicate inspection call blocked: an active %s call (%s, status: %s) already exists for Unit/POI '%s' and PO Serial No '%s'.",
+                        displayStage, pending.get(0), lastStatus.isEmpty() ? "PENDING" : lastStatus, unitLabel, displaySerial);
+
+        logger.warn("ERC call rejected (pending limit {}): vendor={}, stage={}, po={}, serial={}, unit={}, poi={}, pending={}",
+                limit, vendorVariants.get(0), normalizedStage, normalizedPoNo, normalizedSerial,
+                request.getUnitName(), request.getPlaceOfInspection(), pending);
+
+        throw new BusinessException(new ErrorDetails(
+                AppConstant.RECORD_ALREADY_EXIST,
+                AppConstant.ERROR_TYPE_CODE_VALIDATION,
+                AppConstant.ERROR_TYPE_VALIDATION,
+                message));
+    }
+
+    /** Max pending (not yet under inspection) calls per vendor + unit/POI + PO Sr. + stage. */
+    static int maxPendingCalls(String normalizedStage) {
+        return "PROCESS".equals(normalizedStage)
+                ? com.sarthi.processcall.ProcessCallConstants.MAX_PENDING_PROCESS_CALLS
+                : 1;
     }
 
     static String resolveEffectiveStatus(InspectionCall existing, WorkflowTransition latestTransition) {

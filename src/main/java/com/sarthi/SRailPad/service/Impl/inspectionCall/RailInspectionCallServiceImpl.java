@@ -33,6 +33,7 @@ import java.util.stream.Collectors;
 public class RailInspectionCallServiceImpl implements RailInspectionCallService {
 
     private final RailInspectionCallRepository repository;
+    private final com.sarthi.processcall.service.RailProcessCallLimitValidator railProcessCallLimitValidator;
     private final RailProcessCallDetailsRepository processCallDetailsRepository;
     private final com.sarthi.repository.PoHeaderRepository poHeaderRepository;
     private final com.sarthi.repository.VendorMasterRepository vendorMasterRepository;
@@ -100,6 +101,9 @@ public class RailInspectionCallServiceImpl implements RailInspectionCallService 
     @Override
     @Transactional
     public RailInspectionCall create(RailInspectionCall call) {
+        // Process call: max 5 pending (not yet under inspection) per plant + PO Sr.
+        railProcessCallLimitValidator.validate(call);
+
         // Determine prefix based on call type
         String prefix = "PROCESS".equalsIgnoreCase(call.getCallType()) ? "RPP-" : "RPF-";
 
