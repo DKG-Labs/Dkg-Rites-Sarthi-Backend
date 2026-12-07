@@ -36,6 +36,9 @@ public class TransitionActionReqDto {
 
    private Integer assignUserId; // only when cm re route inspection call  rio user
 
+    /** User confirmed assigning a >= Rs 50 lakh call to a non-regular IE (call value rule). */
+    private Boolean overrideConfirmed;
+
     private String updatedBy; // User ID who is updating the inspection
     private String shiftCode;
 

@@ -90,6 +90,33 @@ public class UserServiceImpl implements UserService {
     @Autowired
     private EmployeeCodeSequenceRepository employeeCodeSequenceRepository;
 
+    private static final String RAILWAY_BOARD_ROLE = "RAILWAY BOARD";
+    private static final String RB_ROLE_CODE = "IR";
+    private static final String RB_ZONE_CODE = "RB";
+
+    /**
+     * Next Railway Board employee code IRRB + 2 digits, from employee_code_sequence (IR / RB).
+     * Continues after the highest IRRB code already in user_master (IRRB01 exists in prod → IRRB02).
+     */
+    private String nextRailwayBoardEmployeeCode() {
+        String prefix = RB_ROLE_CODE + RB_ZONE_CODE;
+        EmployeeCodeSequence seq = employeeCodeSequenceRepository
+                .findByRoleCodeAndZoneCode(RB_ROLE_CODE, RB_ZONE_CODE)
+                .orElseGet(() -> {
+                    EmployeeCodeSequence s = new EmployeeCodeSequence();
+                    s.setRoleCode(RB_ROLE_CODE);
+                    s.setZoneCode(RB_ZONE_CODE);
+                    s.setLastNumber(0);
+                    return s;
+                });
+        Integer maxUsed = userMasterRepository.findMaxGeneratedCodeNumber(prefix);
+        int last = Math.max(seq.getLastNumber() != null ? seq.getLastNumber() : 0, maxUsed != null ? maxUsed : 0);
+        int next = last + 1;
+        seq.setLastNumber(next);
+        employeeCodeSequenceRepository.save(seq);
+        return prefix + String.format("%02d", next);
+    }
+
     @Autowired
     private RailWorkflowTransactionRepository railWorkflowTransactionRepository;
 
@@ -338,6 +365,14 @@ public class UserServiceImpl implements UserService {
                     sbu.setRegionName(sbuRegion);
                     sbu.setSbuHeadUserId(userMaster.getUserId());
                     regionSbuHeadRepository.save(sbu);
+                }
+            }
+            if (roleName.equalsIgnoreCase(RAILWAY_BOARD_ROLE)) {
+                // Same as Zonal Railway: own generated employee code IRRB01, IRRB02, … (no code entered by admin)
+                boolean hasExistingCode = userMaster.getEmployeeCode() != null && !userMaster.getEmployeeCode().trim().isEmpty();
+                if (userDto.getUserId() == null || !hasExistingCode) {
+                    userMaster.setEmployeeCode(nextRailwayBoardEmployeeCode());
+                    userMasterRepository.save(userMaster);
                 }
             }
             if (roleName.equalsIgnoreCase("ZONAL RAILWAY")) {

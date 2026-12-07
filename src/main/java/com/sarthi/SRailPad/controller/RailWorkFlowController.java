@@ -143,6 +143,9 @@ public class RailWorkFlowController {
                     ResponseBuilder.getSuccessResponse("User reassigned successfully"),
                     HttpStatus.OK
             );
+        } catch (com.sarthi.exception.BusinessException e) {
+            // e.g. call value rule confirmation (errorType CALL_VALUE_CONFIRM) – keep the standard error shape
+            return new ResponseEntity<>(ResponseBuilder.getErrorResponse(e.getErrorDetails()), HttpStatus.BAD_REQUEST);
         } catch (RuntimeException e) {
             return new ResponseEntity<>(
                     java.util.Map.of("status", "error", "message", e.getMessage()),
@@ -164,6 +167,9 @@ public class RailWorkFlowController {
                     ResponseBuilder.getSuccessResponse("User reassigned successfully"),
                     HttpStatus.OK
             );
+        } catch (com.sarthi.exception.BusinessException e) {
+            // e.g. call value rule confirmation (errorType CALL_VALUE_CONFIRM) – keep the standard error shape
+            return new ResponseEntity<>(ResponseBuilder.getErrorResponse(e.getErrorDetails()), HttpStatus.BAD_REQUEST);
         } catch (RuntimeException e) {
             return new ResponseEntity<>(
                     java.util.Map.of("status", "error", "message", e.getMessage()),

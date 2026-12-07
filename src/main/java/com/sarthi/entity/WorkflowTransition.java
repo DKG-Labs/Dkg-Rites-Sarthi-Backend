@@ -56,6 +56,15 @@ public class WorkflowTransition {
     @Column(name = "job_status")
     private String jobStatus;
 
+    /** Why the call was parked at Call Desk / override note (call value rule). Script V20261207_001. */
+    @jakarta.persistence.Column(name = "park_reason", length = 500)
+    private String parkReason;
+
+    /** Call value incl. GST (Rs) when the call value rule was applied. */
+    @jakarta.persistence.Column(name = "call_value", precision = 15, scale = 2)
+    private java.math.BigDecimal callValue;
+
+
     @Column(name = "process_ie_user_id")
     private Integer processIeUserId;
 

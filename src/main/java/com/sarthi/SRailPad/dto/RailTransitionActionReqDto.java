@@ -41,4 +41,7 @@ public class RailTransitionActionReqDto {
     private String systemStatus;
     private String resultStatus;
     private String pauseReason;
+
+    /** User confirmed assigning a >= Rs 50 lakh call to a non-regular IE (call value rule). */
+    private Boolean overrideConfirmed;
 }

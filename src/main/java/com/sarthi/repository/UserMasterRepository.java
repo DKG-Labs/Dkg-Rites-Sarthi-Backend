@@ -11,6 +11,11 @@ import java.util.Optional;
 @Repository
 public interface UserMasterRepository extends JpaRepository<UserMaster, Integer> {
 
+    /** Highest number already used after a generated code prefix (e.g. IRRB01 → 1); null when none. */
+    @Query(value = "SELECT MAX(CAST(SUBSTRING(employee_code, LENGTH(:prefix) + 1) AS UNSIGNED)) FROM user_master "
+            + "WHERE employee_code REGEXP CONCAT('^', :prefix, '[0-9]+$')", nativeQuery = true)
+    Integer findMaxGeneratedCodeNumber(@org.springframework.data.repository.query.Param("prefix") String prefix);
+
     Optional<UserMaster> findFirstByUserName(String username);
 
     Optional<UserMaster> findByUserId(Integer userId);

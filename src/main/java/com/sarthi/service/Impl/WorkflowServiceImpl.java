@@ -157,6 +157,8 @@ public class WorkflowServiceImpl implements WorkflowService {
     private VendorFinancialLiabilityRepository vendorFinancialLiabilityRepository;
     @Autowired
     private PoItemRepository poItemRepository;
+    @Autowired
+    private com.sarthi.callvalue.service.CallValueService callValueService;
     @Autowired(required = false)
     private IbsCallRegistrationRepository ibsCallRegistrationRepository;
     @Autowired(required = false)
@@ -496,6 +498,17 @@ public class WorkflowServiceImpl implements WorkflowService {
                 Integer mappedIeUserId = resolveMappedIeForErc(ic, poiPinCode, stage);
 
                 if (mappedIeUserId != null) {
+                    // Call value rule: >= Rs 50 lakh (incl. GST) needs Regular IE(s), else park at Call Desk
+                    com.sarthi.callvalue.dto.AssignmentDecision decision = callValueService.checkAutoAssignment(
+                            com.sarthi.callvalue.CallValueConstants.PRODUCT_ERC, requestId,
+                            ercAutoAssignIeUserIds(ic, mappedIeUserId, stage));
+                    entry.setCallValue(decision.callValue());
+                    entry.setParkReason(decision.parkReason());
+                    workflowTransitionRepository.save(entry);
+                    if (decision.parked()) {
+                        return mapWorkflowTransition(entry);
+                    }
+
                     WorkflowTransitionDto autoVerifiedDto = autoVerifyAndRegisterErcCall(entry, ic, mappedIeUserId, stage, rio, createdBy);
                     if (autoVerifiedDto != null) {
                         return autoVerifiedDto;
@@ -603,6 +616,21 @@ public class WorkflowServiceImpl implements WorkflowService {
         } catch (Exception ne) {}
 
         return mapWorkflowTransition(callReg);
+    }
+
+    /**
+     * IEs the auto-assigned call would reach: Process call → every Process IE mapped to the POI
+     * (call is open to all of them); RM / Final → the single mapped IE.
+     */
+    private List<Integer> ercAutoAssignIeUserIds(InspectionCall ic, Integer mappedIeUserId, String stage) {
+        boolean isProcessCall = "P".equals(stage) || "Process".equalsIgnoreCase(ic.getTypeOfCall());
+        if (isProcessCall && ic.getPlaceOfInspection() != null) {
+            List<Long> ids = poiProcessIeMappingRepository.findUserIdsByPoiCode(ic.getPlaceOfInspection().trim());
+            if (ids != null && !ids.isEmpty()) {
+                return ids.stream().filter(java.util.Objects::nonNull).map(Long::intValue).toList();
+            }
+        }
+        return List.of(mappedIeUserId);
     }
 
     /**
@@ -2084,6 +2112,13 @@ private WorkflowTransitionDto verifyCall(WorkflowTransition current, TransitionA
 
     if ("PROCESS".equalsIgnoreCase(inspectionType)) {
 
+        // Call value rule: process call is open to every mapped Process IE
+        List<Long> processIeIds = poiProcessIeMappingRepository.findUserIdsByPoiCode(insp.getPlaceOfInspection());
+        callReg.setParkReason(callValueService.guardManualAssignment(
+                com.sarthi.callvalue.CallValueConstants.PRODUCT_ERC, req.getRequestId(),
+                processIeIds == null ? List.of() : processIeIds.stream().filter(java.util.Objects::nonNull).map(Long::intValue).toList(),
+                req.getOverrideConfirmed(), req.getActionBy()));
+
         // First time PROCESS IE assignment → use the Process IE user ID
       //  Integer processIeUserId = getProcessIeUserFromPoi(insp.getPlaceOfInspection(), 0);
 
@@ -2146,6 +2181,11 @@ private WorkflowTransitionDto verifyCall(WorkflowTransition current, TransitionA
                 }
             }
         }
+        // Call value rule: >= Rs 50 lakh to a non-regular IE needs confirmation; note kept as history
+        callReg.setParkReason(callValueService.guardManualAssignment(
+                com.sarthi.callvalue.CallValueConstants.PRODUCT_ERC, req.getRequestId(),
+                assignedUserId == null ? List.of() : List.of(assignedUserId),
+                req.getOverrideConfirmed(), req.getActionBy()));
         callReg.setAssignedToUser(assignedUserId);
     }
 
@@ -3058,6 +3098,8 @@ private WorkflowTransitionDto mapWorkflowTransition(WorkflowTransition wt) {
         dto.setAction(wt.getAction());
         //dto.setAction(wt.getStatus());
         dto.setRemarks(wt.getRemarks());
+        dto.setParkReason(wt.getParkReason());
+        dto.setCallValue(wt.getCallValue());
         dto.setCreatedBy(wt.getCreatedBy() != null ? String.valueOf(wt.getCreatedBy()) : null);
         dto.setCreatedDate(wt.getCreatedDate());
         dto.setCurrentRole(wt.getCurrentRole());
@@ -3776,6 +3818,8 @@ public List<WorkflowTransitionDto> allPendingWorkflowTransition(String roleName)
         dto.setStatus(wt.getStatus());
         dto.setAction(wt.getAction());
         dto.setRemarks(wt.getRemarks());
+        dto.setParkReason(wt.getParkReason());
+        dto.setCallValue(wt.getCallValue());
         dto.setCreatedBy(formatUserName(wt.getCreatedBy(), userMap));
         dto.setCreatedDate(wt.getCreatedDate());
         dto.setCurrentRole(wt.getCurrentRole());
@@ -5820,6 +5864,14 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
         WorkflowTransition latest = workflowTransitionRepository.findTopByRequestIdOrderByWorkflowTransitionIdDesc(callNo);
         if (latest == null) {
             throw new RuntimeException("No workflow transaction found for Call No: " + callNo);
+        }
+
+        // Call value rule: >= Rs 50 lakh to a non-regular IE needs confirmation; note kept as history
+        String overrideNote = callValueService.guardManualAssignment(
+                com.sarthi.callvalue.CallValueConstants.PRODUCT_ERC, callNo, List.of(newUser.getUserId()),
+                dto.getOverrideConfirmed(), dto.getActionBy());
+        if (overrideNote != null) {
+            latest.setParkReason(overrideNote);
         }
 
         boolean isProcessStage = (stage != null && (stage.equalsIgnoreCase("EP") || stage.equalsIgnoreCase("Process"))) 

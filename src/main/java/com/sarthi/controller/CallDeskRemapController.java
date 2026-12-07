@@ -85,6 +85,9 @@ public class CallDeskRemapController {
                     ResponseBuilder.getSuccessResponse("Remapping successful"),
                     HttpStatus.OK
             );
+        } catch (com.sarthi.exception.BusinessException e) {
+            // e.g. call value rule confirmation (errorType CALL_VALUE_CONFIRM) – keep the standard error shape
+            return new ResponseEntity<>(ResponseBuilder.getErrorResponse(e.getErrorDetails()), HttpStatus.BAD_REQUEST);
         } catch (RuntimeException e) {
             // Known business validation errors – return 400 with clean message
             return new ResponseEntity<>(
