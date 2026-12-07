@@ -108,6 +108,17 @@ public interface AuthenticatorVerificationRepository extends JpaRepository<Authe
             + "FROM ie_poi_mapping m "
             + "JOIN pincode_poi_mapping p ON CONVERT(p.poi_code USING utf8mb4) COLLATE utf8mb4_unicode_ci "
             + "                            = CONVERT(m.poi_code USING utf8mb4) COLLATE utf8mb4_unicode_ci "
-            + "WHERE m.ie_user_id IN (:userIds)", nativeQuery = true)
+            + "WHERE m.ie_user_id IN (:userIds) "
+            // Process IEs are mapped to ERC units by employee code (poi_process_ie_mapping) —
+            // the same mapping the Nearest Plant column uses, so both agree on the user's units.
+            + "UNION "
+            + "SELECT DISTINCT u.USERID AS userId, 'ERC' AS productType, p.poi_code AS plantId, p.unit_name AS plantName, "
+            + "p.company_name AS companyName, p.latitude AS latitude, p.longitude AS longitude "
+            + "FROM USER_MASTER u "
+            + "JOIN poi_process_ie_mapping pm ON CONVERT(pm.employee_code USING utf8mb4) COLLATE utf8mb4_unicode_ci "
+            + "                              = CONVERT(u.EMPLOYEE_CODE USING utf8mb4) COLLATE utf8mb4_unicode_ci "
+            + "JOIN pincode_poi_mapping p ON CONVERT(p.poi_code USING utf8mb4) COLLATE utf8mb4_unicode_ci "
+            + "                            = CONVERT(pm.poi_code USING utf8mb4) COLLATE utf8mb4_unicode_ci "
+            + "WHERE u.USERID IN (:userIds)", nativeQuery = true)
     List<MappedPlantRow> findMappedErcPlants(@Param("userIds") Collection<Integer> userIds);
 }

@@ -124,6 +124,53 @@ public class ActiveLoginController {
         return ResponseEntity.ok(Map.of("ended", ended));
     }
 
+    /**
+     * GET /api/active-logins/me
+     * The calling user's own login mode (same rule as the Railway Board Active/Passive pages).
+     * Used by Sleeper / Rail pad shift duty and ERC call actions: a PASSIVE IE cannot start duty.
+     */
+    @GetMapping("/me")
+    public ResponseEntity<?> myLoginMode(@AuthenticationPrincipal Object principal) {
+        if (!(principal instanceof UserMaster user) || user.getUserId() == null) {
+            return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
+        }
+        return ResponseEntity.ok(loginModeFor(user));
+    }
+
+    /**
+     * Login mode for one user: their latest valid login compared with their mapped plants.
+     * No valid login → PASSIVE with reason "No active login".
+     */
+    public Map<String, Object> loginModeFor(UserMaster user) {
+        // The login page may have stored the numeric id, the employee code or the username
+        Set<String> ids = new HashSet<>();
+        ids.add(user.getUserId().toString());
+        if (user.getEmployeeCode() != null) ids.add(user.getEmployeeCode());
+        if (user.getUsername() != null) ids.add(user.getUsername());
+
+        ActiveLoginRow latest = verificationRepository.findAllActive(AUTHENTICATED, LocalDateTime.now()).stream()
+                .filter(r -> r.getUserId() != null && ids.contains(r.getUserId().trim()))
+                .findFirst()
+                .orElse(null);
+
+        if (latest == null) {
+            Map<String, Object> none = new LinkedHashMap<>();
+            none.put("loginMode", "PASSIVE");
+            none.put("modeReason", "No active login");
+            none.put("activeRadiusMeters", ACTIVE_RADIUS_METERS);
+            return none;
+        }
+        // Plants are looked up by numeric user id, whatever id the login row stored
+        Map<Integer, List<MappedPlantRow>> plants = loadMappedPlantsForIds(Set.of(user.getUserId()));
+        plants.computeIfAbsent(user.getUserId(), k -> new ArrayList<>());
+        Map<Integer, List<MappedPlantRow>> keyed = new HashMap<>();
+        Integer rowId = parseUserId(latest.getUserId());
+        keyed.put(rowId != null ? rowId : user.getUserId(), plants.get(user.getUserId()));
+        Map<String, Object> row = toRow(latest, keyed);
+        row.put("activeRadiusMeters", ACTIVE_RADIUS_METERS);
+        return row;
+    }
+
     @GetMapping("/{id}/selfie")
     public ResponseEntity<?> getSelfie(@PathVariable Long id) {
         return verificationRepository.findById(id)
@@ -182,7 +229,11 @@ public class ActiveLoginController {
                 .map(l -> parseUserId(l.getUserId()))
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        if (userIds.isEmpty()) return Collections.emptyMap();
+        return loadMappedPlantsForIds(userIds);
+    }
+
+    private Map<Integer, List<MappedPlantRow>> loadMappedPlantsForIds(Set<Integer> userIds) {
+        if (userIds.isEmpty()) return new HashMap<>();
 
         // Sleeper -> vendor_plant, Rail pad -> rail_vendor_plant, ERC -> pincode_poi_mapping
         List<MappedPlantRow> all = new ArrayList<>();
