@@ -6471,46 +6471,11 @@ public class reportsImpl implements reports {
 
         }
 
-        // Rail Pad process rejection buckets — order matches IE production-verification dropdown:
-        // 0 Short Moulding, 1 Bubbles/Blisters, 2 Surface Roughness, 3 Nylon Cord Exposure, 4 Uneven Edges,
-        // 5 Unclean Cut Sides, 6 Blow Holes, 7 Porosity, 8 Improper Grooves, 9 Other
-        private static final int RAILPAD_PROCESS_BUCKETS = 10;
+        // Rail Pad process rejection buckets — shared with the RB process quality dashboard
+        private static final int RAILPAD_PROCESS_BUCKETS = com.sarthi.SRailPad.util.RailPadRejectionBuckets.SIZE;
 
-        private static final java.util.regex.Pattern RAILPAD_REASON_QTY = java.util.regex.Pattern
-                        .compile("([^,;(]+?)\\s*\\(\\s*(\\d+)\\s*(?:nos?|pcs)?\\.?\\s*\\)",
-                                        java.util.regex.Pattern.CASE_INSENSITIVE);
-
-        /** Parses "Reason (n Nos)[, Reason (n Nos)]" and adds qty to the matching bucket. */
         private static void addRailPadBatchRejection(long[] buckets, String reasonText, long sumQty, long rowCount) {
-                java.util.regex.Matcher m = RAILPAD_REASON_QTY.matcher(reasonText);
-                List<String> names = new ArrayList<>();
-                List<Long> qtys = new ArrayList<>();
-                while (m.find()) {
-                        names.add(m.group(1).trim());
-                        qtys.add(Long.parseLong(m.group(2)));
-                }
-                if (names.size() <= 1) {
-                        // single reason (or no count in text): qty_rejected is authoritative
-                        buckets[railPadReasonBucket(names.isEmpty() ? reasonText : names.get(0))] += sumQty;
-                        return;
-                }
-                for (int i = 0; i < names.size(); i++) {
-                        buckets[railPadReasonBucket(names.get(i))] += qtys.get(i) * rowCount;
-                }
-        }
-
-        private static int railPadReasonBucket(String reason) {
-                String r = reason == null ? "" : reason.toLowerCase();
-                if (r.contains("short")) return 0;
-                if (r.contains("bubble") || r.contains("blister")) return 1;
-                if (r.contains("rough")) return 2;
-                if (r.contains("nylon")) return 3;
-                if (r.contains("uneven")) return 4;
-                if (r.contains("unclean") || r.contains("cut side")) return 5;
-                if (r.contains("blow")) return 6;
-                if (r.contains("poros")) return 7;
-                if (r.contains("groove")) return 8;
-                return 9;
+                com.sarthi.SRailPad.util.RailPadRejectionBuckets.add(buckets, reasonText, sumQty, rowCount);
         }
 
         @Override
