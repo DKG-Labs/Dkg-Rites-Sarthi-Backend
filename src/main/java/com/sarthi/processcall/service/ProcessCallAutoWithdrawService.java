@@ -73,14 +73,14 @@ public class ProcessCallAutoWithdrawService {
         LocalDateTime cutoff = now.minusDays(AUTO_WITHDRAW_AFTER_DAYS);
         List<OverdueProcessCallDto> list = new ArrayList<>();
         for (Object[] r : queryRepository.findErcProcessCallsRaisedBefore(cutoff)) {
-            if (!ProcessCallStatusRules.isErcPending(r)) continue;
+            if (!ProcessCallStatusRules.isErcAutoWithdrawable(r)) continue;
             LocalDateTime created = toDateTime(r[5]);
             list.add(new OverdueProcessCallDto(PRODUCT_ERC, str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]),
                     created, ageDays(created, now), ProcessCallStatusRules.ercStatus(r),
                     r[9] instanceof Number n ? n.intValue() : null));
         }
         for (Object[] r : queryRepository.findRailProcessCallsRaisedBefore(cutoff)) {
-            if (!ProcessCallStatusRules.isRailPending(r)) continue;
+            if (!ProcessCallStatusRules.isRailAutoWithdrawable(r)) continue;
             LocalDateTime created = toDateTime(r[5]);
             list.add(new OverdueProcessCallDto(PRODUCT_RAIL_PAD, str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]),
                     created, ageDays(created, now), ProcessCallStatusRules.railStatus(r), null));

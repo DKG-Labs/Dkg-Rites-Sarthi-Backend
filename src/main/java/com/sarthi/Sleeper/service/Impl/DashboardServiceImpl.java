@@ -2359,7 +2359,9 @@ public class DashboardServiceImpl implements DashboardService {
                             ? sleeperWorkflowRepository.countSleeperIcIssuedByDate(fStart, fEnd)
                             : sleeperWorkflowRepository.countSleeperIcIssuedFiltered(fv, fz, fStart, fEnd)));
             java.util.concurrent.CompletableFuture<Long> cfDemould = java.util.concurrent.CompletableFuture.supplyAsync(
-                    () -> timedSummaryQuery("process rejected", () -> demouldingDefectiveSleeperRepository.countDemouldingDefectsForIssuedIcsFiltered(fv, fz, fsDate, feDate)));
+                    () -> timedSummaryQuery("process rejected", () -> (fv == null && fz == null)
+                            ? demouldingDefectiveSleeperRepository.countDemouldingDefectsForIssuedIcs(fsDate, feDate)
+                            : demouldingDefectiveSleeperRepository.countDemouldingDefectsForIssuedIcsFiltered(fv, fz, fsDate, feDate)));
             java.util.concurrent.CompletableFuture<List<Object[]>> cfStatus = java.util.concurrent.CompletableFuture.supplyAsync(
                     () -> timedSummaryQuery("call status", () -> (fv == null && fz == null)
                             // counts only: [underInspection, pending]; skips the heavy vendor/po/user joins

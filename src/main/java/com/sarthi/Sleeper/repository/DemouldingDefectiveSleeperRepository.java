@@ -217,6 +217,40 @@ WHERE (:startDate IS NULL OR :startDate = '' OR :endDate IS NULL OR :endDate = '
             @Param("startDate") String startDate,
             @Param("endDate") String endDate);
 
+    /**
+     * countDemouldingDefectsForIssuedIcsFiltered with no vendor / zone filter: identical query and join order, minus the
+     * sleeper_inspection_call / po_header / vendor_plant joins that only feed those filters (their OR + CONVERT
+     * conditions ran as no-condition hash joins, ~1.6 s). COUNT DISTINCT over LEFT joins, so the result is the same.
+     */
+    @Query(value = """
+        SELECT COUNT(DISTINCT dds.id)
+        FROM ie_batch_summary ibs
+        INNER JOIN (
+            SELECT request_id, MAX(workflow_transition_id) AS max_id
+            FROM sleeper_workflow_transaction
+            WHERE workflow_id = 2
+            GROUP BY request_id
+        ) latest ON CONVERT(TRIM(ibs.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(TRIM(latest.request_id) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        INNER JOIN sleeper_workflow_transaction swt ON latest.request_id = swt.request_id AND latest.max_id = swt.workflow_transition_id
+        LEFT JOIN (SELECT CONVERT(call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci AS call_no, MIN(certificate_no) AS cert_no, MIN(created_on) AS created_on FROM sleeper_inspection_complete_details GROUP BY CONVERT(call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci) sicd ON sicd.call_no = CONVERT(TRIM(ibs.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        LEFT JOIN (SELECT CONVERT(TRIM(ic_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS ic_no, MAX(created_at) AS ic_dt FROM sleeper_final_ic_edit GROUP BY CONVERT(TRIM(ic_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci) sfied ON sfied.ic_no = CONVERT(TRIM(COALESCE(sicd.cert_no, ibs.call_no)) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        INNER JOIN demoulding_inspection di ON (
+            di.batch_no = ibs.batch_no
+            AND di.casting_date = ibs.date_casted
+            AND (CONVERT(di.plant_id USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(ibs.plant_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                 OR CONVERT(REPLACE(di.plant_id, ':', '') USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(REPLACE(ibs.plant_id, ':', '') USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+        )
+        INNER JOIN demoulding_defective_sleepers dds ON di.id = dds.inspection_id
+        WHERE swt.workflow_id = 2
+          AND (UPPER(COALESCE(swt.status, '')) = 'SEND_CALL_TO_IBS' OR UPPER(COALESCE(swt.action, '')) = 'SEND_CALL_TO_IBS')
+          AND ((dds.visual_reason IS NOT NULL AND dds.visual_reason <> '') OR (dds.dim_reason IS NOT NULL AND dds.dim_reason <> ''))
+          AND (:startDate IS NULL OR :startDate = '' OR :endDate IS NULL OR :endDate = '' OR
+               DATE(COALESCE(sfied.ic_dt, sicd.created_on, swt.created_date, di.inspection_date)) BETWEEN :startDate AND :endDate)
+    """, nativeQuery = true)
+    Long countDemouldingDefectsForIssuedIcs(
+            @Param("startDate") String startDate,
+            @Param("endDate") String endDate);
+
     @Query(value = """
         SELECT COUNT(DISTINCT dds.id)
         FROM ie_batch_summary ibs
