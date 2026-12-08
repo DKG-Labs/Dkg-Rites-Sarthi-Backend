@@ -850,7 +850,7 @@ AND t.workflowTransitionId = (
             FROM sleeper_workflow_transaction
             WHERE workflow_id = 2
             GROUP BY request_id
-        ) latest ON CONVERT(swt.request_id USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(latest.request_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AND swt.workflow_transition_id = latest.max_id
+        ) latest ON swt.workflow_transition_id = latest.max_id
         INNER JOIN sleeper_inspection_call sic ON CONVERT(swt.request_id USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(sic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci
         INNER JOIN vendor_plant vp ON (CONVERT(vp.plant_id USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(sic.plant_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
             OR CONVERT(vp.plant_id USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(REPLACE(sic.plant_id, ':', '') USING utf8mb4) COLLATE utf8mb4_unicode_ci)

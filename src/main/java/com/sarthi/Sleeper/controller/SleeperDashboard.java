@@ -76,6 +76,28 @@ public class SleeperDashboard {
         );
     }
 
+    /** Vendor wise monthly defect breakup (closed ICs in the range). Dates: dd/MM/yyyy or yyyy-MM-dd. */
+    @GetMapping("/vendor-defect-breakup")
+    public ResponseEntity<Object> getVendorDefectBreakup(
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return new ResponseEntity<>(
+                ResponseBuilder.getSuccessResponse(dashboardService.getVendorDefectBreakup(startDate, endDate)),
+                HttpStatus.OK
+        );
+    }
+
+    /** Monthly Analysis of Units – Process Inspection (demoulding). Dates: dd/MM/yyyy or yyyy-MM-dd. */
+    @GetMapping("/process-inspection-analysis")
+    public ResponseEntity<Object> getProcessInspectionAnalysis(
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return new ResponseEntity<>(
+                ResponseBuilder.getSuccessResponse(dashboardService.getProcessInspectionAnalysis(startDate, endDate)),
+                HttpStatus.OK
+        );
+    }
+
     @GetMapping("/sleeper-powise-monthly-analysis")
     public ResponseEntity<Object> getPoWiseMonthlyAnalysis(
             @RequestParam(required = false) String plantId,
