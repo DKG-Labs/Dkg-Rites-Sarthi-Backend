@@ -1668,4 +1668,119 @@ ORDER BY defect_count DESC
     List<Object[]> getFinalInspectionReport(
             @Param("fromDate") LocalDate fromDate,
             @Param("toDate") LocalDate toDate);
+
+    /**
+     * Vendor wise monthly defect breakup: sleepers rejected on the IC per call, one defect column each (a sleeper is
+     * counted once, in the first matching column). Columns: call_no, dimension/toe gauge, end damage/crack,
+     * honeycomb/surface defect, missing/broken dowel, insert sink/tilt, SBT, NFTC, MR, MF, any other.
+     */
+    @Query(value = """
+            SELECT t.call_no,
+                   COUNT(DISTINCT CASE WHEN t.grp = 1 THEN t.sk END),
+                   COUNT(DISTINCT CASE WHEN t.grp = 2 THEN t.sk END),
+                   COUNT(DISTINCT CASE WHEN t.grp = 3 THEN t.sk END),
+                   COUNT(DISTINCT CASE WHEN t.grp = 4 THEN t.sk END),
+                   COUNT(DISTINCT CASE WHEN t.grp = 5 THEN t.sk END),
+                   COUNT(DISTINCT CASE WHEN t.grp = 6 THEN t.sk END),
+                   COUNT(DISTINCT CASE WHEN t.grp = 7 THEN t.sk END),
+                   COUNT(DISTINCT CASE WHEN t.grp = 9 THEN t.sk END),
+                   COUNT(DISTINCT CASE WHEN t.grp = 10 THEN t.sk END),
+                   COUNT(DISTINCT CASE WHEN t.grp = 8 THEN t.sk END)
+            FROM (
+                SELECT TRIM(ibs.call_no) AS call_no,
+                       CONCAT(CONVERT(TRIM(ibs.batch_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci, '|',
+                              CONVERT(COALESCE(frs.sleeper_code, CAST(frs.sleeper_id AS CHAR)) USING utf8mb4) COLLATE utf8mb4_unicode_ci) AS sk,
+                       CASE
+                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%moment of resistance%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%resistance%' THEN 9
+                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%moment of failure%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%modulus of failure%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%failure%' THEN 10
+                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%sbt%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%static bend%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%rupture%' THEN 6
+                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%nftc%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%ftc%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%track circuit%' THEN 7
+                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%dowel%' THEN 4
+                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%end damage%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%crack%' THEN 2
+                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%honey%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%surface%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%void%' THEN 3
+                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%dimension%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%rail seat%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%gauge%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%toe%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%length%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%width%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%height%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%depth%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%slope%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%twist%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%camber%' THEN 1
+                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%insert%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%sink%'
+                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%tilt%' THEN 5
+                         ELSE 8
+                       END AS grp
+                FROM final_call_rejected_sleepers frs
+                JOIN ie_batch_summary ibs ON ibs.id = frs.batch_id
+                WHERE TRIM(ibs.call_no) IN (:callNos)
+            ) t
+            GROUP BY t.call_no
+            """, nativeQuery = true)
+    List<Object[]> getIcDefectBreakupByCalls(@Param("callNos") java.util.Collection<String> callNos);
+
+    /**
+     * Process inspection (demoulding) report: every demoulding inspection in the range with its rejected-sleeper count.
+     * Columns: id, batch_no, bench_no (ticked benches/gangs, comma separated), plant_id, casting_date, sleeper_type,
+     * inspection day, rejected (sleepers with a visual or dimensional reason).
+     * The date filter is written so an index on inspection_date / created_date can be used (no function on the column).
+     */
+    @Query(value = """
+            SELECT di.id, TRIM(di.batch_no), di.bench_no, di.plant_id, di.casting_date, di.sleeper_type, di.insp_day,
+                   COUNT(d.id) AS rejected
+            FROM (
+                SELECT id, batch_no, bench_no, plant_id, casting_date, sleeper_type, inspection_date AS insp_day
+                FROM demoulding_inspection
+                WHERE inspection_date BETWEEN :fromDate AND :toDate
+                UNION ALL
+                SELECT id, batch_no, bench_no, plant_id, casting_date, sleeper_type, DATE(created_date) AS insp_day
+                FROM demoulding_inspection
+                WHERE inspection_date IS NULL AND created_date >= :fromTs AND created_date < :toTs
+            ) di
+            LEFT JOIN demoulding_defective_sleepers d
+                   ON d.inspection_id = di.id
+                  AND (TRIM(COALESCE(d.visual_reason, '')) <> '' OR TRIM(COALESCE(d.dim_reason, '')) <> '')
+            GROUP BY di.id, di.batch_no, di.bench_no, di.plant_id, di.casting_date, di.sleeper_type, di.insp_day
+            """, nativeQuery = true)
+    List<Object[]> getDemouldingInspectionsInRange(@Param("fromDate") LocalDate fromDate,
+                                                   @Param("toDate") LocalDate toDate,
+                                                   @Param("fromTs") java.time.LocalDateTime fromTs,
+                                                   @Param("toTs") java.time.LocalDateTime toTs);
+
+    /**
+     * Declared sleepers per bench group (stress plants) and per gang (long-line plants) of the batches cast in the
+     * range (a date range instead of a long batch-number list, so the casting_date index is used),
+     * from the declared total on the bench / gang (no per-sleeper rows are read).
+     * Columns: declaration id, batch_number, plant_id, casting_date, kind ('B' bench / 'G' gang), unit id,
+     * bench_no, gang_from, gang_to, gang_no, sleeper_type, sleepers.
+     */
+    @Query(value = """
+            SELECT pd.id, TRIM(pd.batch_number), pd.plant_id, pd.casting_date, 'B', bg.id,
+                   bg.bench_no, NULL, NULL, NULL, bg.sleeper_type, COALESCE(bg.total_sleepers, 0)
+            FROM production_declaration pd
+            JOIN production_stress_chamber ch ON ch.declaration_id = pd.id
+            JOIN production_bench_group bg ON bg.chamber_id = ch.id
+            WHERE pd.casting_date BETWEEN :castFrom AND :castTo
+            UNION ALL
+            SELECT pd.id, TRIM(pd.batch_number), pd.plant_id, pd.casting_date, 'G', g.id,
+                   NULL, g.gang_from, g.gang_to, g.gang_no, g.sleeper_type, COALESCE(g.total_sleepers, 0)
+            FROM production_declaration pd
+            JOIN production_longline_gang g ON g.declaration_id = pd.id
+            WHERE pd.casting_date BETWEEN :castFrom AND :castTo
+            """, nativeQuery = true)
+    List<Object[]> getDeclaredSleepersByBenchForBatches(@Param("castFrom") LocalDate castFrom,
+                                                        @Param("castTo") LocalDate castTo);
 }

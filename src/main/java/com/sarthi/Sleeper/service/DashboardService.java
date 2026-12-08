@@ -105,4 +105,10 @@ public interface DashboardService {
     default java.util.Map<String, Object> getSleeperDashboardSummary(String vendor, String zone) {
         return getSleeperDashboardSummary(vendor, zone, null, null);
     }
+
+    /** Vendor wise monthly defect breakup (closed ICs in the range): one row per plant. */
+    List<java.util.Map<String, Object>> getVendorDefectBreakup(String startDate, String endDate);
+
+    /** Monthly Analysis of Units – Process Inspection (demoulding): FY-to-date and selected period, one row per plant. */
+    List<java.util.Map<String, Object>> getProcessInspectionAnalysis(String startDate, String endDate);
 }
