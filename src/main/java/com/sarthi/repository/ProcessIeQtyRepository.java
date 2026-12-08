@@ -256,14 +256,7 @@ FROM (
         inspection_call_no,
         created_by,
 
-        LEAST(
-            SUM(COALESCE(shearing_accepted,0)),
-            SUM(COALESCE(turning_accepted,0)),
-            SUM(COALESCE(mpi_accepted,0)),
-            SUM(COALESCE(forging_accepted,0)),
-            SUM(COALESCE(quenching_accepted,0)),
-            SUM(COALESCE(tempering_accepted,0))
-        ) AS accepted_qty,
+        SUM(GREATEST(0, COALESCE(shearing_manufactured,0) - COALESCE(total_rejected,0))) AS accepted_qty,
 
         SUM(COALESCE(total_rejected,0)) AS rejected_qty
 
@@ -323,16 +316,7 @@ FROM (
         inspection_call_no,
         created_by,
 
-        SUM(
-            GREATEST(
-                COALESCE(shearing_accepted,0),
-                COALESCE(turning_accepted,0),
-                COALESCE(mpi_accepted,0),
-                COALESCE(forging_accepted,0),
-                COALESCE(quenching_accepted,0),
-                COALESCE(tempering_accepted,0)
-            )
-        ) AS accepted_qty,
+        SUM(GREATEST(0, COALESCE(shearing_manufactured,0) - COALESCE(total_rejected,0))) AS accepted_qty,
 
         SUM(COALESCE(total_rejected,0)) AS rejected_qty
 

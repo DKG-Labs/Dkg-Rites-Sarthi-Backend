@@ -1131,7 +1131,7 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
                             WHERE r.inspection_call_no = ic.ic_number OR r.inspection_call_no = icd.certificate_no
                         )
                         WHEN ic.ic_number LIKE '%EP%' THEN (
-                            SELECT NULLIF(SUM(COALESCE(p.total_accepted, p.tempering_accepted, 0)), 0)
+                            SELECT NULLIF(SUM(GREATEST(0, COALESCE(p.shearing_manufactured, 0) - COALESCE(p.total_rejected, 0))), 0)
                             FROM process_line_final_result p
                             WHERE p.inspection_call_no = ic.ic_number OR p.inspection_call_no = icd.certificate_no
                         )

@@ -707,24 +707,50 @@ ORDER BY ies.employee_code
             DATE_FORMAT(CURRENT_DATE(), '%d.%m.%Y')
         ) AS date,
 
-        (
-            SELECT COUNT(DISTINCT sfr_inst.id) + 1
-            FROM sleeper_final_result sfr_inst
-            JOIN sleeper_inspection_call sic_inst ON sic_inst.call_no COLLATE utf8mb4_unicode_ci = sfr_inst.call_number COLLATE utf8mb4_unicode_ci
-            WHERE sic_inst.po_no COLLATE utf8mb4_unicode_ci = sic.po_no COLLATE utf8mb4_unicode_ci
-              AND LPAD(TRIM(COALESCE(sic_inst.sr_no, sfr_inst.sr_no)), 3, '0') COLLATE utf8mb4_unicode_ci = LPAD(SUBSTRING_INDEX(TRIM(sic.sr_no), '/', -1), 3, '0') COLLATE utf8mb4_unicode_ci
-              AND sic_inst.id < sic.id
-        ) AS offeredInstallmentNumber,
+        /*
+         * Installment numbers per PO (all serials), in raise order (docs/IC_Installment_Number_Plan.md):
+         * Offered = non-withdrawn calls up to this one (NULL = "–" when this call is withdrawn);
+         * Passed  = accepted (total_accepted > 0), non-cancelled, non-withdrawn calls up to this one,
+         *           only when this call itself is such a call (else NULL = "–").
+         * Withdrawn / cancelled = latest sleeper_workflow_transaction status / action.
+         */
+        CASE WHEN COALESCE((SELECT UPPER(CONCAT(COALESCE(w.status, ''), ' ', COALESCE(w.action, '')))
+                            FROM sleeper_workflow_transaction w
+                            WHERE w.request_id COLLATE utf8mb4_unicode_ci = sic.call_no COLLATE utf8mb4_unicode_ci
+                            ORDER BY w.workflow_transition_id DESC LIMIT 1), '') LIKE '%WITHDRAW%'
+             THEN NULL
+             ELSE (
+                SELECT COUNT(*)
+                FROM sleeper_inspection_call si
+                WHERE si.po_no COLLATE utf8mb4_unicode_ci = sic.po_no COLLATE utf8mb4_unicode_ci
+                  AND si.id <= sic.id
+                  AND COALESCE((SELECT UPPER(CONCAT(COALESCE(w.status, ''), ' ', COALESCE(w.action, '')))
+                                FROM sleeper_workflow_transaction w
+                                WHERE w.request_id COLLATE utf8mb4_unicode_ci = si.call_no COLLATE utf8mb4_unicode_ci
+                                ORDER BY w.workflow_transition_id DESC LIMIT 1), '') NOT LIKE '%WITHDRAW%'
+             )
+        END AS offeredInstallmentNumber,
 
-        (
-            SELECT COUNT(DISTINCT sfr_inst.id) + 1
-            FROM sleeper_final_result sfr_inst
-            JOIN sleeper_inspection_call sic_inst ON sic_inst.call_no COLLATE utf8mb4_unicode_ci = sfr_inst.call_number COLLATE utf8mb4_unicode_ci
-            WHERE sic_inst.po_no COLLATE utf8mb4_unicode_ci = sic.po_no COLLATE utf8mb4_unicode_ci
-              AND LPAD(TRIM(COALESCE(sic_inst.sr_no, sfr_inst.sr_no)), 3, '0') COLLATE utf8mb4_unicode_ci = LPAD(SUBSTRING_INDEX(TRIM(sic.sr_no), '/', -1), 3, '0') COLLATE utf8mb4_unicode_ci
-              AND COALESCE(sfr_inst.total_accepted, 0) > 0
-              AND sic_inst.id < sic.id
-        ) AS passedInstallmentNumber,
+        CASE WHEN COALESCE((SELECT SUM(COALESCE(sfr.total_accepted, 0)) FROM sleeper_final_result sfr
+                            WHERE sfr.call_number COLLATE utf8mb4_unicode_ci = sic.call_no COLLATE utf8mb4_unicode_ci), 0) > 0
+              AND COALESCE((SELECT UPPER(CONCAT(COALESCE(w.status, ''), ' ', COALESCE(w.action, '')))
+                            FROM sleeper_workflow_transaction w
+                            WHERE w.request_id COLLATE utf8mb4_unicode_ci = sic.call_no COLLATE utf8mb4_unicode_ci
+                            ORDER BY w.workflow_transition_id DESC LIMIT 1), '') NOT REGEXP 'WITHDRAW|CANCEL'
+             THEN (
+                SELECT COUNT(*)
+                FROM sleeper_inspection_call si
+                WHERE si.po_no COLLATE utf8mb4_unicode_ci = sic.po_no COLLATE utf8mb4_unicode_ci
+                  AND si.id <= sic.id
+                  AND COALESCE((SELECT SUM(COALESCE(sfr.total_accepted, 0)) FROM sleeper_final_result sfr
+                                WHERE sfr.call_number COLLATE utf8mb4_unicode_ci = si.call_no COLLATE utf8mb4_unicode_ci), 0) > 0
+                  AND COALESCE((SELECT UPPER(CONCAT(COALESCE(w.status, ''), ' ', COALESCE(w.action, '')))
+                                FROM sleeper_workflow_transaction w
+                                WHERE w.request_id COLLATE utf8mb4_unicode_ci = si.call_no COLLATE utf8mb4_unicode_ci
+                                ORDER BY w.workflow_transition_id DESC LIMIT 1), '') NOT REGEXP 'WITHDRAW|CANCEL'
+             )
+             ELSE NULL
+        END AS passedInstallmentNumber,
 
         COALESCE(
             (

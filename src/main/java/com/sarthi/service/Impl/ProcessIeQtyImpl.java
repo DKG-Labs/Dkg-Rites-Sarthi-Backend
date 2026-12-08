@@ -259,6 +259,13 @@ public class ProcessIeQtyImpl implements ProcessIeQtyService {
                                                 if (!rmCallCandidates.contains(rmIc)) {
                                                         rmCallCandidates.add(rmIc);
                                                 }
+                                                // RM IC is stored as certificate no. ("N/ER-1022260003/HIRDE"); RM results use the
+                                                // call no. ("ER-1022260003"), so add that part too (same as the RM-call branch below)
+                                                for (String part : rmIc.split("/")) {
+                                                        if (part.contains("-") && !rmCallCandidates.contains(part.trim())) {
+                                                                rmCallCandidates.add(part.trim());
+                                                        }
+                                                }
                                         }
                                         if (pid.getRmIcId() != null) {
                                                 rmIcId = pid.getRmIcId();

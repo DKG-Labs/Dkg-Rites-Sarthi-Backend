@@ -41,4 +41,10 @@ public interface CallValueService {
      */
     String guardManualAssignment(String product, String callNo, Collection<Integer> ieUserIds,
                                  Boolean overrideConfirmed, Integer actionByUserId);
+
+    /**
+     * Runs the action (the workflow start / auto-forward) while the Rail Pad call being raised is not yet saved,
+     * so its value is read from this object instead of rail_inspection_call.
+     */
+    void withPendingRailPadCall(com.sarthi.SRailPad.entity.inspectionCall.RailInspectionCall call, Runnable action);
 }

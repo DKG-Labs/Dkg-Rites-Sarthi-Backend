@@ -172,13 +172,13 @@ public class ProductionStatusRepository {
             WHERE COALESCE(ie.ic_dt, ibs.ibs_dt) < :toNext
             """;
 
-    /** ERC production: tempering accepted per lot date (IE tempering entry), cancelled calls excluded. */
+    /** ERC production: shearing manufactured - rejected per lot date (IE tempering entry), cancelled calls excluded. */
     private static final String ERC_PRODUCTION = """
             SELECT COALESCE(p.date_of_inspection, DATE(CONVERT_TZ(p.created_at, '+00:00', '+05:30'))) AS d, 'Production' AS entry,
                    ic.place_of_inspection AS plant_key, ic.po_no AS po_no,
                    COALESCE(NULLIF(TRIM(ic.erc_type), ''), '-') AS product_type, NULL AS drawing_no,
                    CONVERT(NULLIF(TRIM(p.shift), '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS shift,
-                   SUM(COALESCE(p.tempering_accepted, 0)) AS produced, 0 AS accepted, NULL AS ic_no
+                   SUM(GREATEST(0, COALESCE(p.shearing_manufactured, 0) - COALESCE(p.total_rejected, 0))) AS produced, 0 AS accepted, NULL AS ic_no
             FROM process_line_final_result p
             JOIN inspection_calls ic ON ic.ic_number = p.inspection_call_no
             WHERE COALESCE(p.date_of_inspection, DATE(CONVERT_TZ(p.created_at, '+00:00', '+05:30'))) <= :to
