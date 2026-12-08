@@ -1783,4 +1783,34 @@ ORDER BY defect_count DESC
             """, nativeQuery = true)
     List<Object[]> getDeclaredSleepersByBenchForBatches(@Param("castFrom") LocalDate castFrom,
                                                         @Param("castTo") LocalDate castTo);
+
+    /**
+     * Production declarations (batch ids) of a plant whose final IC is issued: the batch is on a call whose latest
+     * status is SEND_CALL_TO_IBS. The IC's batch (ie_batch_summary: plant_id + batch_no + date_casted) is matched to
+     * its declaration by plant + batch number + casting date, so a reused batch number does not match the wrong cast.
+     * plantId may be null (all plants).
+     */
+    @Query(value = """
+            SELECT DISTINCT pd.id
+            FROM ie_batch_summary ibs
+            INNER JOIN (
+                SELECT request_id, MAX(workflow_transition_id) AS max_id
+                FROM sleeper_workflow_transaction
+                WHERE workflow_id = 2
+                GROUP BY request_id
+            ) latest ON CONVERT(TRIM(ibs.call_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                      = CONVERT(TRIM(latest.request_id) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+            INNER JOIN sleeper_workflow_transaction swt ON swt.workflow_transition_id = latest.max_id
+            INNER JOIN production_declaration pd
+                    ON CONVERT(TRIM(pd.batch_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                     = CONVERT(TRIM(ibs.batch_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                   AND REPLACE(CONVERT(pd.plant_id USING utf8mb4) COLLATE utf8mb4_unicode_ci, ':', '')
+                     = REPLACE(CONVERT(ibs.plant_id USING utf8mb4) COLLATE utf8mb4_unicode_ci, ':', '')
+                   AND (ibs.date_casted IS NULL OR pd.casting_date = ibs.date_casted)
+            WHERE (UPPER(COALESCE(swt.status, '')) = 'SEND_CALL_TO_IBS' OR UPPER(COALESCE(swt.action, '')) = 'SEND_CALL_TO_IBS')
+              AND (:plantId IS NULL OR :plantId = ''
+                   OR REPLACE(CONVERT(ibs.plant_id USING utf8mb4) COLLATE utf8mb4_unicode_ci, ':', '')
+                    = REPLACE(CONVERT(:plantId USING utf8mb4) COLLATE utf8mb4_unicode_ci, ':', ''))
+            """, nativeQuery = true)
+    List<Long> findIcIssuedBatchIdsByPlant(@Param("plantId") String plantId);
 }
