@@ -79,13 +79,57 @@ public class CallValueServiceImpl implements CallValueService {
 
     @Override
     public CallValueInfoDto getCallValueInfo(String product, String callNo) {
-        BigDecimal value = getCallValue(product, callNo);
+        boolean covered = isRuleApplicable(product, callNo);
+        BigDecimal value = covered ? getCallValue(product, callNo) : null;
         List<CallValueInfoDto.MappedIe> ies = users(mappedIeUserIds(product, callNo)).stream()
                 .map(u -> new CallValueInfoDto.MappedIe(u.getUserId(), displayName(u), u.getEmployeeCode(),
                         u.getEmploymentType(), isRegular(u)))
                 .toList();
-        boolean high = value == null || value.compareTo(REGULAR_IE_LIMIT) >= 0;
+        boolean high = covered && (value == null || value.compareTo(REGULAR_IE_LIMIT) >= 0);
         return new CallValueInfoDto(value, REGULAR_IE_LIMIT, high, ies);
+    }
+
+    /** Rail Pad call being raised on this thread (not yet in rail_inspection_call); see withPendingRailPadCall. */
+    private static final ThreadLocal<RailInspectionCall> PENDING_RAIL_CALL = new ThreadLocal<>();
+
+    @Override
+    public void withPendingRailPadCall(RailInspectionCall call, Runnable action) {
+        PENDING_RAIL_CALL.set(call);
+        try {
+            action.run();
+        } finally {
+            PENDING_RAIL_CALL.remove();
+        }
+    }
+
+    /** The Rail Pad call by number: the one being raised on this thread, else from rail_inspection_call. */
+    private Optional<RailInspectionCall> railCall(String callNo) {
+        RailInspectionCall pending = PENDING_RAIL_CALL.get();
+        if (pending != null && callNo.equals(pending.getCallNo())) return Optional.of(pending);
+        return railInspectionCallRepository.findByCallNo(callNo);
+    }
+
+    /**
+     * The ₹50 lakh rule covers only ERC Raw Material (ER) and Final (EF) and Rail Pad Final (RPF).
+     * Process calls (ERC EP, Rail Pad RPP) and all Sleeper calls are never parked or warned.
+     */
+    private boolean isRuleApplicable(String product, String callNo) {
+        if (product == null || callNo == null || callNo.isBlank()) return false;
+        String no = callNo.trim();
+        try {
+            return switch (product) {
+                case PRODUCT_ERC -> inspectionCallRepository.findByIcNumber(no)
+                        .map(ic -> !"Process".equalsIgnoreCase(trim(ic.getTypeOfCall())))
+                        .orElse(false);
+                case PRODUCT_RAIL_PAD -> railCall(no)
+                        .map(c -> "FINAL".equalsIgnoreCase(trim(c.getCallType())))
+                        .orElse(false);
+                default -> false;
+            };
+        } catch (Exception e) {
+            log.warn("Call value rule check failed for {} {}: {}", product, callNo, e.getMessage());
+            return false;
+        }
     }
 
     /** IEs the call is mapped to: ERC Process → all Process IEs of the POI; ERC RM/Final → POI IEs; Sleeper / Rail Pad → plant Main IE. */
@@ -150,11 +194,42 @@ public class CallValueServiceImpl implements CallValueService {
         }
     }
 
+    /** Offered qty in the PO item's unit: Nos, or MT when the PO item is in MT (rate per MT). */
     private BigDecimal ercValue(String callNo) {
         InspectionCall ic = inspectionCallRepository.findByIcNumber(callNo).orElse(null);
         if (ic == null) return null;
-        BigDecimal qty = ercOfferedQty(ic);
-        return value(qty, findPoItem(ic.getPoNo(), ic.getPoSerialNo()));
+        PoItem item = findPoItem(ic.getPoNo(), ic.getPoSerialNo());
+        BigDecimal qty = isMt(item) ? ercOfferedMt(ic) : ercOfferedQty(ic);
+        return value(qty, item);
+    }
+
+    /** RM: offered MT of the heats; Process / Final: offered Nos x kg per ERC / 1000. */
+    private BigDecimal ercOfferedMt(InspectionCall ic) {
+        if (!"Process".equalsIgnoreCase(trim(ic.getTypeOfCall())) && !"Final".equalsIgnoreCase(trim(ic.getTypeOfCall()))) {
+            BigDecimal mt = rmInspectionDetailsRepository.findByIcId(ic.getId())
+                    .map(rm -> rm.getTotalOfferedQtyMt()).orElse(null);
+            if (positive(mt) != null) return mt;
+        }
+        BigDecimal nos = ercOfferedQty(ic);
+        return nos == null ? null
+                : nos.multiply(ercKgPerPiece(ic.getErcType())).divide(BigDecimal.valueOf(1000), 3, RoundingMode.HALF_UP);
+    }
+
+    /** kg per ERC (same factors as the RM call form): MK-III 0.91, J-type 0.915, else MK-V 1.14. */
+    private static BigDecimal ercKgPerPiece(String ercType) {
+        String t = ercType == null ? "" : ercType.toUpperCase();
+        if (t.contains("III")) return new BigDecimal("0.91");
+        if (t.contains("J")) return new BigDecimal("0.915");
+        return new BigDecimal("1.14");
+    }
+
+    private static boolean isMt(PoItem item) {
+        String u = item == null || item.getUom() == null ? "" : item.getUom().trim().toUpperCase();
+        return u.equals("MT") || u.startsWith("MT.") || u.equals("MTS") || u.equals("MTS.") || u.contains("METRIC") || u.contains("TONNE");
+    }
+
+    private static String trim(String s) {
+        return s == null ? "" : s.trim();
     }
 
     /** RM: ERC equivalent (Nos; MT alone cannot be valued). Process: sum of offered. Final: total offered. */
@@ -184,7 +259,7 @@ public class CallValueServiceImpl implements CallValueService {
 
     /** Rail Pad: pieces, or number of sets when the PO item is in Sets (rate is per set). */
     private BigDecimal railPadValue(String callNo) {
-        RailInspectionCall call = railInspectionCallRepository.findByCallNo(callNo).orElse(null);
+        RailInspectionCall call = railCall(callNo).orElse(null);
         if (call == null) return null;
         PoItem item = findPoItem(call.getPoNo(), call.getPoSr());
         boolean sets = item != null && item.getUom() != null && item.getUom().trim().toUpperCase().startsWith("SET");
@@ -255,6 +330,9 @@ public class CallValueServiceImpl implements CallValueService {
 
     @Override
     public AssignmentDecision checkAutoAssignment(String product, String callNo, Collection<Integer> mappedIeUserIds) {
+        if (!isRuleApplicable(product, callNo)) {
+            return new AssignmentDecision(null, null);
+        }
         BigDecimal value = getCallValue(product, callNo);
         if (value == null) {
             return new AssignmentDecision(null,
@@ -279,7 +357,7 @@ public class CallValueServiceImpl implements CallValueService {
     @Override
     public String manualAssignmentWarning(String product, String callNo, Integer ieUserId) {
         UserMaster ie = ieUserId == null ? null : userMasterRepository.findById(ieUserId).orElse(null);
-        if (ie == null || isRegular(ie)) return null;
+        if (ie == null || isRegular(ie) || !isRuleApplicable(product, callNo)) return null;
         BigDecimal value = getCallValue(product, callNo);
         if (value != null && value.compareTo(REGULAR_IE_LIMIT) < 0) return null;
         String amount = value == null ? "of unknown value" : rupees(value) + " (incl. GST)";

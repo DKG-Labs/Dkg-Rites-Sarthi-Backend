@@ -46,6 +46,8 @@ public class RailInspectionCallServiceImpl implements RailInspectionCallService 
     private final com.sarthi.SRailPad.repository.RailPoiIeMappingRepository railPoiIeMappingRepository;
     private final com.sarthi.SRailPad.repository.inspectionCall.RailInspectionCallAuditRepository railInspectionCallAuditRepository;
     private final com.sarthi.SRailPad.service.RailWorkflowService railWorkflowService;
+    private final com.sarthi.callvalue.service.CallValueService callValueService;
+    private final com.sarthi.installment.service.InstallmentNumberService installmentNumberService;
     private final com.sarthi.repository.SarthiIbsPoiMappingRepository ibsPoiMappingRepository;
     private final com.sarthi.SRailPad.repository.inspectionCall.RailWithdrawnProcessCallRepository railWithdrawnProcessCallRepository;
     private final com.sarthi.SRailPad.repository.inspectionCall.RailWithdrawnFinalCallRepository railWithdrawnFinalCallRepository;
@@ -203,16 +205,18 @@ public class RailInspectionCallServiceImpl implements RailInspectionCallService 
             }
         }
 
-        // Validate and initiate workflow BEFORE persisting to database
-        railWorkflowService.initiateWorkflow(
-                generatedCallNo,
+        // Validate and initiate workflow BEFORE persisting to database.
+        // The call is not saved yet, so the call value rule (auto-forward) reads its qty / PO from this object.
+        final String callNoForWorkflow = generatedCallNo;
+        callValueService.withPendingRailPadCall(call, () -> railWorkflowService.initiateWorkflow(
+                callNoForWorkflow,
                 0L, // moduleId
                 2L, // workflowId
                 call.getCreatedBy(),
                 call.getVendorCode(),
                 call.getPlantId(),
                 null // shift
-        );
+        ));
 
         if (call.getRemarks() != null && !call.getRemarks().isBlank()) {
             try {
@@ -1371,8 +1375,10 @@ public class RailInspectionCallServiceImpl implements RailInspectionCallService 
         dto.setCertificateDate(LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")));
         dto.setCertificateNo(certificateNo);
         dto.setRegion(regionName);
-        dto.setOfferedInsttNo("");
-        dto.setPassedInsttNo("");
+        // Offered / Passed installment no. per PO + stage (Process / Final); an IE edit on the IC still overrides it
+        com.sarthi.installment.dto.InstallmentNumbers installments = installmentNumberService.forRailPadCall(call.getCallNo());
+        dto.setOfferedInsttNo(installments != null ? installments.offered() : "");
+        dto.setPassedInsttNo(installments != null ? installments.passed() : "");
         dto.setContractorName(contractorDisplay);
         dto.setManufacturer(placeOfInspectionDisplay);
         dto.setConsigneeManufacturer(placeOfInspectionDisplay);

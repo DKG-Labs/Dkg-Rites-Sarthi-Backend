@@ -680,11 +680,11 @@ public interface ProcessLineFinalResultRepository extends JpaRepository<ProcessL
     /**
      * RB dashboard – process accepted / rejected for a date range. Same rule as the ERC monthly report:
      * calls with status SEND_CALL_TO_IBS whose process IC (latest process_ic_edit, matched by call no.) is dated in
-     * the range; accepted = tempering accepted only. No fallback to other dates or accepted fields.
+     * the range; accepted = shearing manufactured - rejected (same as the process IC). No fallback to other dates or accepted fields.
      */
     @Query(value = """
                 SELECT
-                    SUM(COALESCE(p.tempering_accepted, 0)),
+                    SUM(GREATEST(0, COALESCE(p.shearing_manufactured, 0) - COALESCE(p.total_rejected, 0))),
                     SUM(COALESCE(p.total_rejected, 0))
                 FROM inspection_calls ic
                 INNER JOIN process_line_final_result p ON p.inspection_call_no = ic.ic_number
@@ -710,7 +710,7 @@ public interface ProcessLineFinalResultRepository extends JpaRepository<ProcessL
 
     @Query(value = """
                 SELECT
-                    SUM(COALESCE(p.tempering_accepted, 0)),
+                    SUM(GREATEST(0, COALESCE(p.shearing_manufactured, 0) - COALESCE(p.total_rejected, 0))),
                     SUM(COALESCE(p.total_rejected, 0))
                 FROM inspection_calls ic
                 INNER JOIN process_line_final_result p ON p.inspection_call_no = ic.ic_number
@@ -781,7 +781,7 @@ public interface ProcessLineFinalResultRepository extends JpaRepository<ProcessL
                 SELECT
                     ic.company_name AS manufacture,
                     SUM(COALESCE(p.shearing_manufactured, 0)) AS totalInspected,
-                    SUM(COALESCE(p.tempering_accepted, 0)) AS totalAccepted,
+                    SUM(GREATEST(0, COALESCE(p.shearing_manufactured, 0) - COALESCE(p.total_rejected, 0))) AS totalAccepted,
                     SUM(COALESCE(p.total_rejected, 0)) AS totalRejected
                 FROM process_line_final_result p
                 JOIN inspection_calls ic ON ic.ic_number = p.inspection_call_no
@@ -1247,18 +1247,18 @@ public interface ProcessLineFinalResultRepository extends JpaRepository<ProcessL
 """, nativeQuery = true)
     List<Object[]> getProcessCompletedInspectionCalls(@Param("callNumbers") java.util.Collection<String> callNumbers);
 
-    /** Bulk fetch: SUM(tempering_accepted) per inspection_call_no for a list of Process call numbers */
+    /** Bulk fetch: SUM(shearing_manufactured - total_rejected) per inspection_call_no for a list of Process call numbers */
     @Query(value = """
-        SELECT p.inspection_call_no, COALESCE(SUM(p.tempering_accepted), 0)
+        SELECT p.inspection_call_no, COALESCE(SUM(GREATEST(0, COALESCE(p.shearing_manufactured, 0) - COALESCE(p.total_rejected, 0))), 0)
         FROM process_line_final_result p
         WHERE p.inspection_call_no IN :icNumbers
         GROUP BY p.inspection_call_no
         """, nativeQuery = true)
     List<Object[]> sumAcceptedQtyByIcNumbers(@Param("icNumbers") List<String> icNumbers);
 
-    /** Fetch SUM(tempering_accepted) for a given lotNumber and heatNumber */
+    /** Fetch SUM(shearing_manufactured - total_rejected) for a given lotNumber and heatNumber */
     @Query(value = """
-        SELECT COALESCE(SUM(p.tempering_accepted), 0)
+        SELECT COALESCE(SUM(GREATEST(0, COALESCE(p.shearing_manufactured, 0) - COALESCE(p.total_rejected, 0))), 0)
         FROM process_line_final_result p
         WHERE TRIM(p.lot_number) = TRIM(:lotNumber)
           AND (TRIM(p.heat_number) = TRIM(:heatNo) OR :heatNo IS NULL OR :heatNo = '')
@@ -1324,11 +1324,13 @@ public interface ProcessLineFinalResultRepository extends JpaRepository<ProcessL
         WHERE p.inspection_call_no IN :callNos
           AND (
             (REPLACE(p.heat_number, ' ', '') = REPLACE(:heatNo, ' ', '') OR TRIM(p.heat_number) = TRIM(:heatNo))
-            OR EXISTS (
+            -- lot fallback only for rows saved without a heat: a lot offered from several heats
+            -- (same lot no.) must not count its shifts under every heat
+            OR ((p.heat_number IS NULL OR TRIM(p.heat_number) = '') AND EXISTS (
                 SELECT 1 FROM process_inspection_details pid
                 WHERE pid.heat_number = :heatNo
                   AND (REPLACE(pid.lot_number, ' ', '') = REPLACE(p.lot_number, ' ', '') OR TRIM(pid.lot_number) = TRIM(p.lot_number))
-            )
+            ))
           )
     """, nativeQuery = true)
     List<Object[]> sumProcessQtyByCallNosAndHeatNo(

@@ -95,6 +95,9 @@ public class CertificateServiceImpl implements CertificateService {
     private InspectionCallRepository inspectionCallRepository;
 
     @Autowired
+    private com.sarthi.installment.service.InstallmentNumberService installmentNumberService;
+
+    @Autowired
     private RmInspectionDetailsRepository rmInspectionDetailsRepository;
 
     @Autowired
@@ -327,8 +330,7 @@ public class CertificateServiceImpl implements CertificateService {
         }
 
         // 7. Load Sections Pre-calculated
-        calculateOfferedInstallment(inspectionCall.getPoNo());
-        calculatePassedInstallment(inspectionCall.getPoNo());
+        com.sarthi.installment.dto.InstallmentNumbers installments = installmentNumbers(inspectionCall);
 
         List<LocalDate> visitDates = getVisitDates(effectiveCallNo);
         if (visitDates.isEmpty() && !effectiveCallNo.equals(inspectionCall.getIcNumber())) {
@@ -339,8 +341,8 @@ public class CertificateServiceImpl implements CertificateService {
         RawMaterialCertificateDto dto = RawMaterialCertificateDto.builder()
                 .certificateNo(generateCertificateNumber(inspectionCall))
                 .certificateDate(formatDate(LocalDate.now()))
-                .offeredInstNo(calculateOfferedInstallment(inspectionCall.getPoNo()))
-                .passedInstNo(calculatePassedInstallment(inspectionCall.getPoNo()))
+                .offeredInstNo(installments.offered())
+                .passedInstNo(installments.passed())
                 .contractor(buildContractorInfo(poHeader, inspectionCall))
                 .manufacturer(buildManufacturerInfo(heatQuantities))
                 .placeOfInspection(buildPlaceOfInspection(inspectionCall))
@@ -659,27 +661,13 @@ public class CertificateServiceImpl implements CertificateService {
     }
 
     /**
-     * Calculate Offered Installment Number
-     * Count of all inspection calls for this PO
+     * Offered / Passed installment numbers of this call: per PO + stage in raise order
+     * (docs/IC_Installment_Number_Plan.md). Blank when the call is not found; an IE edit still overrides it.
      */
-    private String calculateOfferedInstallment(String poNo) {
-        long start = System.currentTimeMillis();
-        long count = inspectionCallRepository.countByPoNo(poNo);
-        long end = System.currentTimeMillis();
-        logger.info("countByPoNo for {} took {} ms", poNo, (end - start));
-        return String.valueOf(count);
-    }
-
-    /**
-     * Calculate Passed Installment Number
-     * Count of accepted ICs for this PO
-     */
-    private String calculatePassedInstallment(String poNo) {
-        long start = System.currentTimeMillis();
-        long count = inspectionCallRepository.countByPoNoAndStatusIn(poNo, List.of("ACCEPTED", "COMPLETED"));
-        long end = System.currentTimeMillis();
-        logger.info("countByPoNoAndStatusIn for {} took {} ms", poNo, (end - start));
-        return String.valueOf(count);
+    private com.sarthi.installment.dto.InstallmentNumbers installmentNumbers(InspectionCall inspectionCall) {
+        com.sarthi.installment.dto.InstallmentNumbers numbers =
+                installmentNumberService.forErcCall(inspectionCall.getIcNumber());
+        return numbers != null ? numbers : new com.sarthi.installment.dto.InstallmentNumbers("", "");
     }
 
     /**
@@ -1933,8 +1921,7 @@ public class CertificateServiceImpl implements CertificateService {
         }
 
         // 6. Load Sections Pre-calculated
-        calculateOfferedInstallment(inspectionCall.getPoNo());
-        calculatePassedInstallment(inspectionCall.getPoNo());
+        com.sarthi.installment.dto.InstallmentNumbers installments = installmentNumbers(inspectionCall);
 
         List<LocalDate> visitDates = lineFinalResults.stream()
                 .map(ProcessLineFinalResult::getDateOfInspection)
@@ -1946,8 +1933,8 @@ public class CertificateServiceImpl implements CertificateService {
         ProcessMaterialCertificateDto dto = ProcessMaterialCertificateDto.builder()
                 .certificateNo(generateCertificateNumber(inspectionCall))
                 .certificateDate(formatDate(LocalDate.now()))
-                .offeredInstNo(calculateOfferedInstallment(inspectionCall.getPoNo()))
-                .passedInstNo(calculatePassedInstallment(inspectionCall.getPoNo()))
+                .offeredInstNo(installments.offered())
+                .passedInstNo(installments.passed())
                 .contractor(buildContractorInfo(poHeader, inspectionCall))
                 // Manufacturer defaults to the place of inspection; the IE can edit it (saved edits win)
                 .manufacturer(buildPlaceOfInspection(inspectionCall))
@@ -2499,8 +2486,9 @@ public class CertificateServiceImpl implements CertificateService {
         // 5. Load Sections Pre-calculated
         String poNo = inspectionCall.getPoNo();
         long startInit = System.currentTimeMillis();
-        String offeredInst = calculateOfferedInstallment(poNo);
-        String passedInst = calculatePassedInstallment(poNo);
+        com.sarthi.installment.dto.InstallmentNumbers installments = installmentNumbers(inspectionCall);
+        String offeredInst = installments.offered();
+        String passedInst = installments.passed();
         long endInit = System.currentTimeMillis();
         logger.info("Calculated installments for {} in {} ms", poNo, (endInit - startInit));
 

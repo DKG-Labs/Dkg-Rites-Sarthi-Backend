@@ -2500,8 +2500,11 @@ public class reportsImpl implements reports {
                         basic.setPoSrNo(displayPoSrNo);
                         basic.setLotNumber(p.getLotNumber());
                         basic.setCreatedAt(p.getCreatedAt());
-                        basic.setTotalAcceptedQty(p.getTotalAccepted() != null ? p.getTotalAccepted() : 0);
-                        basic.setTotalRejectionQty(p.getTotalRejected() != null ? p.getTotalRejected() : 0);
+                        // accepted = shearing manufactured - rejected (same as the process IC)
+                        int shearingMfd = p.getShearingManufactured() != null ? p.getShearingManufactured() : 0;
+                        int shiftRejected = p.getTotalRejected() != null ? p.getTotalRejected() : 0;
+                        basic.setTotalAcceptedQty(Math.max(0, shearingMfd - shiftRejected));
+                        basic.setTotalRejectionQty(shiftRejected);
                         dto.setBasicDetails(basic);
 
                         // ================= PROCESS =================

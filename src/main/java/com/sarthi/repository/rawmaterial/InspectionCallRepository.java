@@ -709,7 +709,7 @@ public interface InspectionCallRepository extends JpaRepository<InspectionCall, 
                         LEFT JOIN (SELECT inspection_call_no, SUM(weight_accepted_mt) AS rm_acc
                                    FROM rm_heat_final_result GROUP BY inspection_call_no) cr
                                ON cr.inspection_call_no = ic.ic_number
-                        LEFT JOIN (SELECT inspection_call_no, SUM(COALESCE(total_accepted, tempering_accepted, 0)) AS proc_acc
+                        LEFT JOIN (SELECT inspection_call_no, SUM(GREATEST(0, COALESCE(shearing_manufactured, 0) - COALESCE(total_rejected, 0))) AS proc_acc
                                    FROM process_line_final_result GROUP BY inspection_call_no) cp
                                ON cp.inspection_call_no = ic.ic_number
                         LEFT JOIN (SELECT inspection_call_no, SUM(qty_now_passed) AS final_acc
@@ -1084,7 +1084,7 @@ Page<Object[]> fetchManufacturerSummary(
         FROM inspection_calls ic
         JOIN pincode_poi_mapping poi ON poi.poi_code = ic.place_of_inspection
         JOIN (SELECT inspection_call_no,
-                     SUM(COALESCE(tempering_accepted, 0)) AS accepted,
+                     SUM(GREATEST(0, COALESCE(shearing_manufactured, 0) - COALESCE(total_rejected, 0))) AS accepted,
                      SUM(COALESCE(total_rejected, 0))     AS rejected
               FROM process_line_final_result GROUP BY inspection_call_no) pl
           ON pl.inspection_call_no = ic.ic_number
@@ -1120,7 +1120,7 @@ Page<Object[]> fetchManufacturerSummary(
         FROM inspection_calls ic
         WHERE ic.ic_number LIKE 'EP%'
     ) c
-    JOIN (SELECT inspection_call_no, SUM(COALESCE(tempering_accepted, 0)) AS tempered
+    JOIN (SELECT inspection_call_no, SUM(GREATEST(0, COALESCE(shearing_manufactured, 0) - COALESCE(total_rejected, 0))) AS tempered
           FROM process_line_final_result GROUP BY inspection_call_no) l
       ON l.inspection_call_no = c.ic_number
     WHERE COALESCE(c.latest_status, '') NOT IN ('CANCELLED', 'WITHDRAW', 'WITHDRAWN', 'REJECTED')
@@ -1154,7 +1154,7 @@ Page<Object[]> fetchManufacturerSummary(
     FROM inspection_calls ic
     JOIN pincode_poi_mapping poi ON poi.poi_code = ic.place_of_inspection
     JOIN (SELECT inspection_call_no,
-                 SUM(COALESCE(tempering_accepted, 0) + COALESCE(total_rejected, 0)) AS inspected,
+                 SUM(COALESCE(shearing_manufactured, 0)) AS inspected,
                  SUM(COALESCE(total_rejected, 0))     AS rejected
           FROM process_line_final_result GROUP BY inspection_call_no) pl
       ON pl.inspection_call_no = ic.ic_number
@@ -2889,7 +2889,7 @@ LEFT JOIN (
                     SELECT
                         plfr.lot_number,
                         MAX(plfr.offered_qty) AS offeredQty,
-                        SUM(plfr.total_accepted) AS acceptedQty
+                        SUM(GREATEST(0, COALESCE(plfr.shearing_manufactured, 0) - COALESCE(plfr.total_rejected, 0))) AS acceptedQty
 
                     FROM process_line_final_result plfr
 
@@ -2946,7 +2946,7 @@ LEFT JOIN (
                     SELECT
                         plfr.lot_number,
                         MAX(plfr.offered_qty) AS offeredQty,
-                        SUM(plfr.total_accepted) AS acceptedQty,
+                        SUM(GREATEST(0, COALESCE(plfr.shearing_manufactured, 0) - COALESCE(plfr.total_rejected, 0))) AS acceptedQty,
                         SUM(plfr.total_rejected) AS rejectedQty
 
                     FROM process_line_final_result plfr
