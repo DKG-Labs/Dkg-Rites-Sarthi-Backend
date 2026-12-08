@@ -1607,7 +1607,8 @@ public class RailInspectionCallServiceImpl implements RailInspectionCallService 
                         calls = calls.stream()
                                 .filter(c -> sameText(c.getRailPadType(), railPadType))
                                 .filter(c -> isBlankText(plantId) || samePlant(c.getPlantId(), plantId))
-                                .filter(c -> sameText(c.getDrawingNo(), drawingNo))
+                                .filter(c -> isBlankText(drawingNo)
+                                        || com.sarthi.SRailPad.util.RailPadDrawingNo.same(c.getDrawingNo(), drawingNo))
                                 .toList();
                         calls.forEach(c -> merged.putIfAbsent(c.getId(), c));
                     }

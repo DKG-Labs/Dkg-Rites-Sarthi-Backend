@@ -1,6 +1,7 @@
 package com.sarthi.SRailPad.repository.inspectionCall;
 
 import com.sarthi.SRailPad.entity.inspectionCall.RailInspectionBatch;
+import com.sarthi.SRailPad.util.RailPadDrawingNo;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -16,13 +17,13 @@ public interface RailInspectionBatchRepository extends JpaRepository<RailInspect
 
     @Query("SELECT COALESCE(SUM(COALESCE(b.qtyToUse, b.quantity)), 0) FROM RailInspectionBatch b " +
            "WHERE b.batchNo = :batchNo " +
-           "AND (:drawingNo IS NULL OR :drawingNo = '' OR REPLACE(b.drawingNo, 'RDSO/', '') = REPLACE(:drawingNo, 'RDSO/', ''))")
+           "AND (:drawingNo IS NULL OR :drawingNo = '' OR " + RailPadDrawingNo.SQL_KEY_OF_BATCH + " = " + RailPadDrawingNo.SQL_KEY_OF_PARAM + ")")
     Integer findTotalOfferedByBatchAndDrawing(@Param("batchNo") String batchNo, @Param("drawingNo") String drawingNo);
 
     @Query("SELECT COALESCE(SUM(COALESCE(b.qtyToUse, b.quantity)), 0) FROM RailInspectionBatch b " +
            "JOIN b.lot l JOIN l.inspectionCall c " +
            "WHERE b.batchNo = :batchNo " +
-           "AND (:drawingNo IS NULL OR :drawingNo = '' OR REPLACE(b.drawingNo, 'RDSO/', '') = REPLACE(:drawingNo, 'RDSO/', '')) " +
+           "AND (:drawingNo IS NULL OR :drawingNo = '' OR " + RailPadDrawingNo.SQL_KEY_OF_BATCH + " = " + RailPadDrawingNo.SQL_KEY_OF_PARAM + ") " +
            "AND (:processIcNo IS NULL OR c.processIcNo LIKE CONCAT('%', :processIcNo, '%'))")
     Integer findTotalOfferedByBatchDrawingAndProcessIc(
             @Param("batchNo") String batchNo, 
