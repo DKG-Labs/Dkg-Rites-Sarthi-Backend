@@ -8,7 +8,7 @@ import com.sarthi.productionstatus.dto.ProductionStatusSummaryDTO;
 
 public interface ProductionStatusService {
 
-    /** Plant-wise produced / accepted (in range) and pending / eligible (running balance up to the To date). */
+    /** Plant-wise produced / accepted (in range) and pending / eligible (production - accepted, 1 April of the FY to the To date). */
     ProductionStatusSummaryDTO summary(String product, LocalDate from, LocalDate to, ProductionStatusFilterDTO filter);
 
     /** Date-wise production and Final IC rows of one plant with filters, search and paging. */

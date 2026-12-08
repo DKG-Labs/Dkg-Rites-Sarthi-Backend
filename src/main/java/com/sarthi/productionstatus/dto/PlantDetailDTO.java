@@ -4,7 +4,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Plant detail: KPIs for the filtered rows + running pending/eligible, one page of rows, and the filter options.
+ * Plant detail: KPIs for the filtered rows + pending/eligible for the current FY (1 April .. To date), one page of rows, and the filter options.
  */
 public record PlantDetailDTO(
         String product,

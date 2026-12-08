@@ -23,7 +23,8 @@ import lombok.RequiredArgsConstructor;
  * SQL (one query per product and entry type, no per-row lookups):
  * d, entry, plant_key, po_no, product_type, drawing_no, shift, produced, accepted, ic_no, rly (shift: production only).
  * Zone / type / drawing / search filters are applied in the service so one cached load serves every filter.
- * Rows are loaded up to the To date (history included) because pending is a running balance.
+ * Rows are loaded up to the To date (history included); the service keeps only the selected range
+ * (pending is now per period – the queries could later be limited to From..To for speed).
  * Plant keys drop the leading ':' so declarations (":3229/Sonipat") and results ("3229/Sonipat") match.
  * IC dates are converted to IST (DB in UTC); the call no. is read from the IC no. by pattern, never by position.
  * Older Rail Pad po_no is "PO/serial" - the serial is stripped before joining po_header.

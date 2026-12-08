@@ -1,6 +1,7 @@
 package com.sarthi.SRailPad.repository.inspectionCall;
 
 import com.sarthi.SRailPad.entity.inspectionCall.RailInspectionCall;
+import com.sarthi.SRailPad.util.RailPadDrawingNo;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -250,7 +251,8 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
         WHERE c.callType = 'PROCESS' 
           AND (:plantId IS NULL OR :plantId = '' OR REPLACE(c.plantId, ':', '') = REPLACE(:plantId, ':', ''))
           AND (:railPadType IS NULL OR :railPadType = '' OR UPPER(REPLACE(c.railPadType, ' ', '')) = UPPER(REPLACE(:railPadType, ' ', '')))
-          AND (:drawingNo IS NULL OR :drawingNo = '' OR d.drawingNo = :drawingNo)
+          AND (:drawingNo IS NULL OR :drawingNo = '' OR""" + " " + RailPadDrawingNo.SQL_KEY_OF_PROCESS_DETAIL + " = " + RailPadDrawingNo.SQL_KEY_OF_PARAM + """
+          )
           AND (:poNo IS NULL OR :poNo = '' OR c.poNo = :poNo OR c.poNo LIKE CONCAT(:poNo, '/%'))
           AND (:poSr IS NULL OR :poSr = '' OR c.poSr = :poSr OR LTRIM(RTRIM(c.poSr)) = LTRIM(RTRIM(:poSr)) OR c.poNo LIKE CONCAT('%/', :poSr) OR c.poNo LIKE CONCAT('%/0', :poSr) OR c.poNo LIKE CONCAT('%/00', :poSr))
     """)
@@ -262,7 +264,7 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
         @Param("poSr") String poSr
     );
 
-    @Query("SELECT c FROM RailInspectionCall c JOIN RailProcessCallDetails d ON d.inspectionCall.id = c.id WHERE c.callType = 'PROCESS' AND c.railPadType = :railPadType AND d.drawingNo = :drawingNo AND REPLACE(c.plantId, ':', '') = REPLACE(:plantId, ':', '')")
+    @Query("SELECT c FROM RailInspectionCall c JOIN RailProcessCallDetails d ON d.inspectionCall.id = c.id WHERE c.callType = 'PROCESS' AND c.railPadType = :railPadType AND " + RailPadDrawingNo.SQL_KEY_OF_PROCESS_DETAIL + " = " + RailPadDrawingNo.SQL_KEY_OF_PARAM + " AND REPLACE(c.plantId, ':', '') = REPLACE(:plantId, ':', '')")
     List<RailInspectionCall> findProcessCallsByTypeAndDrawingAndPlant(@Param("railPadType") String railPadType, @Param("drawingNo") String drawingNo, @Param("plantId") String plantId);
 
     /** IBS row of a cancelled / blocked Rail Pad call; the IBS filter goes between this and {@link #RAILPAD_CANCELLED_GROUP_BY}. */

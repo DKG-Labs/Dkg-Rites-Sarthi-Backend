@@ -46,7 +46,8 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Production Status report. Rules (SRS + decisions 05/12/2026): all qty in Nos.; production = IE-verified
- * (ERC: tempering accepted); accepted = Final IC only; pending = running balance up to the To date, never below 0;
+ * (ERC: shearing manufactured - rejected); accepted = Final IC only; pending = production - accepted from 1 April of the
+ * To date's financial year to the To date (decided 08/12/2026), never below 0;
  * eligible = pending for every product. Drawing no. exists for Rail Pad only (Sleeper has no drawing column).
  */
 @Service
@@ -82,7 +83,8 @@ public class ProductionStatusServiceImpl implements ProductionStatusService {
         List<PlantStatusDTO> plants = groups.entrySet().stream()
                 .map(e -> status(e.getKey(), nameOf(names, e.getKey()), joined(e.getValue(), Row::productType),
                         joined(e.getValue(), Row::railway), joined(e.getValue(), Row::drawingNo), e.getValue(), from, to))
-                .filter(s -> s.produced() > 0 || s.accepted() > 0)
+                // keep plants with pending too: pending is year-to-date, so it must not depend on the From date
+                .filter(s -> s.produced() > 0 || s.accepted() > 0 || s.pending() > 0)
                 .sorted(Comparator.comparing(PlantStatusDTO::plantName, String.CASE_INSENSITIVE_ORDER)
                         .thenComparing(s -> nullToEmpty(s.productType()))
                         .thenComparing(s -> nullToEmpty(s.drawingNo()))
@@ -108,7 +110,7 @@ public class ProductionStatusServiceImpl implements ProductionStatusService {
 
         List<Row> plantRows = rows(p, to).stream().filter(r -> plantKey.equals(r.plantKey())).toList();
         String name = nameOf(names(p), plantKey);
-        // running balance follows railway / type / drawing; entry type and search only narrow the table
+        // pending (current FY) follows railway / type / drawing; entry type and search only narrow the table
         List<Row> scoped = plantRows.stream().filter(attributes(filter)).toList();
         PlantStatusDTO balance = status(plantKey, name, null, null, null, scoped, from, to);
         List<ProductionEntryDTO> filtered = tableRows(scoped, name, from, to, entryType, filter.search());
@@ -171,21 +173,33 @@ public class ProductionStatusServiceImpl implements ProductionStatusService {
                 .toList();
     }
 
-    /** produced / accepted inside [from, to]; pending = all production - all acceptance up to `to` (>= 0). */
+    /**
+     * produced / accepted inside [from, to]; pending = production - Final IC accepted in the current financial year
+     * (1 April of the To date's FY .. To date), never below 0. Eligible = pending.
+     */
     private static PlantStatusDTO status(String key, String name, String type, String railway, String drawing, List<Row> rows,
                                          LocalDate from, LocalDate to) {
-        long produced = 0, accepted = 0, cumProduced = 0, cumAccepted = 0;
+        LocalDate fyStart = financialYearStart(to);
+        long produced = 0, accepted = 0, fyProduced = 0, fyAccepted = 0;
         for (Row r : rows) {
             if (r.date() == null || r.date().isAfter(to)) continue;
-            cumProduced += r.produced();
-            cumAccepted += r.accepted();
+            if (!r.date().isBefore(fyStart)) {
+                fyProduced += r.produced();
+                fyAccepted += r.accepted();
+            }
             if (!r.date().isBefore(from)) {
                 produced += r.produced();
                 accepted += r.accepted();
             }
         }
-        long pending = Math.max(0, cumProduced - cumAccepted);
+        long pending = Math.max(0, fyProduced - fyAccepted);
         return new PlantStatusDTO(key, name, type, railway, drawing, produced, accepted, pending, pending);
+    }
+
+    /** 1 April of the Indian financial year containing the date (Jan–Mar belong to the FY that started the previous April). */
+    private static LocalDate financialYearStart(LocalDate date) {
+        int year = date.getMonthValue() >= 4 ? date.getYear() : date.getYear() - 1;
+        return LocalDate.of(year, 4, 1);
     }
 
     /** Near-live production and IC rows: loaded at most once a minute per product + To date. */
