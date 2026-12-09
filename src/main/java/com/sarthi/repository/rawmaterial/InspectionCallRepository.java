@@ -2087,10 +2087,10 @@ ORDER BY month
                 LIMIT 1
             ),
             (
-                SELECT um_ie.rio
+                SELECT um_ie.Region
                 FROM workflow_transition wt_ie
                 JOIN user_master um_ie ON um_ie.userid = wt_ie.assigned_to_user
-                WHERE wt_ie.requestid = ic.ic_number AND um_ie.rio IS NOT NULL AND TRIM(um_ie.rio) <> ''
+                WHERE wt_ie.requestid = ic.ic_number AND um_ie.Region IS NOT NULL AND TRIM(um_ie.Region) <> ''
                 ORDER BY wt_ie.workflowtransitionid DESC
                 LIMIT 1
             ),
@@ -2331,10 +2331,10 @@ ORDER BY month
                 LIMIT 1
             ),
             (
-                SELECT um_ie.rio
+                SELECT um_ie.Region
                 FROM workflow_transition wt_ie
                 JOIN user_master um_ie ON um_ie.userid = wt_ie.assigned_to_user
-                WHERE wt_ie.requestid = ic.ic_number AND um_ie.rio IS NOT NULL AND TRIM(um_ie.rio) <> ''
+                WHERE wt_ie.requestid = ic.ic_number AND um_ie.Region IS NOT NULL AND TRIM(um_ie.Region) <> ''
                 ORDER BY wt_ie.workflowtransitionid DESC
                 LIMIT 1
             ),
@@ -2782,7 +2782,7 @@ SELECT
 FROM user_master um
 
 
-JOIN user_master upcm
+LEFT JOIN user_master upcm
         ON upcm.userid = um.controlling_manager_id
 
 LEFT JOIN (
@@ -3064,7 +3064,7 @@ ON (
 
 WHERE CONCAT(',', REPLACE(REPLACE(LOWER(TRIM(um.role_name)), ' ,', ','), ', ', ','), ',') REGEXP ',(ie|process ie|erc ie|erc process ie|erc main ie),'
 
-AND upcm.employee_code = :cmEmployeeCode
+AND (:cmEmployeeCode IS NULL OR TRIM(:cmEmployeeCode) = '' OR upcm.employee_code = :cmEmployeeCode)
 
 GROUP BY
     um.employee_code,

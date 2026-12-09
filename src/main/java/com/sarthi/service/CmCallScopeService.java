@@ -22,7 +22,8 @@ import java.util.stream.Collectors;
 public class CmCallScopeService {
 
     private static final Set<String> CM_ROLES = Set.of("cm", "control manager", "controlling manager");
-    private static final Set<String> SEE_ALL_ROLES = Set.of("admin", "super admin", "sbu head", "railway board");
+    private static final Set<String> SEE_ALL_ROLES = Set.of(
+            "admin", "super admin", "rites admin", "sbu head", "railway board", "rites management");
 
     private final com.sarthi.repository.UserMasterRepository userMasterRepository;
 

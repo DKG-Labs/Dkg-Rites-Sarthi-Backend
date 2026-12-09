@@ -595,9 +595,9 @@ ORDER BY ph.po_no, CASE pu.uom WHEN 'Nos.' THEN 0 ELSE 1 END
 WITH ies AS (
     SELECT um.userid, um.employee_code, um.username
     FROM user_master um
-    JOIN user_master upcm ON upcm.userid = um.controlling_manager_id
+    LEFT JOIN user_master upcm ON upcm.userid = um.controlling_manager_id
     WHERE CONCAT(',', REPLACE(REPLACE(LOWER(TRIM(um.role_name)), ' ,', ','), ', ', ','), ',') REGEXP ',(main ie|sleeper ie|sleeper main ie|sleeper process ie),'
-      AND upcm.employee_code = :cmEmployeeCode
+      AND (:cmEmployeeCode IS NULL OR TRIM(:cmEmployeeCode) = '' OR upcm.employee_code = :cmEmployeeCode)
 ),
 ie_plants AS (
     SELECT DISTINCT spim.ie_user_id, spim.plant_id

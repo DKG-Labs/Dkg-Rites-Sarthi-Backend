@@ -74,8 +74,94 @@ public class CmCallDocumentService {
         } catch (Exception e) {
             log.warn("Failed to enrich CM call documents: {}", e.getMessage());
         }
+        enrichWithPendingIcWorkflowStatus(list);
         enrichWithLatestSnapshots(list);
         return list;
+    }
+
+    /**
+     * Populates raw workflowStatus/action for calls currently in "Pending for IC Issue" so the UI
+     * can distinguish calls still awaiting IC signing from calls whose IC is signed and are pending closure.
+     */
+    private void enrichWithPendingIcWorkflowStatus(List<InspectionCallsReportDto> list) {
+        try {
+            List<InspectionCallsReportDto> pendingIcRows = list.stream()
+                    .filter(dto -> dto.getCallNumber() != null && !dto.getCallNumber().isBlank())
+                    .filter(dto -> "Pending for IC Issue".equalsIgnoreCase(dto.getStatus()))
+                    .toList();
+            if (pendingIcRows.isEmpty()) {
+                return;
+            }
+
+            List<String> ercCalls = new ArrayList<>();
+            List<String> sleeperCalls = new ArrayList<>();
+            List<String> railCalls = new ArrayList<>();
+
+            for (InspectionCallsReportDto dto : pendingIcRows) {
+                String callNo = dto.getCallNumber().trim();
+                String upper = callNo.toUpperCase();
+                String stage = dto.getProductAndStageOfInspection() != null
+                        ? dto.getProductAndStageOfInspection().trim().toUpperCase()
+                        : "";
+                if (stage.startsWith("SLEEPER") || upper.startsWith("SR") || upper.startsWith("SP") || upper.startsWith("SF")) {
+                    sleeperCalls.add(callNo);
+                } else if (stage.startsWith("RAIL") || upper.startsWith("RR") || upper.startsWith("RP") || upper.startsWith("RF")) {
+                    railCalls.add(callNo);
+                } else {
+                    ercCalls.add(callNo);
+                }
+            }
+
+            Map<String, String> wfStatusByCall = new HashMap<>();
+            loadLatestWorkflowStatuses(
+                    ercCalls,
+                    "SELECT wt.requestid AS req_id, wt.status AS wf_val FROM workflow_transition wt " +
+                            "JOIN (SELECT requestid, MAX(workflowtransitionid) AS max_id FROM workflow_transition " +
+                            "      WHERE requestid IN (%s) GROUP BY requestid) m " +
+                            "  ON m.max_id = wt.workflowtransitionid",
+                    wfStatusByCall);
+            loadLatestWorkflowStatuses(
+                    sleeperCalls,
+                    "SELECT swt.request_id AS req_id, swt.action AS wf_val FROM sleeper_workflow_transaction swt " +
+                            "JOIN (SELECT request_id, MAX(workflow_transition_id) AS max_id FROM sleeper_workflow_transaction " +
+                            "      WHERE request_id IN (%s) GROUP BY request_id) m " +
+                            "  ON m.max_id = swt.workflow_transition_id",
+                    wfStatusByCall);
+            loadLatestWorkflowStatuses(
+                    railCalls,
+                    "SELECT rwt.request_id AS req_id, rwt.action AS wf_val FROM rail_workflow_transaction rwt " +
+                            "JOIN (SELECT request_id, MAX(workflow_transition_id) AS max_id FROM rail_workflow_transaction " +
+                            "      WHERE request_id IN (%s) GROUP BY request_id) m " +
+                            "  ON m.max_id = rwt.workflow_transition_id",
+                    wfStatusByCall);
+
+            for (InspectionCallsReportDto dto : pendingIcRows) {
+                String key = dto.getCallNumber().trim().toUpperCase();
+                String wf = wfStatusByCall.get(key);
+                if (wf != null && !wf.isBlank()) {
+                    dto.setWorkflowStatus(wf.trim());
+                }
+            }
+        } catch (Exception e) {
+            log.debug("Failed to enrich pending IC workflow statuses: {}", e.getMessage());
+        }
+    }
+
+    private void loadLatestWorkflowStatuses(List<String> callNos, String sqlTemplate, Map<String, String> out) {
+        if (callNos == null || callNos.isEmpty()) return;
+        List<String> distinct = callNos.stream().distinct().toList();
+        for (int i = 0; i < distinct.size(); i += 400) {
+            List<String> sub = distinct.subList(i, Math.min(i + 400, distinct.size()));
+            String placeholders = String.join(",", Collections.nCopies(sub.size(), "?"));
+            String sql = String.format(sqlTemplate, placeholders);
+            jdbcTemplate.query(sql, rs -> {
+                String reqId = rs.getString("req_id");
+                String wfVal = rs.getString("wf_val");
+                if (reqId != null && wfVal != null && !wfVal.isBlank()) {
+                    out.putIfAbsent(reqId.trim().toUpperCase(), wfVal.trim());
+                }
+            }, sub.toArray());
+        }
     }
 
     private void enrichWithLatestSnapshots(List<InspectionCallsReportDto> list) {

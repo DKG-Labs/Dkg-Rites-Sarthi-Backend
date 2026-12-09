@@ -37,6 +37,8 @@ public class InspectionCallsReportDto {
 
     private String status;
 
+    private String workflowStatus;
+
     private String pdfPath;
 
     private Boolean hasIc;
