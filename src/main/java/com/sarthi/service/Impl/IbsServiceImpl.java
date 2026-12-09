@@ -83,6 +83,7 @@ public class IbsServiceImpl implements IbsService {
     private final WebClient webClient;
 
     private final PoHeaderRepository poHeaderRepository;
+    private final com.sarthi.rejectioncharge.service.RejectionTestChargeService rejectionTestChargeService;
 
     private final IbsCaseIntegrationRepository integrationRepository;
 
@@ -3346,8 +3347,10 @@ public class IbsServiceImpl implements IbsService {
     }
 
     /**
-     * Fully rejected calls: rejection charges = 0.9% of material value (PO item rate x offered qty) or Rs 5000,
-     * whichever is higher. Charges already given by the query are kept. One PO lookup for the whole list.
+     * Fully rejected calls (all products): rejection charges =
+     * (material value x slab rate % (by total PO value) + IE test charges) x 1.18 GST.
+     * Material value = PO item rate x offered qty. Charges already given by the query are kept.
+     * One query each for PO items, PO totals and test charges for the whole list.
      */
     private void applyRejectionCharges(List<IbsInspectionDto> list) {
         List<IbsInspectionDto> rejected = new ArrayList<>();
@@ -3367,11 +3370,23 @@ public class IbsServiceImpl implements IbsService {
                 if (r[0] != null) itemsByCase.computeIfAbsent(safeString(r[0]).trim(), k -> new ArrayList<>()).add(r);
             }
         }
+        Map<String, Double> poTotalByCase = new HashMap<>();
+        if (!caseNos.isEmpty()) {
+            for (Object[] r : poHeaderRepository.findPoTotalValueByCaseNos(caseNos)) {
+                if (r[0] != null) poTotalByCase.put(safeString(r[0]).trim(), safeDouble(r[1]));
+            }
+        }
+        Map<String, java.math.BigDecimal> testByCall = rejectionTestChargeService.testChargesByCall(
+                rejected.stream().map(IbsInspectionDto::getCallNumber).filter(Objects::nonNull).map(String::trim).toList());
+
         for (IbsInspectionDto d : rejected) {
-            double rate = poItemRate(itemsByCase.get(d.getCaseNumber() == null ? "" : d.getCaseNumber().trim()),
-                    d.getPoItemSerialNumbers());
+            String caseNo = d.getCaseNumber() == null ? "" : d.getCaseNumber().trim();
+            double rate = poItemRate(itemsByCase.get(caseNo), d.getPoItemSerialNumbers());
             double materialValue = rate * (d.getQuantityOffered() == null ? 0.0 : d.getQuantityOffered());
-            double charge = Math.max(materialValue * 0.9 / 100.0, 5000.0);
+            java.math.BigDecimal test = d.getCallNumber() == null ? null : testByCall.get(d.getCallNumber().trim().toUpperCase());
+            double charge = com.sarthi.rejectioncharge.util.InspectionChargeSlab.rejectionChargeBeforeGst(
+                    materialValue, poTotalByCase.getOrDefault(caseNo, 0.0), test == null ? 0.0 : test.doubleValue())
+                    * com.sarthi.rejectioncharge.util.InspectionChargeSlab.GST_FACTOR;
             d.setRejectionCharges(Math.round(charge * 100.0) / 100.0);
             d.setIsBlocked(1);
         }

@@ -343,6 +343,16 @@ AND UPPER(p.itemCatDescr) = 'ELASTIC RAIL CLIPS'
     """, nativeQuery = true)
     List<Object[]> findItemRatesByCaseNos(@Param("caseNos") java.util.Collection<String> caseNos);
 
+    /** Total PO value per case (sum of po_item.value of the latest PO header of the case): [case_no, total_value]. */
+    @Query(value = """
+    SELECT h.case_no, SUM(COALESCE(i.value, 0))
+    FROM po_item i
+    JOIN po_header h ON h.id = i.po_header_id
+    WHERE h.id IN (SELECT MAX(h2.id) FROM po_header h2 WHERE h2.case_no IN (:caseNos) GROUP BY h2.case_no)
+    GROUP BY h.case_no
+    """, nativeQuery = true)
+    List<Object[]> findPoTotalValueByCaseNos(@Param("caseNos") java.util.Collection<String> caseNos);
+
     /** PO item unit and description for many cases in one query: [case_no, item_sr_no, uom, uom_cd, item_desc]. */
     @Query(value = """
     SELECT h.case_no, i.item_sr_no, i.uom, i.uom_cd, i.item_desc
