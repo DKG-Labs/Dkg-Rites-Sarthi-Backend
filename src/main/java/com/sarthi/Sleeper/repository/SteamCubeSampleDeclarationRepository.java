@@ -53,4 +53,19 @@ WHERE s.batchNo = :batchNo
           LocalDateTime end
   );
 
+    // Process annexure: every IE's declarations of the plant (no createdBy), COMPLETED ones included
+    // because the annexure records what was declared; the service splits them into shifts
+    @Query("""
+    SELECT s FROM SteamCubeSampleDeclaration s
+    WHERE s.plantId = :plantId
+    AND s.vendorCode = :vendorCode
+    AND s.createdAt BETWEEN :rangeStart AND :rangeEnd
+""")
+    List<SteamCubeSampleDeclaration> findForShiftAnnexure(
+            String plantId,
+            String vendorCode,
+            LocalDateTime rangeStart,
+            LocalDateTime rangeEnd
+    );
+
 }

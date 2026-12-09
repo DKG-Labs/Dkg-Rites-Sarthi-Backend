@@ -6,6 +6,8 @@ import com.sarthi.Sleeper.dto.HtsWirePlacementResponseDTO;
 import com.sarthi.Sleeper.entity.HtsWirePlacement;
 import com.sarthi.Sleeper.repository.HtsWirePlacementRepository;
 import com.sarthi.Sleeper.service.HtsWirePlacementService;
+import com.sarthi.Sleeper.util.SleeperShiftKey;
+import com.sarthi.Sleeper.util.SleeperShiftWindow;
 import com.sarthi.constant.AppConstant;
 import com.sarthi.exception.BusinessException;
 import com.sarthi.exception.ErrorDetails;
@@ -20,6 +22,8 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.SortedMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -288,5 +292,22 @@ public List<HtsWirePlacementResponseDTO> getRecordsByDate(
             .map(this::mapEntityToDto)
             .collect(Collectors.toList());
 }
+
+    @Override
+    public Map<SleeperShiftKey, List<HtsWirePlacementResponseDTO>> getShiftAnnexureRecords(
+            String plantId,
+            String vendorCode,
+            List<String> shifts,
+            LocalDate fromDate,
+            LocalDate toDate) {
+
+        SleeperShiftWindow.Window range = SleeperShiftWindow.rangeOf(fromDate, toDate);
+        List<HtsWirePlacement> list = htsWirePlacementRepository.findForShiftAnnexure(
+                plantId, vendorCode, range.start(), range.end());
+
+        SortedMap<SleeperShiftKey, List<HtsWirePlacement>> buckets = SleeperShiftWindow.bucket(
+                list, HtsWirePlacement::getShift, HtsWirePlacement::getCreatedDate, shifts, fromDate, toDate);
+        return SleeperShiftWindow.mapBuckets(buckets, this::mapEntityToDto);
+    }
 
 }

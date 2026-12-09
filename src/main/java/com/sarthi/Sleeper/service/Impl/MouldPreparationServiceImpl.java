@@ -6,6 +6,8 @@ import com.sarthi.Sleeper.dto.MouldPreparationResponseDTO;
 import com.sarthi.Sleeper.entity.MouldPreparation;
 import com.sarthi.Sleeper.repository.MouldPreparationRepository;
 import com.sarthi.Sleeper.service.MouldPreparationService;
+import com.sarthi.Sleeper.util.SleeperShiftKey;
+import com.sarthi.Sleeper.util.SleeperShiftWindow;
 import com.sarthi.constant.AppConstant;
 import com.sarthi.exception.BusinessException;
 import com.sarthi.exception.ErrorDetails;
@@ -20,6 +22,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.SortedMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -254,5 +258,22 @@ public List<MouldPreparationResponseDTO> getRecordsByDate(
             .map(this::mapToResponse)
             .collect(Collectors.toList());
 }
+
+    @Override
+    public Map<SleeperShiftKey, List<MouldPreparationResponseDTO>> getShiftAnnexureRecords(
+            String plantId,
+            String vendorCode,
+            List<String> shifts,
+            LocalDate fromDate,
+            LocalDate toDate) {
+
+        SleeperShiftWindow.Window range = SleeperShiftWindow.rangeOf(fromDate, toDate);
+        List<MouldPreparation> list = mouldPreparationRepository.findForShiftAnnexure(
+                plantId, vendorCode, range.start(), range.end());
+
+        SortedMap<SleeperShiftKey, List<MouldPreparation>> buckets = SleeperShiftWindow.bucket(
+                list, MouldPreparation::getShift, MouldPreparation::getCreatedDate, shifts, fromDate, toDate);
+        return SleeperShiftWindow.mapBuckets(buckets, this::mapToResponse);
+    }
 
 }

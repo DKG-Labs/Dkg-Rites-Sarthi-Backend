@@ -86,6 +86,12 @@ public class ProcessIcSaveChanges {
     @Column(name = "LOT_DETAILS", columnDefinition = "TEXT")
     private String lotDetails;
 
+    @Column(name = "SEALING_PATTERN_TYPE")
+    private String sealingPatternType;
+
+    @Column(name = "SEALING_PATTERN", columnDefinition = "TEXT")
+    private String sealingPattern;
+
     @Column(name = "CREATED_BY")
     private String createdBy;
 

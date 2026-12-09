@@ -31,4 +31,19 @@ public interface MouldPreparationRepository extends JpaRepository<MouldPreparati
             LocalDateTime endOfDay
     );
 
+    // Process annexure: every IE's entries of the plant (no createdBy); the service splits them into shifts
+    @Query("""
+    SELECT m FROM MouldPreparation m
+    WHERE m.plantId = :plantId
+    AND m.vendorCode = :vendorCode
+    AND m.createdDate BETWEEN :rangeStart AND :rangeEnd
+    AND m.status = 'A'
+""")
+    List<MouldPreparation> findForShiftAnnexure(
+            String plantId,
+            String vendorCode,
+            LocalDateTime rangeStart,
+            LocalDateTime rangeEnd
+    );
+
 }

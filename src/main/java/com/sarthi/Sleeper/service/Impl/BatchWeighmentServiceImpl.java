@@ -11,6 +11,8 @@ import com.sarthi.Sleeper.repository.BatchWeighmentRepository;
 import com.sarthi.Sleeper.repository.ManualWeighmentRepository;
 import com.sarthi.Sleeper.repository.ScadaWeighmentRepository;
 import com.sarthi.Sleeper.service.BatchWeighmentService;
+import com.sarthi.Sleeper.util.SleeperShiftKey;
+import com.sarthi.Sleeper.util.SleeperShiftWindow;
 import com.sarthi.constant.AppConstant;
 import com.sarthi.exception.BusinessException;
 import com.sarthi.exception.ErrorDetails;
@@ -29,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -720,6 +723,48 @@ public class BatchWeighmentServiceImpl implements BatchWeighmentService {
     @Override
     public List<BatchIdNumberDto> getBatchIdsAndNumbers(LocalDate entryDate, String location) {
         return repository.findBatchIdsAndNumbersByDateAndLocation(entryDate, location);
+    }
+
+    @Override
+    public Map<SleeperShiftKey, List<BatchWeighmentResponseDto>> getShiftAnnexureRecords(
+            String plantId,
+            String vendorCode,
+            List<String> shifts,
+            LocalDate fromDate,
+            LocalDate toDate) {
+
+        SleeperShiftWindow.Window range = SleeperShiftWindow.rangeOf(fromDate, toDate);
+        List<BatchWeighment> batches = repository.findForShiftAnnexure(
+                plantId, vendorCode, range.start(), range.end());
+
+        SortedMap<SleeperShiftKey, List<BatchWeighment>> buckets = SleeperShiftWindow.bucket(
+                batches, BatchWeighment::getShift, BatchWeighment::getCreatedDate, shifts, fromDate, toDate);
+        if (buckets.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        attachChildrenForShiftAnnexure(buckets.values().stream().flatMap(List::stream).toList());
+        return SleeperShiftWindow.mapBuckets(buckets, this::mapToResponse);
+    }
+
+    // Same child loading as getRecordsByDate; separate so the live duty-screen method stays untouched
+    private void attachChildrenForShiftAnnexure(List<BatchWeighment> batches) {
+        List<Long> ids = batches.stream()
+                .map(BatchWeighment::getId)
+                .toList();
+
+        Map<Long, List<BatchDetails>> batchDetailsMap = batchDetailsRepository.findByBatchIds(ids).stream()
+                .collect(Collectors.groupingBy(b -> b.getBatchWeighment().getId()));
+        Map<Long, List<ManualWeighment>> manualMap = manualWeighmentRepository.findByBatchIds(ids).stream()
+                .collect(Collectors.groupingBy(m -> m.getBatchWeighment().getId()));
+        Map<Long, List<ScadaWeighment>> scadaMap = scadaWeighmentRepository.findByBatchIds(ids).stream()
+                .collect(Collectors.groupingBy(s -> s.getBatchWeighment().getId()));
+
+        for (BatchWeighment b : batches) {
+            b.setBatchDetailsList(batchDetailsMap.getOrDefault(b.getId(), new ArrayList<>()));
+            b.setManualRecords(manualMap.getOrDefault(b.getId(), new ArrayList<>()));
+            b.setScadaRecords(scadaMap.getOrDefault(b.getId(), new ArrayList<>()));
+        }
     }
 
 }

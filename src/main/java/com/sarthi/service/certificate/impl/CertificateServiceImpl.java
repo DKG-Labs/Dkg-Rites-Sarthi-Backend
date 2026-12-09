@@ -2027,6 +2027,9 @@ public class CertificateServiceImpl implements CertificateService {
                 dto.setQapNo(saveChanges.getQapNo());
                 dto.setChpClause(saveChanges.getQapNo());
             }
+            if (saveChanges.getSealingPattern() != null && !saveChanges.getSealingPattern().isBlank()) {
+                dto.setSealingPattern(saveChanges.getSealingPattern());
+            }
             if ((dto.getDateOfCall() == null || dto.getDateOfCall().isBlank())
                     && saveChanges.getCallDate() != null && !saveChanges.getCallDate().isBlank()) {
                 dto.setDateOfCall(saveChanges.getCallDate());
@@ -2081,6 +2084,9 @@ public class CertificateServiceImpl implements CertificateService {
                 if (processIcEdit.getQapNo() != null && !processIcEdit.getQapNo().isBlank()) {
                     dto.setQapNo(processIcEdit.getQapNo());
                     dto.setChpClause(processIcEdit.getQapNo());
+                }
+                if (processIcEdit.getSealingPattern() != null && !processIcEdit.getSealingPattern().isBlank()) {
+                    dto.setSealingPattern(processIcEdit.getSealingPattern());
                 }
                 if ((dto.getDateOfCall() == null || dto.getDateOfCall().isBlank())
                         && processIcEdit.getCallDate() != null && !processIcEdit.getCallDate().isBlank()) {

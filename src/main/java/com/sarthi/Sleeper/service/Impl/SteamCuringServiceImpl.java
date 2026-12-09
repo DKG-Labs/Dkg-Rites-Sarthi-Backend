@@ -11,6 +11,8 @@ import com.sarthi.Sleeper.repository.SteamCuringManualRepository;
 import com.sarthi.Sleeper.repository.SteamCuringRepository;
 import com.sarthi.Sleeper.repository.SteamCuringScadaRepository;
 import com.sarthi.Sleeper.service.SteamCuringService;
+import com.sarthi.Sleeper.util.SleeperShiftKey;
+import com.sarthi.Sleeper.util.SleeperShiftWindow;
 import com.sarthi.constant.AppConstant;
 import com.sarthi.exception.BusinessException;
 import com.sarthi.exception.ErrorDetails;
@@ -26,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -503,6 +506,45 @@ public class SteamCuringServiceImpl implements SteamCuringService {
         return list.stream()
                 .map(this::mapToResponse)
                 .toList();
+    }
+
+    @Override
+    public Map<SleeperShiftKey, List<SteamCuringResponseDto>> getShiftAnnexureRecords(
+            String plantId,
+            String vendorCode,
+            List<String> shifts,
+            LocalDate fromDate,
+            LocalDate toDate) {
+
+        SleeperShiftWindow.Window range = SleeperShiftWindow.rangeOf(fromDate, toDate);
+        List<SteamCuring> list = steamCuringRepository.findForShiftAnnexure(
+                plantId, vendorCode, range.start(), range.end());
+
+        SortedMap<SleeperShiftKey, List<SteamCuring>> buckets = SleeperShiftWindow.bucket(
+                list, SteamCuring::getShift, SteamCuring::getCreatedDate, shifts, fromDate, toDate);
+        if (buckets.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        attachChildrenForShiftAnnexure(buckets.values().stream().flatMap(List::stream).toList());
+        return SleeperShiftWindow.mapBuckets(buckets, this::mapToResponse);
+    }
+
+    // Same child loading as getRecordsByDate; separate so the live duty-screen method stays untouched
+    private void attachChildrenForShiftAnnexure(List<SteamCuring> list) {
+        List<Long> ids = list.stream()
+                .map(SteamCuring::getId)
+                .toList();
+
+        Map<Long, List<SteamCuringScada>> scadaMap = steamCuringScadaRepository.findBySteamIds(ids).stream()
+                .collect(Collectors.groupingBy(s -> s.getSteamCuring().getId()));
+        Map<Long, List<SteamCuringManual>> manualMap = steamCuringManualRepository.findBySteamIds(ids).stream()
+                .collect(Collectors.groupingBy(m -> m.getSteamCuring().getId()));
+
+        for (SteamCuring s : list) {
+            s.setScadaRecords(scadaMap.getOrDefault(s.getId(), new ArrayList<>()));
+            s.setManualRecords(manualMap.getOrDefault(s.getId(), new ArrayList<>()));
+        }
     }
 
 }

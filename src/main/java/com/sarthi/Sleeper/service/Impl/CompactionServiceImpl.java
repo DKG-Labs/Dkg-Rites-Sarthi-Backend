@@ -11,6 +11,8 @@ import com.sarthi.Sleeper.repository.CompactionManualRepository;
 import com.sarthi.Sleeper.repository.CompactionRepository;
 import com.sarthi.Sleeper.repository.CompactionScadaRepository;
 import com.sarthi.Sleeper.service.CompactionService;
+import com.sarthi.Sleeper.util.SleeperShiftKey;
+import com.sarthi.Sleeper.util.SleeperShiftWindow;
 import com.sarthi.constant.AppConstant;
 import com.sarthi.exception.BusinessException;
 import com.sarthi.exception.ErrorDetails;
@@ -25,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -447,6 +450,45 @@ public class CompactionServiceImpl implements CompactionService {
         dto.setManualRecords(null);
 
         return dto;
+    }
+
+    @Override
+    public Map<SleeperShiftKey, List<CompactionResponseDto>> getShiftAnnexureRecords(
+            String plantId,
+            String vendorCode,
+            List<String> shifts,
+            LocalDate fromDate,
+            LocalDate toDate) {
+
+        SleeperShiftWindow.Window range = SleeperShiftWindow.rangeOf(fromDate, toDate);
+        List<Compaction> list = compactionRepository.findForShiftAnnexure(
+                plantId, vendorCode, range.start(), range.end());
+
+        SortedMap<SleeperShiftKey, List<Compaction>> buckets = SleeperShiftWindow.bucket(
+                list, Compaction::getShift, Compaction::getCreatedDate, shifts, fromDate, toDate);
+        if (buckets.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        attachChildrenForShiftAnnexure(buckets.values().stream().flatMap(List::stream).toList());
+        return SleeperShiftWindow.mapBuckets(buckets, this::mapToResponse);
+    }
+
+    // Same child loading as getRecordsByDate; separate so the live duty-screen method stays untouched
+    private void attachChildrenForShiftAnnexure(List<Compaction> list) {
+        List<Long> ids = list.stream()
+                .map(Compaction::getId)
+                .toList();
+
+        Map<Long, List<CompactionScada>> scadaMap = compactionScadaRepository.findByCompactionIds(ids).stream()
+                .collect(Collectors.groupingBy(s -> s.getCompaction().getId()));
+        Map<Long, List<CompactionManual>> manualMap = compactionManualRepository.findByCompactionIds(ids).stream()
+                .collect(Collectors.groupingBy(m -> m.getCompaction().getId()));
+
+        for (Compaction c : list) {
+            c.setScadaRecords(scadaMap.getOrDefault(c.getId(), new ArrayList<>()));
+            c.setManualRecords(manualMap.getOrDefault(c.getId(), new ArrayList<>()));
+        }
     }
 
 }

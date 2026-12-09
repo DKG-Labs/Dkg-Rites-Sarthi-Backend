@@ -49,4 +49,18 @@ public interface SteamCuringRepository extends JpaRepository<SteamCuring, Long> 
     LIMIT 1
 """, nativeQuery = true)
     SteamProjection getSteamData(String batchNo);
+
+    // Process annexure: every IE's entries of the plant (no createdBy); the service splits them into shifts
+    @Query("""
+    SELECT s FROM SteamCuring s
+    WHERE s.plantId = :plantId
+    AND s.vendorCode = :vendorCode
+    AND s.createdDate BETWEEN :rangeStart AND :rangeEnd
+""")
+    List<SteamCuring> findForShiftAnnexure(
+            String plantId,
+            String vendorCode,
+            LocalDateTime rangeStart,
+            LocalDateTime rangeEnd
+    );
 }

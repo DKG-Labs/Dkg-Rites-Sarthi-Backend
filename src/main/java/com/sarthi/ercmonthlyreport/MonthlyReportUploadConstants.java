@@ -14,7 +14,7 @@ public final class MonthlyReportUploadConstants {
     public static final int FIRST_YEAR = 2025;
 
     /** Products that have a monthly report today; add SLEEPER / RAILPAD here when their reports exist. */
-    public static final Set<String> PRODUCTS = Set.of("ERC");
+    public static final Set<String> PRODUCTS = Set.of("ERC", "SLEEPER");
 
     /** Extension → [file type, content type]. */
     public static final Map<String, String[]> FILE_TYPES = Map.of(

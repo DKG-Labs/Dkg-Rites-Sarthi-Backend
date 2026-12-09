@@ -39,4 +39,18 @@ public interface BatchWeighmentRepository extends JpaRepository<BatchWeighment, 
     List<BatchIdNumberDto> findBatchIdsAndNumbersByDateAndLocation(
             @Param("entryDate") LocalDate entryDate,
             @Param("location") String location);
+
+    // Process annexure: every IE's entries of the plant (no createdBy); the service splits them into shifts
+    @Query("""
+    SELECT b FROM BatchWeighment b
+    WHERE b.plantId = :plantId
+    AND b.vendorCode = :vendorCode
+    AND b.createdDate BETWEEN :rangeStart AND :rangeEnd
+""")
+    List<BatchWeighment> findForShiftAnnexure(
+            String plantId,
+            String vendorCode,
+            LocalDateTime rangeStart,
+            LocalDateTime rangeEnd
+    );
 }

@@ -159,20 +159,66 @@ public class DashboardServiceImpl implements DashboardService {
         }
     }
 
+    // ---------- short-lived result cache for the heavy monthly reports ----------
+    // Same report + same dates within the TTL → the stored result (identical requests in flight share one run).
+    // Past periods barely change, so they are kept longer than ones that include today.
+    private static final long REPORT_CACHE_TTL_MS = 10 * 60 * 1000L;
+    private static final long REPORT_CACHE_PAST_TTL_MS = 6 * 60 * 60 * 1000L;
+    private final java.util.concurrent.ConcurrentHashMap<String, CachedReport> reportCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record CachedReport(java.util.concurrent.CompletableFuture<Object> result, long expiresAt) { }
+
+    @SuppressWarnings("unchecked")
+    private <T> T cachedReport(String report, String startDate, String endDate, java.util.function.Supplier<T> compute) {
+        LocalDate end = CommonUtils.parseDateFlexible(endDate, LocalDate.now());
+        long ttl = end.isBefore(LocalDate.now()) ? REPORT_CACHE_PAST_TTL_MS : REPORT_CACHE_TTL_MS;
+        String key = report + "|" + startDate + "|" + endDate;
+        long now = System.currentTimeMillis();
+        reportCache.values().removeIf(c -> c.expiresAt() < now);
+        boolean[] created = { false };
+        CachedReport entry = reportCache.compute(key, (k, cur) -> {
+            if (cur != null && cur.expiresAt() >= now && !cur.result().isCompletedExceptionally()) return cur;
+            created[0] = true;
+            return new CachedReport(new java.util.concurrent.CompletableFuture<>(), now + ttl);
+        });
+        java.util.concurrent.CompletableFuture<Object> f = entry.result();
+        if (created[0]) {
+            // This call created the entry: compute it here; a failure is passed on and the entry dropped
+            try {
+                f.complete(compute.get());
+            } catch (RuntimeException e) {
+                reportCache.remove(key, entry);
+                f.completeExceptionally(e);
+                throw e;
+            }
+        }
+        try {
+            return (T) f.join();
+        } catch (java.util.concurrent.CompletionException e) {
+            throw e.getCause() instanceof RuntimeException re ? re : e;
+        }
+    }
+
     @Override
     public List<MonthlyAnalysisDto> getMonthlyAnalysis(String startDate, String endDate) {
+        return cachedReport("mau-final", startDate, endDate, () -> computeMonthlyAnalysis(startDate, endDate));
+    }
+
+    private List<MonthlyAnalysisDto> computeMonthlyAnalysis(String startDate, String endDate) {
 
 
         // Two windows, same as ERC:
-        //  - FY: 1 April of the current financial year -> today ("Cumulative for FY .. (upto Current Month)")
+        //  - FY: 1 April of the end date's financial year -> the end date ("Cumulative for FY .. upto <month>")
         //  - Period: the selected range ("During the Current Month"); no range -> 1st of this month -> today
         LocalDate today = LocalDate.now();
-        LocalDate fyStartDate = LocalDate.of(today.getMonthValue() >= 4 ? today.getYear() : today.getYear() - 1, 4, 1);
         LocalDate periodStartDate = CommonUtils.parseDateFlexible(startDate, today.withDayOfMonth(1));
         LocalDate periodEndDate = CommonUtils.parseDateFlexible(endDate, today);
+        // FY window: 1 April of the selected end date's financial year -> the selected end date
+        // (a past month's report keeps the same FY cumulative instead of growing up to today)
+        LocalDate fyStartDate = LocalDate.of(periodEndDate.getMonthValue() >= 4 ? periodEndDate.getYear() : periodEndDate.getYear() - 1, 4, 1);
 
         LocalDateTime fyStart = fyStartDate.atStartOfDay();
-        LocalDateTime fyEnd = today.atTime(23, 59, 59);
+        LocalDateTime fyEnd = periodEndDate.atTime(23, 59, 59);
         LocalDateTime periodStart = periodStartDate.atStartOfDay();
         LocalDateTime periodEnd = periodEndDate.atTime(23, 59, 59);
         // Each query reads the union of both windows once and splits it with conditional sums
@@ -2524,5 +2570,259 @@ public class DashboardServiceImpl implements DashboardService {
         return null;
     }
 
-}
+    /** Defect columns of the vendor wise monthly defect breakup, in display order. */
+    private static final String[] DEFECT_BREAKUP_KEYS = {
+            "dimensionToeGauge", "endDamageCrack", "honeycombSurface", "missingDowel", "insertSinkTilt",
+            "sbt", "nftc", "mr", "mf", "anyOther" };
 
+    /**
+     * Vendor wise monthly defect breakup, based on the ICs closed in the range (default: this month so far).
+     * Inspected / Acceptance / Rejection are the IC's own figures (offered, accepted, rejected Nos.);
+     * the defect columns count the sleepers rejected on those ICs by reason.
+     */
+    @Override
+    public List<java.util.Map<String, Object>> getVendorDefectBreakup(String startDate, String endDate) {
+        return cachedReport("defect-breakup", startDate, endDate, () -> computeVendorDefectBreakup(startDate, endDate));
+    }
+
+    private List<java.util.Map<String, Object>> computeVendorDefectBreakup(String startDate, String endDate) {
+        LocalDate today = LocalDate.now();
+        LocalDate start = CommonUtils.parseDateFlexible(startDate, today.withDayOfMonth(1));
+        LocalDate end = CommonUtils.parseDateFlexible(endDate, today);
+        java.util.function.Function<Object, String> plantKey =
+                o -> o == null ? "" : o.toString().replace(":", "").trim().toLowerCase();
+
+        // 1. Closed ICs in the range: each call's plant, plus its batch figures (used only when the IC has no result row)
+        java.util.Map<String, String> plantByCall = new java.util.HashMap<>();
+        java.util.Map<String, long[]> batchFiguresByCall = new java.util.HashMap<>();   // offered, passed
+        for (Object[] r : inspectionTestHeaderRepository.getClosedIcBatchRows(start, end)) {
+            if (r[0] == null) continue;
+            String call = r[0].toString().trim();
+            if (r[3] != null) plantByCall.putIfAbsent(call, r[3].toString().trim());
+            long[] b = batchFiguresByCall.computeIfAbsent(call, c -> new long[2]);
+            b[0] += qNum(r[4]);
+            b[1] += qNum(r[5]);
+        }
+        java.util.Map<String, java.util.Map<String, Object>> rows = new java.util.LinkedHashMap<>();
+        if (plantByCall.isEmpty()) return new ArrayList<>();
+
+        // 2. The IC figures and the rejected sleepers by reason, for all calls at once
+        java.util.Set<String> callNos = plantByCall.keySet();
+        java.util.concurrent.CompletableFuture<List<Object[]>> cfResult = java.util.concurrent.CompletableFuture
+                .supplyAsync(() -> inspectionTestHeaderRepository.getFinalAcceptedByCalls(callNos));
+        java.util.concurrent.CompletableFuture<List<Object[]>> cfDefects = java.util.concurrent.CompletableFuture
+                .supplyAsync(() -> inspectionTestHeaderRepository.getIcDefectBreakupByCalls(callNos));
+
+        java.util.Map<String, String[]> plants = new java.util.HashMap<>();   // zone, plant name, company
+        for (Object[] r : inspectionTestHeaderRepository.getPlantZones()) {
+            String k = plantKey.apply(r[0]);
+            if (k.isEmpty()) continue;
+            String[] cur = plants.computeIfAbsent(k, x -> new String[] { "", "", "" });
+            for (int i = 0; i < 3; i++) {
+                if (cur[i].isBlank() && r[i + 1] != null) cur[i] = r[i + 1].toString().trim();
+            }
+        }
+        java.util.Map<String, long[]> icByCall = new java.util.HashMap<>();     // off_nos, acc_nos, rej_nos
+        for (Object[] r : cfResult.join()) {
+            icByCall.put(r[0].toString().trim(), new long[] { qNum(r[3]), qNum(r[1]), qNum(r[5]) });
+        }
+        java.util.Map<String, long[]> defectsByCall = new java.util.HashMap<>();
+        for (Object[] r : cfDefects.join()) {
+            long[] d = new long[DEFECT_BREAKUP_KEYS.length];
+            for (int i = 0; i < d.length; i++) d[i] = qNum(r[i + 1]);
+            defectsByCall.put(r[0].toString().trim(), d);
+        }
+
+        // 3. Add each call to its plant's row
+        for (java.util.Map.Entry<String, String> e : plantByCall.entrySet()) {
+            String call = e.getKey();
+            String pk = plantKey.apply(e.getValue());
+            java.util.Map<String, Object> row = rows.computeIfAbsent(pk, k -> {
+                String[] p = plants.getOrDefault(k, new String[] { "", "", "" });
+                java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+                m.put("plantId", e.getValue());
+                m.put("zonalRailway", p[0].isBlank() ? null : p[0]);
+                String name = p[2].isBlank() ? p[1] : (p[1].isBlank() ? p[2] : p[2] + " - " + p[1]);
+                m.put("plantName", name.isBlank() ? e.getValue() : name);
+                m.put("inspected", 0L);
+                m.put("acceptance", 0L);
+                m.put("rejection", 0L);
+                for (String key : DEFECT_BREAKUP_KEYS) m.put(key, 0L);
+                return m;
+            });
+            long[] ic = icByCall.get(call);
+            if (ic == null) {
+                long[] b = batchFiguresByCall.getOrDefault(call, new long[2]);
+                ic = new long[] { b[0], b[1], Math.max(0L, b[0] - b[1]) };
+            }
+            row.merge("inspected", ic[0], (a, b) -> (Long) a + (Long) b);
+            row.merge("acceptance", ic[1], (a, b) -> (Long) a + (Long) b);
+            row.merge("rejection", ic[2], (a, b) -> (Long) a + (Long) b);
+            long[] d = defectsByCall.get(call);
+            if (d != null) {
+                for (int i = 0; i < d.length; i++) row.merge(DEFECT_BREAKUP_KEYS[i], d[i], (a, b) -> (Long) a + (Long) b);
+            }
+        }
+
+        List<java.util.Map<String, Object>> result = new ArrayList<>(rows.values());
+        for (java.util.Map<String, Object> row : result) {
+            long insp = (Long) row.get("inspected");
+            row.put("rejectionPercentage", insp > 0 ? Math.round((Long) row.get("rejection") * 10000.0 / insp) / 100.0 : 0.0);
+        }
+        Comparator<String> nullsLastCi = Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER);
+        result.sort(Comparator.comparing((java.util.Map<String, Object> m) -> (String) m.get("zonalRailway"), nullsLastCi)
+                .thenComparing(m -> (String) m.get("plantName"), nullsLastCi));
+        return result;
+    }
+
+    /**
+     * Monthly Analysis of Units – Process Inspection, entirely from demoulding inspection, by inspection date.
+     * Inspected = declared sleepers on the benches / gangs the IE ticked (same matching as the demoulding form),
+     * each bench counted once per window; Rejection = demoulding defective sleepers with a reason;
+     * Acceptance = Inspected - Rejection. FY window: 1 April of the period's financial year -> end of the period.
+     */
+    @Override
+    public List<java.util.Map<String, Object>> getProcessInspectionAnalysis(String startDate, String endDate) {
+        return cachedReport("mau-process", startDate, endDate, () -> computeProcessInspectionAnalysis(startDate, endDate));
+    }
+
+    private List<java.util.Map<String, Object>> computeProcessInspectionAnalysis(String startDate, String endDate) {
+        LocalDate today = LocalDate.now();
+        LocalDate periodStart = CommonUtils.parseDateFlexible(startDate, today.withDayOfMonth(1));
+        LocalDate periodEnd = CommonUtils.parseDateFlexible(endDate, today);
+        LocalDate fyStart = LocalDate.of(periodEnd.getMonthValue() >= 4 ? periodEnd.getYear() : periodEnd.getYear() - 1, 4, 1);
+        LocalDate from = fyStart.isBefore(periodStart) ? fyStart : periodStart;
+
+        List<Object[]> inspections = timedAnalysisQuery("process: demoulding inspections",
+                () -> inspectionTestHeaderRepository.getDemouldingInspectionsInRange(
+                        from, periodEnd, from.atStartOfDay(), periodEnd.plusDays(1).atStartOfDay()));
+        if (inspections.isEmpty()) return new ArrayList<>();
+
+        // Declarations cast in the window: from the earliest casting date of these inspections (or 45 days before the
+        // window when unknown) up to the window end. Matched to the inspections below by batch + plant (+ casting date).
+        LocalDate castFrom = from.minusDays(45);
+        for (Object[] r : inspections) {
+            if (r[4] == null) continue;
+            try {
+                LocalDate c = LocalDate.parse(String.valueOf(r[4]).trim().substring(0, 10));
+                if (c.isBefore(castFrom)) castFrom = c;
+            } catch (RuntimeException ignored) {
+                // unparsable casting date: the 45-day margin covers it
+            }
+        }
+        LocalDate castFromFinal = castFrom;
+        java.util.concurrent.CompletableFuture<List<Object[]>> cfUnits = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> timedAnalysisQuery("process: declared benches",
+                        () -> inspectionTestHeaderRepository.getDeclaredSleepersByBenchForBatches(castFromFinal, periodEnd)));
+        java.util.concurrent.CompletableFuture<List<Object[]>> cfMaster = java.util.concurrent.CompletableFuture
+                .supplyAsync(() -> timedAnalysisQuery("process: plant master",
+                        () -> productionDeclarationRepository.getPlantMasterData()));
+
+        // Declared benches / gangs, by batch + plant + casting date and by batch + plant
+        java.util.function.Function<Object, String> day = o -> {
+            String s = o == null ? "" : String.valueOf(o).trim();
+            return s.length() > 10 ? s.substring(0, 10) : s;
+        };
+        java.util.function.Function<Object, String> pk = o -> o == null ? "" : analysisPlantKey(o.toString());
+        java.util.Map<String, java.util.Set<Long>> declsByExact = new java.util.HashMap<>();
+        java.util.Map<String, java.util.Set<Long>> declsByLoose = new java.util.HashMap<>();
+        java.util.Map<Long, List<Object[]>> unitsByDecl = new java.util.HashMap<>();
+        for (Object[] u : cfUnits.join()) {
+            long declId = qNum(u[0]);
+            String loose = String.valueOf(u[1]).trim().toLowerCase() + "|" + pk.apply(u[2]);
+            declsByLoose.computeIfAbsent(loose, k -> new java.util.LinkedHashSet<>()).add(declId);
+            declsByExact.computeIfAbsent(loose + "|" + day.apply(u[3]), k -> new java.util.LinkedHashSet<>()).add(declId);
+            unitsByDecl.computeIfAbsent(declId, k -> new ArrayList<>()).add(u);
+        }
+
+        // plant key -> {fyInspected, fyRejected, periodInspected, periodRejected}; benches counted once per window
+        java.util.Map<String, long[]> totals = new java.util.HashMap<>();
+        java.util.Map<String, String> rawPlantId = new java.util.HashMap<>();
+        java.util.Set<String> countedFy = new java.util.HashSet<>();
+        java.util.Set<String> countedPeriod = new java.util.HashSet<>();
+        for (Object[] r : inspections) {
+            if (r[3] == null) continue;
+            String plant = pk.apply(r[3]);
+            rawPlantId.putIfAbsent(plant, r[3].toString().trim());
+            LocalDate inspDay = LocalDate.parse(day.apply(r[6]));
+            boolean inFy = !inspDay.isBefore(fyStart) && !inspDay.isAfter(periodEnd);
+            boolean inPeriod = !inspDay.isBefore(periodStart) && !inspDay.isAfter(periodEnd);
+            if (!inFy && !inPeriod) continue;
+            long[] t = totals.computeIfAbsent(plant, k -> new long[4]);
+            long rejected = qNum(r[7]);
+            if (inFy) t[1] += rejected;
+            if (inPeriod) t[3] += rejected;
+
+            String batch = r[1] == null ? "" : r[1].toString().trim().toLowerCase();
+            String loose = batch + "|" + plant;
+            java.util.Set<Long> decls = declsByExact.get(loose + "|" + day.apply(r[4]));
+            if (decls == null) decls = declsByLoose.getOrDefault(loose, java.util.Collections.emptySet());
+            java.util.List<String> ticked = new ArrayList<>();
+            if (r[2] != null) {
+                for (String b : r[2].toString().split(",")) if (!b.trim().isEmpty()) ticked.add(b.trim());
+            }
+            String type = r[5] == null ? "" : r[5].toString().trim();
+            for (Long declId : decls) {
+                for (Object[] u : unitsByDecl.getOrDefault(declId, java.util.Collections.emptyList())) {
+                    String unitType = u[10] == null ? "" : u[10].toString().trim();
+                    if (!type.isEmpty() && !unitType.isEmpty() && !type.equalsIgnoreCase(unitType)) continue;
+                    if (!ticked.isEmpty() && ticked.stream().noneMatch(b -> benchMatches(u, b))) continue;
+                    String unitKey = u[4] + ":" + qNum(u[5]);
+                    long n = qNum(u[11]);
+                    if (inFy && countedFy.add(unitKey)) t[0] += n;
+                    if (inPeriod && countedPeriod.add(unitKey)) t[2] += n;
+                }
+            }
+        }
+
+        java.util.Map<String, String[]> master = new java.util.HashMap<>();   // plant key -> {name, zone}
+        for (Object[] o : cfMaster.join()) {
+            if (o[0] == null) continue;
+            master.putIfAbsent(pk.apply(o[0]), new String[] { (String) o[1], (String) o[3] });
+        }
+
+        List<java.util.Map<String, Object>> result = new ArrayList<>();
+        for (java.util.Map.Entry<String, long[]> e : totals.entrySet()) {
+            long[] t = e.getValue();
+            if (t[0] == 0 && t[1] == 0 && t[2] == 0 && t[3] == 0) continue;
+            String[] m = master.getOrDefault(e.getKey(), new String[] { null, null });
+            java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("plantId", rawPlantId.get(e.getKey()));
+            row.put("plantName", m[0] != null ? m[0] : rawPlantId.get(e.getKey()));
+            row.put("zonalRailway", m[1]);
+            row.put("fyInspected", t[0]);
+            row.put("fyAcceptance", Math.max(0L, t[0] - t[1]));
+            row.put("fyRejection", t[1]);
+            row.put("fyRejectionPercentage", rejectionPct(t[1], t[0]));
+            row.put("monthInspected", t[2]);
+            row.put("monthAcceptance", Math.max(0L, t[2] - t[3]));
+            row.put("monthRejection", t[3]);
+            row.put("monthRejectionPercentage", rejectionPct(t[3], t[2]));
+            result.add(row);
+        }
+        Comparator<String> nullsLastCi = Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER);
+        result.sort(Comparator.comparing((java.util.Map<String, Object> r) -> (String) r.get("zonalRailway"), nullsLastCi)
+                .thenComparing(r -> (String) r.get("plantName"), nullsLastCi));
+        return result;
+    }
+
+    /** Same bench / gang matching as the demoulding form (ProductionDeclarationServiceImpl.getSleepers). */
+    private static boolean benchMatches(Object[] unit, String bench) {
+        if ("B".equals(String.valueOf(unit[4]))) {
+            return unit[6] != null && unit[6].toString().trim().equalsIgnoreCase(bench);
+        }
+        String gFrom = unit[7] == null ? null : unit[7].toString().trim();
+        String gTo = unit[8] == null ? null : unit[8].toString().trim();
+        String gNo = unit[9] == null ? null : unit[9].toString().trim();
+        if (gFrom != null && gTo != null) {
+            if (gFrom.equalsIgnoreCase(bench) || gTo.equalsIgnoreCase(bench)) return true;
+            try {
+                int b = Integer.parseInt(bench), f = Integer.parseInt(gFrom), t = Integer.parseInt(gTo);
+                return f >= 0 && t >= f && b >= f && b <= t;
+            } catch (NumberFormatException ex) {
+                return false;
+            }
+        }
+        return gNo != null && gNo.equalsIgnoreCase(bench);
+    }
+}

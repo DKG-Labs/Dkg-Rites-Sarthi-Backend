@@ -61,7 +61,7 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
                    AND w_rio.rio IS NOT NULL AND TRIM(w_rio.rio) <> ''
                  ORDER BY w_rio.workflow_transition_id DESC
                  LIMIT 1),
-                NULLIF(TRIM(ie.rio), '')
+                NULLIF(TRIM(ie.Region), '')
             ) AS ritesRio,
             CASE
                 WHEN lw.action IS NULL OR lw.action = 'CREATED' THEN 'Pending for Call Desk Verification'
