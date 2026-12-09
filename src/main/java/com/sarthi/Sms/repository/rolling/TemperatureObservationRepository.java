@@ -20,12 +20,14 @@ public interface TemperatureObservationRepository extends JpaRepository<Temperat
                "WHERE d.date = :date " +
                "AND d.shift = :shift " +
                "AND d.rail_grade = :railGrade " +
-               "AND d.rail_section = :railSection And d.mill = :mill", 
+               "AND d.rail_section = :railSection And d.mill = :mill " +
+               "AND (:organisation IS NULL OR d.organisation = :organisation)",
        nativeQuery = true)
 List<Object[]> findTemperatureObsDtls(@Param("date") LocalDate date,
                                        @Param("shift") String shift,
                                        @Param("railGrade") String railGrade,
                                        @Param("railSection") String railSection,
-                                       @Param("mill") String mill);
+                                       @Param("mill") String mill,
+                                       @Param("organisation") String organisation);
 
 }

@@ -409,15 +409,18 @@ public class QctServiceImpl implements QctService {
 
     @Override
     @Transactional
-    public void saveNewTestSample(QctNewTestSampleDto req) {
+    public void saveNewTestSample(String ah, QctNewTestSampleDto req) {
 
         // Ensure the provided duty ID exists in qct_duty table
         ensureQctDutyExists(req.getDutyId());
 
         // Validate that heat number has reached "Bloom Cutting" stage in SMS
         ss.validateHeatBloomStage(req.getHeatNo());
+        com.sarthi.Sms.util.RailMillDutyRules.validateOrganisation(req.getOrganisation());
 
         QctMasterEntity qme = new QctMasterEntity();
+        qme.setOrganisation(req.getOrganisation().trim().toUpperCase());
+        qme.setCreatedBy(ah != null ? RailMillCommonUtils.getUserIdFromAuthHeader(ah) : null);
         qme.setCreatedAt(LocalDateTime.now());
         qme.setDutyId(req.getDutyId());
         qme.setHeatNo(req.getHeatNo());
@@ -479,6 +482,10 @@ public class QctServiceImpl implements QctService {
         qme.setSampleId(req.getSampleId());
         qme.setQctType(req.getQctType());
         qme.setDutyId(req.getDutyId());
+        if (req.getOrganisation() != null && !req.getOrganisation().isBlank()) {
+            com.sarthi.Sms.util.RailMillDutyRules.validateOrganisation(req.getOrganisation());
+            qme.setOrganisation(req.getOrganisation().trim().toUpperCase());
+        }
         qmr.save(qme);
     }
 
@@ -540,9 +547,16 @@ public class QctServiceImpl implements QctService {
         }
     }
 
+    /** Optional plant filter: null = all plants; otherwise must be BSP / JSPL. */
+    private static String plantFilter(String organisation) {
+        if (organisation == null || organisation.isBlank()) return null;
+        com.sarthi.Sms.util.RailMillDutyRules.validateOrganisation(organisation);
+        return organisation.trim().toUpperCase();
+    }
+
     @Override
-    public List<PendingTestSummaryDto> getPendingTestSummary() {
-        List<Object[]> results = qmr.findPendingTests();
+    public List<PendingTestSummaryDto> getPendingTestSummary(String organisation) {
+        List<Object[]> results = qmr.findPendingTests(plantFilter(organisation));
         return results.stream().map(row -> new PendingTestSummaryDto(
                 (String) row[0], // qctType
                 (String) row[1], // mill
@@ -554,8 +568,8 @@ public class QctServiceImpl implements QctService {
     }
 
     @Override
-    public List<QctDtlResDto> getQctDtlByDutyId(String dutyId) {
-        List<Object[]> res = qmr.findQctDtlByDutyId(dutyId);
+    public List<QctDtlResDto> getQctDtlByDutyId(String dutyId, String organisation) {
+        List<Object[]> res = qmr.findQctDtlByDutyId(dutyId, plantFilter(organisation));
 
         return res.stream()
                 .map(result -> new QctDtlResDto(
@@ -656,10 +670,97 @@ public class QctServiceImpl implements QctService {
             dto.setFcgrInfo((String) result[8]);
             dto.setFractureToughnessInfo((String) result[9]);
             dto.setCenterlineInfo((String) result[10]);
+            dto.setIeName((String) result[11]);
             dtos.add(dto);
         }
 
         return dtos;
 
+    }
+
+    @Override
+    public List<QctMonthlyRecordDto> getQctMonthlyRecord(QctMonthlyRecordReqDto req) {
+        LocalDate from = RailMillCommonUtils.convertStringToDateObject(req.getStartDate());
+        LocalDate to = RailMillCommonUtils.convertStringToDateObject(req.getEndDate());
+        if (to.isBefore(from)) {
+            throw new SmsInvalidArgumentException(new SmsErrorDetails(RailMillAppConstant.ERROR_CODE_VALIDATION,
+                    RailMillAppConstant.ERROR_TYPE_CODE_VALIDATION, RailMillAppConstant.ERROR_TYPE_VALIDATION,
+                    "To date is before From date"));
+        }
+        List<Object[]> rows = qmr.findQctMonthlyRecordRows(from.atStartOfDay(), to.atTime(java.time.LocalTime.MAX),
+                plantFilter(req.getOrganisation()));
+
+        // Rows come ordered by month, mill, grade, section; one group per month + mill + grade + section + plant
+        java.util.Map<String, QctMonthGroup> groups = new java.util.LinkedHashMap<>();
+        for (Object[] r : rows) {
+            String key = r[0] + "|" + r[1] + "|" + r[2] + "|" + r[3] + "|" + r[4];
+            groups.computeIfAbsent(key, k -> new QctMonthGroup(r)).add(r);
+        }
+        return groups.values().stream().map(QctMonthGroup::toDto).collect(Collectors.toList());
+    }
+
+    /** Collects one QCT Record row; every test list keeps insertion order and drops duplicates. */
+    private static final class QctMonthGroup {
+        private static final DateTimeFormatter MONTH_LABEL = DateTimeFormatter.ofPattern("MMM yyyy", java.util.Locale.ENGLISH);
+        private final Object[] head;
+        private final java.util.Set<String> ies = new java.util.LinkedHashSet<>();
+        private final java.util.Set<String> residual = new java.util.LinkedHashSet<>();
+        private final java.util.Set<String> fracture = new java.util.LinkedHashSet<>();
+        private final java.util.Set<String> fatigue = new java.util.LinkedHashSet<>();
+        private final java.util.Set<String> fcgr = new java.util.LinkedHashSet<>();
+        private final java.util.Set<String> centreline = new java.util.LinkedHashSet<>();
+        private final java.util.Set<String> remarks = new java.util.LinkedHashSet<>();
+
+        QctMonthGroup(Object[] head) {
+            this.head = head;
+        }
+
+        void add(Object[] r) {
+            String sample = r[6] + (r[7] != null ? "-" + r[7] : "");
+            if (r[5] != null) ies.add((String) r[5]);
+            if (r[9] != null) residual.add(sample + " : " + num(r[9]) + natureLetter((String) r[10]));
+            if (r[11] != null) fracture.add(sample + " : " + num(r[11]));
+            if (r[12] instanceof Number n && n.intValue() == 1) {
+                fatigue.add(sample + (isTrue(r[13]) ? " (broken)" : ""));
+            }
+            if (r[14] != null || r[15] != null) {
+                fcgr.add(sample + "\nda/dN 13.5 - " + num(r[14]) + "\nda/dN 10 - " + num(r[15]));
+            }
+            if (r[16] != null || r[17] != null) {
+                centreline.add(sample + " : RSH " + num(r[16]) + ", variation " + num(r[17]));
+            }
+            if (r[18] != null && !((String) r[18]).isBlank()) remarks.add(sample + " : " + r[18]);
+        }
+
+        QctMonthlyRecordDto toDto() {
+            QctMonthlyRecordDto d = new QctMonthlyRecordDto();
+            d.setSampleMonth(java.time.YearMonth.parse((String) head[0]).format(MONTH_LABEL));
+            d.setMill((String) head[1]);
+            d.setRailGrade((String) head[2]);
+            d.setRailSection((String) head[3]);
+            d.setManufacturer((String) head[4]);
+            d.setIeName(String.join(", ", ies));
+            d.setResidualStress(String.join("\n", residual));
+            d.setFractureToughness(String.join("\n", fracture));
+            d.setFatigue(String.join("\n", fatigue));
+            d.setFcgr(String.join("\n\n", fcgr));
+            d.setCentrelineHardness(String.join("\n", centreline));
+            d.setTestResults(String.join("\n", remarks));
+            return d;
+        }
+
+        private static String num(Object v) {
+            if (v == null) return "-";
+            return v instanceof java.math.BigDecimal b ? b.stripTrailingZeros().toPlainString() : v.toString();
+        }
+
+        /** "Tensile" → " T", "Compressive" → " C" */
+        private static String natureLetter(String nature) {
+            return nature == null || nature.isBlank() ? "" : " " + Character.toUpperCase(nature.trim().charAt(0));
+        }
+
+        private static boolean isTrue(Object v) {
+            return v instanceof Boolean b ? b : v instanceof Number n && n.intValue() == 1;
+        }
     }
 }

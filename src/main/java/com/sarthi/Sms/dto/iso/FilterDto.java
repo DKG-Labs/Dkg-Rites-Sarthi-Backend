@@ -11,4 +11,6 @@ public class FilterDto {
     private String railSection;
     private String mill;
     private String jointNo;
+    /** Manufacturer BSP / JSPL; optional – null keeps the old behaviour (all plants). */
+    private String organisation;
 }

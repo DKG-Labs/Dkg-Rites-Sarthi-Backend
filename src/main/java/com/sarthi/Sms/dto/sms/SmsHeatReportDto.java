@@ -14,6 +14,8 @@ public class SmsHeatReportDto {
     private String dateAndShiftOfCasting;
     /** sms_duty.organisation (BSP / JSPL), same as the SMS Summary. */
     private String manufacturer;
+    /** IE who recorded the duty (sms_duty.user_id) */
+    private String ieName;
     private String sequenceNo;
     private Integer turnDownTemp;
     private BigDecimal degassingVacuum;

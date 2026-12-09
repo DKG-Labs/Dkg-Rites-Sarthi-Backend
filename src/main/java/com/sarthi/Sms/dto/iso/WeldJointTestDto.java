@@ -14,4 +14,6 @@ public class WeldJointTestDto {
     private String result;
     private String remark;
     private String panelRemark;
+    /** IE(s) who filled the welding duties of the shift */
+    private String ieName;
 }

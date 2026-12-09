@@ -20,4 +20,6 @@ public class WeldHardnessDtlDto {
     private BigDecimal deviationL;
     private BigDecimal deviationR;
     private String remark;
+    /** IE who filled the hardness test duty */
+    private String ieName;
 }

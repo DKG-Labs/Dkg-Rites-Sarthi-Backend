@@ -659,34 +659,85 @@ public class WeldingServiceImpl implements WeldingService {
 
         List<Object[]> resObjList = wtsr.getTestSampleReport(startDate, endDate);
 
+        // Joints since last marking, per mill + welding line, as of the To date (one query for all lines)
+        java.util.Map<String, Object[]> sinceByLine = new java.util.HashMap<>();
+        for (Object[] s : wtsr.getJointsSinceLastMarking(endDate.toLocalDate())) {
+            sinceByLine.put(s[0] + "|" + s[1], s);
+        }
+
         return resObjList.stream().map(obj -> {
-            return new TestSampleReportDto(
-                    (String) obj[0],  // mill
-                (String) obj[1],  // railSection
-                (String) obj[2],  // railGrade
-                (String) obj[3],  // inspectionWorkspot
-                (String) obj[4],  // weldingMachineNumber
-                (String) obj[5],  // tltJointNo
-                (String) obj[6],  // tltMarkingDateShift
-                (String) obj[7],  // tltTestingStatus
-                (String) obj[8],  // tltLoadDeflection
-                (String) obj[9],  // tltRemark
-                (String) obj[10], // hardnessJointNo
-                // (LocalDate) obj[11], // hardnessMarkingDate
-                obj[11] != null ? RailMillCommonUtils.convertDateToString(((java.sql.Date) obj[11]).toLocalDate()) : null,  // hardnessMarkingDate
-                (String) obj[12], // hardnessTestingStatus
-                (String) obj[13], // hardnessDeviation
-                (String) obj[14], // hardnessRemark
-                (String) obj[15], // macroMicroJointNo
-                obj[16] != null ? RailMillCommonUtils.convertDateToString(((java.sql.Date) obj[16]).toLocalDate()) : null,  // macroMicroMarkingDate
-                (String) obj[17], // macroMicroTestingStatus
-                (String) obj[18], // macroMicroHazFullRailFoot
-                (String) obj[19], // macroMicroHazOneSideFoot
-                (String) obj[20], // macroMicroRemark
-                (BigDecimal) obj[21], // railLength1
-                (BigDecimal) obj[22]  // railLength2
-            );
+            TestSampleReportDto d = new TestSampleReportDto();
+            String type = obj[5] == null ? "" : ((String) obj[5]).toUpperCase();
+            String joint = (String) obj[6];
+            String marked = obj[25] != null ? RailMillCommonUtils.convertDateToString(((java.sql.Date) obj[25]).toLocalDate()) : null;
+            String status = (String) obj[7]; // pass / fail recorded on the marked sample
+
+            d.setMill((String) obj[0]);
+            d.setRailSection((String) obj[1]);
+            d.setRailGrade((String) obj[2]);
+            d.setInspectionWorkspot((String) obj[3]);
+            d.setWeldingMachineNumber((String) obj[4]);
+            d.setTestType(type);
+            d.setMarkingDate(marked);
+            d.setMarkingShift((String) obj[26]);
+            d.setWeldingLine((String) obj[27]);
+            switch (type) {
+                case "TLT" -> {
+                    d.setTltJointNo(joint);
+                    d.setTltMarkingDateShift(marked == null ? null : marked + " " + obj[26]);
+                    d.setTltTestingStatus(isOne(obj[8]) ? orDash(status) : "Pending");
+                    d.setTltLoadDeflection((String) obj[9]);
+                    d.setTltRemark((String) obj[10]);
+                }
+                case "HARDNESS" -> {
+                    d.setHardnessJointNo(joint);
+                    d.setHardnessMarkingDate(marked);
+                    d.setHardnessTestingStatus(isOne(obj[11]) ? (String) obj[12] : "Pending");
+                    d.setHardnessDeviation((String) obj[13]);
+                    d.setHardnessRemark((String) obj[14]);
+                }
+                case "MACRO" -> {
+                    d.setMacroMicroJointNo(joint);
+                    d.setMacroMicroMarkingDate(marked);
+                    d.setMacroMicroTestingStatus(isOne(obj[15]) ? orDash(status) : "Pending");
+                    d.setMacroMicroHazFullRailFoot(mm(obj[16]));
+                    d.setMacroMicroHazOneSideFoot(mm(obj[17]));
+                    d.setMacroMicroRemark((String) obj[18]);
+                }
+                case "MICRO" -> {
+                    d.setMacroMicroJointNo(joint);
+                    d.setMacroMicroMarkingDate(marked);
+                    d.setMicroResult(obj[19] != null ? (String) obj[19] : "Pending");
+                    d.setMacroMicroTestingStatus(obj[19] != null ? orDash(status) : "Pending");
+                    d.setMacroMicroRemark((String) obj[20]);
+                }
+                default -> { }
+            }
+            d.setRailLength1((BigDecimal) obj[21]);
+            d.setRailLength2((BigDecimal) obj[22]);
+            d.setIeName((String) obj[23]);
+            d.setManufacturer((String) obj[24]);
+
+            Object[] since = sinceByLine.get(obj[0] + "|" + obj[27]);
+            if (since != null) {
+                d.setJointsSinceTltHardness(since[2] != null && since[3] instanceof Number n ? n.longValue() : null);
+                d.setJointsSinceMacro(since[4] != null && since[5] instanceof Number n ? n.longValue() : null);
+            }
+            return d;
         }).collect(Collectors.toList());
+    }
+
+    private static boolean isOne(Object v) {
+        return v instanceof Number n && n.intValue() == 1;
+    }
+
+    private static String orDash(String v) {
+        return v == null ? "-" : v;
+    }
+
+    /** foot reading in mm, e.g. "12.5 mm" */
+    private static String mm(Object v) {
+        return v == null ? null : (v instanceof BigDecimal b ? b.stripTrailingZeros().toPlainString() : v.toString()) + " mm";
     }
 
     @Override
@@ -714,7 +765,9 @@ public class WeldingServiceImpl implements WeldingService {
                 (String) obj[13], // panelDecision
                 (String) obj[14], // panelRemark
                 (BigDecimal) obj[15], // weldingRailLength1
-                (BigDecimal) obj[16]  // weldingRailLength2
+                (BigDecimal) obj[16], // weldingRailLength2
+                (String) obj[17],     // ieName
+                (String) obj[18]      // manufacturer
         )).collect(Collectors.toList());
 
     }
@@ -726,25 +779,79 @@ public class WeldingServiceImpl implements WeldingService {
 
         List<Object[]> resObjList = wmr.getWeldingSummaryReport(startDate, endDate);
 
-        return resObjList.stream().map(obj -> new WeldingSummaryReportDto(
-                // obj[0] != null ? obj[0].toString() : null,  // date
-                obj[0] != null ? RailMillCommonUtils.convertDateToString(((java.sql.Date) obj[0]).toLocalDate()) : null,  // date
-                (String) obj[1],  // railSection
-                (String) obj[2],  // railGrade
-                (String) obj[3],  // inspectionWorkspot
-                (String) obj[4],  // weldingMachineNumber
-                 obj[5] != null ? ((Number) obj[5]).intValue() : null,  // numberOfJointsOfferedForInspection
-                ((Number) obj[6]).intValue(),  // numberOfPanelsOfferedForInspection
-                ((Number) obj[7]).intValue(),  // dimensionalCheckAccepted
-                ((Number) obj[8]).intValue(),  // dimensionalCheckRejected
-                ((Number) obj[9]).intValue(),  // utCheckAccepted
-                ((Number) obj[10]).intValue(), // utCheckRejected
-                ((Number) obj[11]).intValue(), // numberOfJointsAccepted
-                ((Number) obj[12]).intValue(), // numberOfJointsRejected
-                ((Number) obj[13]).intValue(), // numberOfPanelsAccepted
-                ((Number) obj[14]).intValue(), // numberOfPanelsRejected
-                obj[15] != null ? obj[15].toString() : null  // railLength
-        )).collect(Collectors.toList());
+        // One joint per row → one summary row per date + shift + section + grade + workspot + machine + rail length
+        java.util.Map<String, WeldingSummaryReportDto> rows = new java.util.LinkedHashMap<>();
+        java.util.Map<String, java.util.Set<String>> ies = new java.util.HashMap<>();
+        for (Object[] o : resObjList) {
+            String date = o[0] != null ? RailMillCommonUtils.convertDateToString(((java.sql.Date) o[0]).toLocalDate()) : null;
+            String machine = weldingMachineOf((String) o[5]);
+            String length = o[9] instanceof BigDecimal b ? b.stripTrailingZeros().toPlainString() : (o[9] == null ? null : o[9].toString());
+            String key = String.join("|", String.valueOf(date), String.valueOf(o[1]), String.valueOf(o[2]), String.valueOf(o[3]),
+                    String.valueOf(o[4]), String.valueOf(machine), String.valueOf(length), String.valueOf(o[13]));
+
+            WeldingSummaryReportDto d = rows.computeIfAbsent(key, k -> {
+                WeldingSummaryReportDto n = new WeldingSummaryReportDto();
+                n.setDate(date);
+                n.setShift((String) o[1]);
+                n.setRailSection((String) o[2]);
+                n.setRailGrade((String) o[3]);
+                n.setInspectionWorkspot((String) o[4]);
+                n.setWeldingMachineNumber(machine);
+                n.setRailLength(length);
+                n.setManufacturer((String) o[13]);
+                return n;
+            });
+
+            d.setNumberOfJointsOfferedForInspection(d.getNumberOfJointsOfferedForInspection() + 1);
+            Boolean dim = flag(o[7]);
+            if (dim != null) {
+                if (dim) d.setDimensionalCheckAccepted(d.getDimensionalCheckAccepted() + 1);
+                else d.setDimensionalCheckRejected(d.getDimensionalCheckRejected() + 1);
+            }
+            Boolean ut = flag(o[8]);
+            if (ut != null) {
+                if (ut) d.setUtCheckAccepted(d.getUtCheckAccepted() + 1);
+                else d.setUtCheckRejected(d.getUtCheckRejected() + 1);
+            }
+            String result = o[6] == null ? "" : ((String) o[6]).trim().toUpperCase();
+            if (result.equals("OK") || result.equals("ACCEPTED")) {
+                d.setNumberOfJointsAccepted(d.getNumberOfJointsAccepted() + 1);
+            } else if (result.equals("REJECT") || result.equals("REJECTED") || result.equals("CUT & REWELD")) {
+                d.setNumberOfJointsRejected(d.getNumberOfJointsRejected() + 1);
+            }
+
+            String panel = (String) o[10];
+            if (panel != null && !d.getPanelIds().contains(panel)) {
+                d.getPanelIds().add(panel);
+                String decision = o[11] == null ? "" : ((String) o[11]).trim().toUpperCase();
+                if (decision.equals("ACCEPTED")) d.getAcceptedPanelIds().add(panel);
+                else if (decision.equals("REJECT") || decision.equals("REJECTED")) d.getRejectedPanelIds().add(panel);
+            }
+            if (o[12] != null) ies.computeIfAbsent(key, k -> new java.util.LinkedHashSet<>()).add((String) o[12]);
+        }
+        rows.forEach((key, d) -> {
+            d.setNumberOfPanelsOfferedForInspection(d.getPanelIds().size());
+            d.setNumberOfPanelsAccepted(d.getAcceptedPanelIds().size());
+            d.setNumberOfPanelsRejected(d.getRejectedPanelIds().size());
+            d.setIeName(String.join(", ", ies.getOrDefault(key, java.util.Set.of())));
+        });
+        return new ArrayList<>(rows.values());
+    }
+
+    /** Welding machine = joint number's suffix, e.g. 03421124BSP1 → BSP1 */
+    private static String weldingMachineOf(String jointNo) {
+        if (jointNo == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(BSP\\d+)$", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(jointNo.trim());
+        return m.find() ? m.group(1).toUpperCase() : null;
+    }
+
+    /** MySQL BIT / TINYINT / BOOLEAN → Boolean (null stays null) */
+    private static Boolean flag(Object v) {
+        if (v == null) return null;
+        if (v instanceof Boolean b) return b;
+        if (v instanceof Number n) return n.intValue() != 0;
+        if (v instanceof byte[] bytes) return bytes.length > 0 && bytes[0] != 0;
+        return Boolean.parseBoolean(v.toString());
     }
 
 

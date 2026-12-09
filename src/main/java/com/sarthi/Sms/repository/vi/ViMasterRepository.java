@@ -57,10 +57,13 @@ public interface ViMasterRepository extends JpaRepository<ViMasterEntity, String
             SUM(vim.rej_12m) AS rejection12m,
             SUM(vim.rej_11m) AS rejection11m,
             SUM(vim.rej_10m) AS rejection10m,
-            SUM(vim.rej_comp_length) AS rejectionComponentLength
+            SUM(vim.rej_comp_length) AS rejectionComponentLength,
+            GROUP_CONCAT(DISTINCT TRIM(um.username) SEPARATOR ', ') AS ieName
 
         FROM
             visual_inspection_duty vid
+        LEFT JOIN
+            user_master um ON um.userid = vid.user_id
         LEFT JOIN
             visual_inspection_master vim ON vid.duty_id = vim.duty_id
         LEFT JOIN
@@ -120,12 +123,15 @@ public interface ViMasterRepository extends JpaRepository<ViMasterEntity, String
                 CASE WHEN vim.rej_comp_length > 0 AND (vim.rej_13m > 0 OR vim.rej_12m > 0 OR vim.rej_11m > 0 OR vim.rej_10m > 0) THEN ', ' WHEN vim.rej_comp_length > 0 THEN '' ELSE '' END,
                 CASE WHEN vim.rej_comp_length > 0 THEN CONCAT(FORMAT(vim.rej_comp_length, 2), 'm') ELSE '' END
             ) AS Rejected_Length,
-            GROUP_CONCAT(DISTINCT CONCAT(vidf.defect_category, ': ', vidf.defect_type) SEPARATOR '\n') AS Reason_for_Defect
-        FROM 
+            GROUP_CONCAT(DISTINCT CONCAT(vidf.defect_category, ': ', vidf.defect_type) SEPARATOR '\n') AS Reason_for_Defect,
+            GROUP_CONCAT(DISTINCT TRIM(um.username) SEPARATOR ', ') AS IE_Name
+        FROM
             visual_inspection_master vim
-        LEFT JOIN 
-            visual_inspection_duty vid 
+        LEFT JOIN
+            visual_inspection_duty vid
             ON vim.duty_id = vid.duty_id
+        LEFT JOIN
+            user_master um ON um.userid = vid.user_id
         LEFT JOIN 
             visual_inspection_accept_data viad 
             ON vim.rail_id = viad.rail_id
@@ -194,8 +200,10 @@ public interface ViMasterRepository extends JpaRepository<ViMasterEntity, String
             vid.date AS dateForSteelMillFinishUT,
             vid.mill AS mill,
             MAX(vm.heat_status) AS finish,
-            SUM(CASE WHEN vim.defect_type LIKE '%UT%' THEN 1 ELSE 0 END) AS utStandardOfferedLength
+            SUM(CASE WHEN vim.defect_type LIKE '%UT%' THEN 1 ELSE 0 END) AS utStandardOfferedLength,
+            GROUP_CONCAT(DISTINCT TRIM(um.username) SEPARATOR ', ') AS ieName
         FROM visual_inspection_duty vid
+        LEFT JOIN user_master um ON um.userid = vid.user_id
         join visual_inspection_master vm on vm.duty_id = vid.duty_id
         JOIN visual_inspection_defect_data vim ON vm.rail_id = vim.rail_id
         WHERE vid.date BETWEEN :startDate AND :endDate
@@ -238,15 +246,18 @@ public interface ViMasterRepository extends JpaRepository<ViMasterEntity, String
                 CASE WHEN vim.rej_comp_length > 0 THEN CONCAT(FORMAT(vim.rej_comp_length, 2), 'm x 1') ELSE NULL END
             ) AS rejectedLengthDetails,
             GROUP_CONCAT(DISTINCT CONCAT(vid.defect_category, ': ', vid.defect_type) SEPARATOR ', ') AS defectAnalysis,
-            vim.remarks
+            vim.remarks,
+            GROUP_CONCAT(DISTINCT TRIM(um.username) SEPARATOR ', ') AS ieName
         FROM visual_inspection_master vim
         JOIN visual_inspection_duty viduty ON vim.duty_id = viduty.duty_id
+        LEFT JOIN user_master um ON um.userid = viduty.user_id
         LEFT JOIN visual_inspection_defect_data vid ON vim.rail_id = vid.rail_id
         LEFT JOIN visual_inspection_accept_data via ON vim.rail_id = via.rail_id
         WHERE viduty.date = :date
         AND viduty.shift = :shift
         AND viduty.rail_grade = :railGrade
         AND viduty.rail_section = :railSection
+        AND (:organisation IS NULL OR viduty.organisation = :organisation)
         GROUP BY vim.heat_number, vim.heat_status, vim.rail_id, vim.gauging_end_straightness,
                  vim.ut_feedback, defectPresent, vim.actual_offered_length, vim.remarks
         """, nativeQuery = true)
@@ -254,7 +265,8 @@ public interface ViMasterRepository extends JpaRepository<ViMasterEntity, String
         @Param("date") LocalDate date,
         @Param("shift") String shift,
         @Param("railGrade") String railGrade,
-        @Param("railSection") String railSection
+        @Param("railSection") String railSection,
+        @Param("organisation") String organisation
     );
 
     List<ViMasterEntity> findByDutyId(String dutyId);
@@ -304,11 +316,28 @@ public interface ViMasterRepository extends JpaRepository<ViMasterEntity, String
         WHERE vid.date = :date
           AND (:shift IS NULL OR :shift = '' OR vid.shift = :shift)
           AND (:mill IS NULL OR :mill = '' OR vid.mill = :mill)
+          AND (:organisation IS NULL OR vid.organisation = :organisation)
           AND vid.rail_section IN ('IRS52', '60E1', 'UIC 60', '60E1A1')
         GROUP BY d.defect_type, sec, len
     """, nativeQuery = true)
     List<Object[]> findViDefectAnalysisIso(@Param("date") java.time.LocalDate date,
                                            @Param("shift") String shift,
-                                           @Param("mill") String mill);
+                                           @Param("mill") String mill,
+                                           @Param("organisation") String organisation);
+
+    /** IE(s) who filled VI duties of a date (+ optional shift / mill / manufacturer), distinct names joined with ", ". */
+    @Query(value = """
+        SELECT GROUP_CONCAT(DISTINCT TRIM(um.username) ORDER BY um.username SEPARATOR ', ')
+        FROM visual_inspection_duty vid
+        JOIN user_master um ON um.userid = vid.user_id
+        WHERE vid.date = :date
+          AND (:shift IS NULL OR :shift = '' OR vid.shift = :shift)
+          AND (:mill IS NULL OR :mill = '' OR vid.mill = :mill)
+          AND (:organisation IS NULL OR vid.organisation = :organisation)
+    """, nativeQuery = true)
+    String findViIeNames(@Param("date") java.time.LocalDate date,
+                         @Param("shift") String shift,
+                         @Param("mill") String mill,
+                         @Param("organisation") String organisation);
 
 }

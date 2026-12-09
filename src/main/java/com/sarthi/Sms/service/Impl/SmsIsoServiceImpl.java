@@ -22,6 +22,18 @@ public class SmsIsoServiceImpl implements SmsIsoService {
     @PersistenceContext
     private EntityManager entityManager;
 
+    /** IE who filled the SMS duty (last select column) */
+    private static final String IE_NAME_COLUMN =
+            "(SELECT TRIM(um.username) FROM user_master um WHERE um.userid = sd.user_id) AS ie_name ";
+
+    /** Manufacturer filter: blank = all plants; otherwise BSP / JSPL (upper-case) */
+    private static String organisationOf(IsoReportReqDto req) {
+        String org = req.getOrganisation();
+        if (org == null || org.isBlank()) return null;
+        com.sarthi.Sms.util.RailMillDutyRules.validateOrganisation(org);
+        return org.trim().toUpperCase();
+    }
+
     private LocalDate parseDate(String dateStr) {
         if (dateStr == null || dateStr.trim().isEmpty()) {
             return null;
@@ -70,7 +82,8 @@ public class SmsIsoServiceImpl implements SmsIsoService {
            // CO bloom count lives in the heat detail table (bloom_detail_* only has number_of_co_blooms_rejected)
            .append("COALESCE(shd.number_of_co_blooms, 0) as number_of_co_blooms, ")
            .append("sd.is_ladle_to_tundish_used, ")
-           .append("sd.is_tundish_to_mould_used ")
+           .append("sd.is_tundish_to_mould_used, ")
+           .append(IE_NAME_COLUMN)
            .append("FROM sms_duty sd ")
            .append("JOIN ").append(dutyHeatTable).append(" dh ON sd.duty_id = dh.duty_id ")
            .append("JOIN ").append(heatDetailTable).append(" shd ON dh.heat_number = shd.heat_number ")
@@ -89,6 +102,11 @@ public class SmsIsoServiceImpl implements SmsIsoService {
             sql.append("AND sd.sms = :sms ");
         }
 
+        String org = organisationOf(req);
+        if (org != null) {
+            sql.append("AND sd.organisation = :organisation ");
+        }
+
         sql.append("ORDER BY shd.heat_number");
 
         Query query = entityManager.createNativeQuery(sql.toString());
@@ -103,6 +121,9 @@ public class SmsIsoServiceImpl implements SmsIsoService {
         }
         if (sms != null && !sms.trim().isEmpty()) {
             query.setParameter("sms", sms.trim());
+        }
+        if (org != null) {
+            query.setParameter("organisation", org);
         }
 
         List<Object[]> rows = query.getResultList();
@@ -123,6 +144,7 @@ public class SmsIsoServiceImpl implements SmsIsoService {
             dto.setNumberOfCoBlooms(row[10] != null ? ((Number) row[10]).intValue() : null);
             dto.setIsLadleToTundishUsed(row[11] != null && ("1".equals(row[11].toString()) || "true".equalsIgnoreCase(row[11].toString())));
             dto.setIsTundishToMouldUsed(row[12] != null && ("1".equals(row[12].toString()) || "true".equalsIgnoreCase(row[12].toString())));
+            dto.setIeName(row[13] != null ? row[13].toString() : null);
             result.add(dto);
         }
 
@@ -151,7 +173,8 @@ public class SmsIsoServiceImpl implements SmsIsoService {
            .append("shd.hydris, ")
            .append("shd.degassing_vacuum, ")
            .append("shd.degassing_duration, ")
-           .append("shd.heat_remark ")
+           .append("shd.heat_remark, ")
+           .append(IE_NAME_COLUMN)
            .append("FROM sms_duty sd ")
            .append("JOIN ").append(dutyHeatTable).append(" dh ON sd.duty_id = dh.duty_id ")
            .append("JOIN ").append(heatDetailTable).append(" shd ON dh.heat_number = shd.heat_number ")
@@ -170,6 +193,11 @@ public class SmsIsoServiceImpl implements SmsIsoService {
             sql.append("AND sd.sms = :sms ");
         }
 
+        String org = organisationOf(req);
+        if (org != null) {
+            sql.append("AND sd.organisation = :organisation ");
+        }
+
         sql.append("ORDER BY shd.heat_number");
 
         Query query = entityManager.createNativeQuery(sql.toString());
@@ -185,6 +213,9 @@ public class SmsIsoServiceImpl implements SmsIsoService {
         if (sms != null && !sms.trim().isEmpty()) {
             query.setParameter("sms", sms.trim());
         }
+        if (org != null) {
+            query.setParameter("organisation", org);
+        }
 
         List<Object[]> rows = query.getResultList();
         List<ChemicalAnalysisIsoResDto> result = new ArrayList<>();
@@ -199,6 +230,7 @@ public class SmsIsoServiceImpl implements SmsIsoService {
             dto.setDegassingVacuum(row[5] != null ? (row[5] instanceof BigDecimal ? (BigDecimal) row[5] : new BigDecimal(row[5].toString())) : null);
             dto.setDegassingDuration(row[6] != null ? ((Number) row[6]).intValue() : null);
             dto.setHeatRemark(row[7] != null ? row[7].toString() : null);
+            dto.setIeName(row[8] != null ? row[8].toString() : null);
             result.add(dto);
         }
 

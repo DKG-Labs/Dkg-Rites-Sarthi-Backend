@@ -85,6 +85,9 @@ public class IsoServiceImpl implements IsoService {
     private ViMasterRepository vmr;
 
     @Autowired
+    private com.sarthi.Sms.repository.ndt.NdtShiftSummaryRepository nssr;
+
+    @Autowired
     private WeldingMasterRepository wmr;
 
     @Autowired
@@ -197,12 +200,13 @@ public class IsoServiceImpl implements IsoService {
     public RollingFinishingDto getRollingFinishingDtls(FilterDto req) {
         // Fetch data using the filters
         
+        String org = isoOrganisation(req);
         List<Object[]> hotStampingData = fvhsr.getHsDtls(RailMillCommonUtils.convertStringToDateObject(req.getDate()),
-                req.getShift(), req.getRailSection(), req.getMill());
+                req.getShift(), req.getRailSection(), req.getMill(), org);
         List<Object[]> preCamberingData = fvpcr.getPcDtls(RailMillCommonUtils.convertStringToDateObject(req.getDate()),
-                req.getShift(), req.getRailSection(), req.getMill());
+                req.getShift(), req.getRailSection(), req.getMill(), org);
         List<Object[]> straighteningMachineData = fvsr.getSmDtls(RailMillCommonUtils.convertStringToDateObject(req.getDate()),
-                req.getShift(), req.getRailSection(), req.getMill());
+                req.getShift(), req.getRailSection(), req.getMill(), org);
 
         // Map the raw data to DTOs
 
@@ -262,13 +266,15 @@ public class IsoServiceImpl implements IsoService {
         responseDto.setHotStampingList(hotStampingList);
         responseDto.setPreCamberingList(preCamberingList);
         responseDto.setStraighteningMachineList(straighteningMachineList);
+        responseDto.setIeName(rdr.findRollingIeNames(RailMillCommonUtils.convertStringToDateObject(req.getDate()),
+                req.getShift(), null, req.getRailSection(), req.getMill(), org));
 
         return responseDto;
     }
 
     public List<RollingControlDto> getRollingControlDtls(FilterDto req) {
         List<Object[]> dutyRecords = rdr.findAllRollingDuties(RailMillCommonUtils.convertStringToDateObject(req.getDate()),
-                req.getShift(), req.getRailGrade(), req.getRailSection(), req.getMill());
+                req.getShift(), req.getRailGrade(), req.getRailSection(), req.getMill(), isoOrganisation(req));
         // if (dutyRecords.isEmpty()) {
         // return List.of(); // Return empty list if no data found
         // }
@@ -308,6 +314,7 @@ public class IsoServiceImpl implements IsoService {
             responseDto.setMicrometerNumber(micrometerNumber);
             responseDto.setNumberOfGauges(numberOfGauges);
             responseDto.setHeatDtlList(heatDetailDtos);
+            responseDto.setIeName(dutyData.length > 4 ? (String) dutyData[4] : null);
 
             return responseDto;
         }).collect(Collectors.toList());
@@ -315,14 +322,14 @@ public class IsoServiceImpl implements IsoService {
 
     @Override
     public RollingVerificationDto getRollingVerificationDtls(FilterDto req) {
-        List<Object[]> bloomYardResObj = vbyr.findVerificationBloomYardDtls(
-                RailMillCommonUtils.convertStringToDateObject(req.getDate()), req.getShift(), req.getRailGrade(),
-                req.getRailSection(), req.getMill());
-        List<Object[]> chargingResObj = vcr.getChargingVerificationDtls(
-                RailMillCommonUtils.convertStringToDateObject(req.getDate()), req.getShift(), req.getRailGrade(),
-                req.getRailSection(), req.getMill());
-        List<Object[]> tempObjResObj = tor.findTemperatureObsDtls(RailMillCommonUtils.convertStringToDateObject(req.getDate()),
-                req.getShift(), req.getRailGrade(), req.getRailSection(), req.getMill());
+        String org = isoOrganisation(req);
+        java.time.LocalDate date = RailMillCommonUtils.convertStringToDateObject(req.getDate());
+        List<Object[]> bloomYardResObj = vbyr.findVerificationBloomYardDtls(date, req.getShift(), req.getRailGrade(),
+                req.getRailSection(), req.getMill(), org);
+        List<Object[]> chargingResObj = vcr.getChargingVerificationDtls(date, req.getShift(), req.getRailGrade(),
+                req.getRailSection(), req.getMill(), org);
+        List<Object[]> tempObjResObj = tor.findTemperatureObsDtls(date,
+                req.getShift(), req.getRailGrade(), req.getRailSection(), req.getMill(), org);
 
         List<BloomYardDto> byRes = bloomYardResObj.stream().map(result -> new BloomYardDto(
                 (String) result[0], // heat_number
@@ -350,6 +357,7 @@ public class IsoServiceImpl implements IsoService {
         res.setBloomYardDtlList(byRes);
         res.setTempDtlList(toRes);
         res.setVerificationChargingDtlList(vcRes);
+        res.setIeName(rdr.findRollingIeNames(date, req.getShift(), req.getRailGrade(), req.getRailSection(), req.getMill(), org));
 
         return res;
     }
@@ -360,7 +368,8 @@ public class IsoServiceImpl implements IsoService {
                 RailMillCommonUtils.convertStringToDateObject(req.getDate()),
                 req.getShift(),
                 req.getRailGrade(),
-                req.getRailSection());
+                req.getRailSection(),
+                isoOrganisation(req));
 
         return res.stream()
                 .map(ViOnlineInspectionDto::new)
@@ -376,8 +385,10 @@ public class IsoServiceImpl implements IsoService {
     @Override
     public List<com.sarthi.Sms.dto.iso.ViDefectAnalysisIsoDto> getViDefectAnalysisIso(FilterDto req) {
         Map<String, Long> cells = new java.util.LinkedHashMap<>();
-        for (Object[] o : vmr.findViDefectAnalysisIso(
-                RailMillCommonUtils.convertStringToDateObject(req.getDate()), req.getShift(), req.getMill())) {
+        java.time.LocalDate date = RailMillCommonUtils.convertStringToDateObject(req.getDate());
+        String org = isoOrganisation(req);
+        String ieName = vmr.findViIeNames(date, req.getShift(), req.getMill(), org);
+        for (Object[] o : vmr.findViDefectAnalysisIso(date, req.getShift(), req.getMill(), org)) {
             String raw = o[0] == null ? "" : o[0].toString().trim().toUpperCase();
             String code = VI_ISO_CODE.getOrDefault(raw, raw);
             String key = code + "|" + o[1] + "|" + o[2];
@@ -385,14 +396,15 @@ public class IsoServiceImpl implements IsoService {
         }
         return cells.entrySet().stream().map(e -> {
             String[] k = e.getKey().split("\\|", -1);
-            return new com.sarthi.Sms.dto.iso.ViDefectAnalysisIsoDto(k[0], k[1], k[2], e.getValue());
+            return new com.sarthi.Sms.dto.iso.ViDefectAnalysisIsoDto(k[0], k[1], k[2], e.getValue(), ieName);
         }).collect(Collectors.toList());
     }
 
     @Override
     public com.sarthi.Sms.dto.iso.WeldPanelInspIsoDto getWeldPanelInspIso(FilterDto req) {
         java.time.LocalDate date = RailMillCommonUtils.convertStringToDateObject(req.getDate());
-        List<com.sarthi.Sms.dto.iso.WeldPanelInspIsoDto.Joint> joints = wmr.findPanelJoints(date, req.getShift(), req.getRailSection())
+        String org = isoOrganisation(req);
+        List<com.sarthi.Sms.dto.iso.WeldPanelInspIsoDto.Joint> joints = wmr.findPanelJoints(date, req.getShift(), req.getRailSection(), org)
                 .stream()
                 .map(o -> new com.sarthi.Sms.dto.iso.WeldPanelInspIsoDto.Joint(str(o[0]), str(o[1])))
                 .collect(Collectors.toList());
@@ -404,7 +416,19 @@ public class IsoServiceImpl implements IsoService {
                 hard == null ? null : str(hard[0]), hard == null ? null : isoDate(hard[1]),
                 macro == null ? null : str(macro[0]), macro == null ? null : isoDate(macro[1]),
                 tlt == null ? null : wmr.countJointsBetween(toLocalDate(tlt[1]), date),
-                macro == null ? null : wmr.countJointsBetween(toLocalDate(macro[1]), date));
+                macro == null ? null : wmr.countJointsBetween(toLocalDate(macro[1]), date),
+                wmr.findWeldingIeNames(date, req.getShift(), null, req.getRailSection(), org));
+    }
+
+    /**
+     * Joint-based welding ISO (TLT / HARDNESS / MACRO / MICRO): [IE name, organisation] of the test duty,
+     * or null when the joint has no test or belongs to another manufacturer than the one asked for.
+     */
+    private Object[] weldTestDuty(String testType, FilterDto req) {
+        Object[] duty = first(wmr.findWeldTestDuty(testType, req.getJointNo()));
+        String org = isoOrganisation(req);
+        if (duty == null || (org != null && !org.equalsIgnoreCase(String.valueOf(duty[1])))) return null;
+        return duty;
     }
 
     private static Object[] first(List<Object[]> rows) {
@@ -428,11 +452,11 @@ public class IsoServiceImpl implements IsoService {
         System.out.println("IsoServiceImpl.getWeldDimCheckDtls called with date: " + req.getDate() +
                           ", shift: " + req.getShift() + ", railGrade: " + req.getRailGrade() +
                           ", railSection: " + req.getRailSection());
-        List<Object[]> res = wmr.findWeldingInspDimensionalCheck(
-                RailMillCommonUtils.convertStringToDateObject(req.getDate()),
-                req.getShift(),
-                req.getRailGrade(),
-                req.getRailSection());
+        java.time.LocalDate date = RailMillCommonUtils.convertStringToDateObject(req.getDate());
+        String org = isoOrganisation(req);
+        List<Object[]> res = wmr.findWeldingInspDimensionalCheck(date, req.getShift(), req.getRailGrade(),
+                req.getRailSection(), org);
+        String ieName = wmr.findWeldingIeNames(date, req.getShift(), req.getRailGrade(), req.getRailSection(), org);
         System.out.println("Query result size: " + res.size());
 
         return res.stream().map(obj -> new WeldDimCheckDto(
@@ -445,17 +469,17 @@ public class IsoServiceImpl implements IsoService {
                 (String) obj[6], // 10cm Vertical
                 (String) obj[7], // visual
                 (String) obj[8], // marking
-                (String) obj[9] // remark
+                (String) obj[9], // remark
+                ieName
         )).collect(Collectors.toList());
     }
 
     @Override
     public List<WeldJointTestDto> getWeldJointtestDtls(FilterDto req) {
-        List<Object[]> res = wmr.findJointTestingDtl(
-                RailMillCommonUtils.convertStringToDateObject(req.getDate()),
-                req.getShift(),
-                req.getRailGrade(),
-                req.getRailSection());
+        java.time.LocalDate date = RailMillCommonUtils.convertStringToDateObject(req.getDate());
+        String org = isoOrganisation(req);
+        List<Object[]> res = wmr.findJointTestingDtl(date, req.getShift(), req.getRailGrade(), req.getRailSection(), org);
+        String ieName = wmr.findWeldingIeNames(date, req.getShift(), req.getRailGrade(), req.getRailSection(), org);
 
         return res.stream().map(obj -> new WeldJointTestDto(
                 (String) obj[0], // joint_number
@@ -463,7 +487,8 @@ public class IsoServiceImpl implements IsoService {
                 (String) obj[2], // usfd_operator
                 (String) obj[3], // result
                 (String) obj[4], // remark
-                (String) obj[5] // panel_remark
+                (String) obj[5], // panel_remark
+                ieName
         )).collect(Collectors.toList());
     }
 
@@ -472,6 +497,8 @@ public class IsoServiceImpl implements IsoService {
         System.out.println("IsoServiceImpl.getWeldTltDtls called with jointNo: " + req.getJointNo());
         List<Object[]> res = wtr.findTltDtlByJointNo(req.getJointNo());
         System.out.println("Query result size: " + res.size());
+        Object[] duty = weldTestDuty("TLT", req);
+        if (duty == null && isoOrganisation(req) != null) return new WeldtltDtlDto();
 
         if (!res.isEmpty()) {
             Object[] obj = res.get(0); // Get the first result
@@ -485,7 +512,8 @@ public class IsoServiceImpl implements IsoService {
                     (BigDecimal) obj[4], // deflection
                     (BigDecimal) obj[5], // span
                     (String) obj[6], // isBroken
-                    (String) obj[7] // remark
+                    (String) obj[7], // remark
+                    duty == null ? null : (String) duty[0] // ieName
             );
         }
 
@@ -499,7 +527,8 @@ public class IsoServiceImpl implements IsoService {
         List<Object[]> objList = whr.findHardnessDtlByJointNo(req.getJointNo());
         System.out.println("Query result size: " + (objList != null ? objList.size() : "null"));
 
-        if (objList == null || objList.isEmpty()) {
+        Object[] duty = weldTestDuty("HARDNESS", req);
+        if (objList == null || objList.isEmpty() || (duty == null && isoOrganisation(req) != null)) {
             System.out.println("No hardness data found for joint: " + req.getJointNo());
             return new WeldHardnessDtlDto(); // Return empty DTO
         }
@@ -516,15 +545,17 @@ public class IsoServiceImpl implements IsoService {
                 (BigDecimal) obj[5], // hazHardnessR
                 (BigDecimal) obj[6], // deviationL
                 (BigDecimal) obj[7], // deviationR
-                (String) obj[8] // remark
+                (String) obj[8], // remark
+                duty == null ? null : (String) duty[0] // ieName
         );
     }
 
     @Override
     public WeldingMacroDtlDto getWeldMacroDtls(FilterDto req) {
         List<Object[]> objList = wmacr.findWeldMacroDtlByJointNo(req.getJointNo());
+        Object[] duty = weldTestDuty("MACRO", req);
 
-        if (objList == null || objList.isEmpty()) {
+        if (objList == null || objList.isEmpty() || (duty == null && isoOrganisation(req) != null)) {
             return new WeldingMacroDtlDto(); // Return empty DTO
         }
 
@@ -541,7 +572,8 @@ public class IsoServiceImpl implements IsoService {
                 (BigDecimal) obj[6], // webR
                 (BigDecimal) obj[7], // footL
                 (BigDecimal) obj[8], // footR
-                (String) obj[9] // remark
+                (String) obj[9], // remark
+                duty == null ? null : (String) duty[0] // ieName
         );
         // }
         // return new WeldingMacroDtlDto();
@@ -550,8 +582,9 @@ public class IsoServiceImpl implements IsoService {
     @Override
     public WeldMicroDtlDto getWeldMicroDtls(FilterDto req) {
         List<Object[]> objList = wmicr.findWeldMicroDtl(req.getJointNo());
+        Object[] duty = weldTestDuty("MICRO", req);
 
-        if (objList == null || objList.isEmpty()) {
+        if (objList == null || objList.isEmpty() || (duty == null && isoOrganisation(req) != null)) {
             return new WeldMicroDtlDto(); // Return empty DTO
         }
 
@@ -563,21 +596,24 @@ public class IsoServiceImpl implements IsoService {
                 (String) obj[1], // railSection
                 (Boolean) obj[2], // isMicroFree
                 (Boolean) obj[3], // isAstmCoarser
-                (String) obj[4] // remark
+                (String) obj[4], // remark
+                duty == null ? null : (String) duty[0] // ieName
         );
     }
 
     @Override
     public SriFinalInspDto getSriFinishingDtls(FilterDto req) {
-        List<Object[]> masterObjList = srmr.findShortRailMaster(
-                RailMillCommonUtils.convertStringToDateObject(req.getDate()), req.getShift(), req.getRailGrade(),
-                req.getRailSection());
+        String org = isoOrganisation(req);
+        java.time.LocalDate date = RailMillCommonUtils.convertStringToDateObject(req.getDate());
+        List<Object[]> masterObjList = srmr.findShortRailMaster(date, req.getShift(), req.getRailGrade(),
+                req.getRailSection(), org);
 
-        // If no records found, return empty result
+        // If no records found, return empty page 1 (page 2 and the IE name still come from their own duties)
         if (masterObjList.isEmpty()) {
             SriFinalInspDto emptyResult = new SriFinalInspDto();
             emptyResult.setMasterDtls(new ShortRailMasterDto());
             emptyResult.setRejectionAnalysisDtls(new ArrayList<>());
+            fillSriShiftExtras(emptyResult, date, req.getShift(), org);
             return emptyResult;
         }
 
@@ -744,9 +780,8 @@ public class IsoServiceImpl implements IsoService {
 
 
 
-        List<Object[]> resObjList = srmr.findSriRejectionAnalysisDtls(
-                RailMillCommonUtils.convertStringToDateObject(req.getDate()), req.getShift(), req.getRailGrade(),
-                req.getRailSection());
+        List<Object[]> resObjList = srmr.findSriRejectionAnalysisDtls(date, req.getShift(), req.getRailGrade(),
+                req.getRailSection(), org);
 
         List<ShortRailRejectionAnalysisDto> rejectionAnalysisDtls = resObjList.stream()
                 .map(row -> new ShortRailRejectionAnalysisDto(
@@ -759,8 +794,54 @@ public class IsoServiceImpl implements IsoService {
         SriFinalInspDto res = new SriFinalInspDto();
         res.setMasterDtls(srmd);
         res.setRejectionAnalysisDtls(rejectionAnalysisDtls);
+        fillSriShiftExtras(res, date, req.getShift(), org);
 
         return res;
+    }
+
+    /** ISO filter manufacturer: blank = all plants (old behaviour); otherwise BSP / JSPL. */
+    private static String isoOrganisation(FilterDto req) {
+        String org = req.getOrganisation();
+        if (org == null || org.isBlank()) return null;
+        com.sarthi.Sms.util.RailMillDutyRules.validateOrganisation(org);
+        return org.trim().toUpperCase();
+    }
+
+    /** Short-rail ISO: manufacturer, IE name(s) and page 2 (USFD on-line SR + flash butt welded joints) of the shift. */
+    private void fillSriShiftExtras(SriFinalInspDto res, java.time.LocalDate date, String shift, String org) {
+        res.setManufacturer(org);
+        res.setIeName(srmr.findSriIeNames(date, shift, org));
+
+        Object[] u = first(nssr.findShortRailUsfdOnline(date, shift, org));
+        if (u != null && u[1] != null) {
+            SriFinalInspDto.UsfdOnline usfd = new SriFinalInspDto.UsfdOnline();
+            usfd.setRailSectionLength((String) u[0]);
+            usfd.setThroughMachine(intOf(u[1]));
+            usfd.setSuspected(intOf(u[2]));
+            usfd.setRecycled(intOf(u[3]));
+            usfd.setDeclaredRejected(intOf(u[4]));
+            usfd.setIeName((String) u[5]);
+            res.setUsfdOnline(usfd);
+        }
+
+        for (Object[] w : wmr.findFlashButtJointsByMill(date, shift, org)) {
+            SriFinalInspDto.WeldJoints j = new SriFinalInspDto.WeldJoints();
+            j.setRailSectionLength((String) w[1]);
+            j.setDimOffered(intOf(w[2]));
+            j.setDimAccepted(intOf(w[3]));
+            j.setDimRefinish(intOf(w[4]));
+            j.setDimRejected(intOf(w[5]));
+            j.setUtOffered(intOf(w[6]));
+            j.setUtAccepted(intOf(w[7]));
+            j.setUtRejected(intOf(w[8]));
+            j.setIeName((String) w[9]);
+            if ("RSM".equals(w[0])) res.setWeldRsm(j);
+            else res.setWeldUrm(j);
+        }
+    }
+
+    private static Integer intOf(Object v) {
+        return v instanceof Number n ? n.intValue() : null;
     }
 
     /**
@@ -931,7 +1012,8 @@ public class IsoServiceImpl implements IsoService {
                 RailMillCommonUtils.convertStringToDateObject(req.getDate()),
                 req.getShift(),
                 req.getRailGrade(),
-                req.getRailSection()
+                req.getRailSection(),
+                isoOrganisation(req)
             );
 
             System.out.println("Query returned " + rawResults.size() + " records");

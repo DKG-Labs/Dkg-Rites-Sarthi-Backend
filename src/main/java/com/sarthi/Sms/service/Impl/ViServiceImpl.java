@@ -517,6 +517,7 @@ public class ViServiceImpl implements ViService {
             dto.setRejection11m(row[29] != null ? ((Number) row[29]).longValue() : 0);
             dto.setRejection10m(row[30] != null ? ((Number) row[30]).longValue() : 0);
             dto.setRejectionComponentLength(row[31] != null ? ((Number) row[31]).longValue() : 0);
+            dto.setIeName(row.length > 32 ? (String) row[32] : null);
 
             // report.add(dto);
             return dto;
@@ -578,6 +579,7 @@ public class ViServiceImpl implements ViService {
             dto.setAcceptedIds((String) row[11]); // Map Accepted_IDs
             dto.setRejectedLength((String) row[12]); // Map Rejected_Length
             dto.setReasonForDefect((String) row[13]); // Map Reason_for_Defect
+            dto.setIeName(row.length > 14 ? (String) row[14] : null);
 
             return dto;
         }).collect(Collectors.toList());
@@ -641,6 +643,7 @@ public class ViServiceImpl implements ViService {
             dto.setMill((String) obj[46]);
             dto.setFinish((String) obj[47]);
             dto.setUtStandardOfferedLength((BigDecimal) obj[48]);
+            dto.setIeName(obj.length > 49 ? (String) obj[49] : null);
             return dto;
         }).collect(Collectors.toList());
     }

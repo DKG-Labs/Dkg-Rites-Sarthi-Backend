@@ -13,5 +13,7 @@ public class QctNewTestSampleDto {
     private String sampleId;
     private String qctType;
     private String dutyId;
+    /** Manufacturing plant: BSP / JSPL */
+    private String organisation;
 }
 

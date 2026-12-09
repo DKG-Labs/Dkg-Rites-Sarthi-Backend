@@ -93,6 +93,11 @@ public class SmsServiceImpl implements SmsService {
         se.setStartTime(LocalDateTime.now());
         se.setSms(req.getSms());
         se.setOrganisation(req.getOrganisation() != null ? req.getOrganisation().trim() : null);
+        // Restarting the same shift (same IE, date, shift, SMS, organisation / manufacturer): keep the casting status chosen before
+        sdr.findFirstByUserIdAndDateAndShiftAndSmsAndOrganisationAndEndTimeIsNotNullOrderByStartTimeDesc(
+                        userId, date, req.getShift(), req.getSms(), se.getOrganisation())
+                .map(SmsDutyEntity::getCastingStatus)
+                .ifPresent(se::setCastingStatus);
         se = sdr.save(se);
 
         StartDutyResDto sdrd = new StartDutyResDto();
@@ -102,6 +107,8 @@ public class SmsServiceImpl implements SmsService {
         sdrd.setSms(se.getSms());
         sdrd.setStartTime(SmsCommonUtils.extractTime(se.getStartTime()));
         sdrd.setRailGrade(se.getRailGrade());
+        sdrd.setOrganisation(se.getOrganisation());
+        sdrd.setCastingStatus(se.getCastingStatus());
         return sdrd;
     }
 
@@ -123,7 +130,16 @@ public class SmsServiceImpl implements SmsService {
                             AppConstant.ERROR_TYPE_VALIDATION,
                             "Duty already ended."));
         }
+        boolean noCasting = Boolean.TRUE.equals(req.getNoCasting());
+        if (noCasting && heatCount(sde) > 0) {
+            throw new SmsInvalidArgumentException(new SmsErrorDetails(
+                    AppConstant.ERROR_CODE_VALIDATION,
+                    AppConstant.ERROR_TYPE_CODE_VALIDATION,
+                    AppConstant.ERROR_TYPE_VALIDATION,
+                    "Heats are recorded in this shift, so it cannot be ended as No Casting."));
+        }
         sde.setShiftRemarks(req.getShiftRemarks());
+        sde.setCastingStatus(noCasting ? "NO" : "YES");
         sde.setEndTime(LocalDateTime.now());
         sdr.save(sde);
     }
@@ -137,6 +153,13 @@ public class SmsServiceImpl implements SmsService {
         dsrd.setIsDutyInProgess(dutyId != null);
 
         return dsrd;
+    }
+
+    /** Heats worked in this duty (SMS 2 / SMS 3 duty-heat link tables). */
+    private long heatCount(SmsDutyEntity sde) {
+        return "SMS 2".equalsIgnoreCase(sde.getSms())
+                ? dhs2r.countByDutyHeatRelationIdDutyId(sde.getDutyId())
+                : dhs3r.countByDutyHeatRelationIdDutyId(sde.getDutyId());
     }
 
     @Override
@@ -153,6 +176,9 @@ public class SmsServiceImpl implements SmsService {
             sdrd.setSms(sde.getSms());
             sdrd.setStartTime(SmsCommonUtils.extractTime(sde.getStartTime()));
             sdrd.setRailGrade(sde.getRailGrade());
+            sdrd.setOrganisation(sde.getOrganisation());
+            sdrd.setCastingStatus(sde.getCastingStatus());
+            sdrd.setHeatCount(heatCount(sde));
         }
 
         return sdrd;
@@ -734,11 +760,14 @@ public class SmsServiceImpl implements SmsService {
                req.getSentToLadle() != null && !req.getSentToLadle().trim().isEmpty();
     }
 
+    /** Bloom details are complete only with a real weight: all filled and total cast weight (or prime + CO + rejected) > 0; all zeros = incomplete. */
     private boolean isStage5Complete(UpdateHeatReqDto req) {
-        return req.getWeightOfPrimeBlooms() != null &&
-               req.getWeightOfCoBlooms() != null &&
-               req.getWeightOfRejectedBlooms() != null &&
-               req.getTotalCastWt() != null;
+        if (req.getWeightOfPrimeBlooms() == null || req.getWeightOfCoBlooms() == null
+                || req.getWeightOfRejectedBlooms() == null || req.getTotalCastWt() == null) {
+            return false;
+        }
+        java.math.BigDecimal bloomWt = req.getWeightOfPrimeBlooms().add(req.getWeightOfCoBlooms()).add(req.getWeightOfRejectedBlooms());
+        return req.getTotalCastWt().signum() > 0 || bloomWt.signum() > 0;
     }
 
     private String getNewHeatStage(UpdateHeatReqDto req, String smsType) {
@@ -1209,6 +1238,7 @@ public class SmsServiceImpl implements SmsService {
             dto.setRailGrade((String) result[3]);
             dto.setDateAndShiftOfCasting((String) result[4]);
             dto.setManufacturer(result.length > 30 ? (String) result[30] : null);
+            dto.setIeName(result.length > 31 ? (String) result[31] : null);
     
             dto.setSequenceNo((String) result[5]);
             dto.setTurnDownTemp(result[6] != null ? ((Number) result[6]).intValue() : null);

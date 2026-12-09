@@ -19,4 +19,6 @@ public class WeldtltDtlDto {
     private BigDecimal span;
     private String isBroken;
     private String remark;
+    /** IE who filled the TLT test duty */
+    private String ieName;
 }

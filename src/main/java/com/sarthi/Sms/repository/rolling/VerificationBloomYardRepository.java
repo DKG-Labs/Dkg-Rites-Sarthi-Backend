@@ -17,11 +17,13 @@ public interface VerificationBloomYardRepository extends JpaRepository<Verificat
                    "FROM rolling_verification_bloom_yard_detail v " +
                    "JOIN rolling_duty d ON v.duty_id = d.duty_id " +
                    "WHERE d.date = :date AND d.shift = :shift " +
-                   "AND d.rail_grade = :railGrade AND d.rail_section = :railSection AND d.mill = :mill", 
+                   "AND d.rail_grade = :railGrade AND d.rail_section = :railSection AND d.mill = :mill " +
+                   "AND (:organisation IS NULL OR d.organisation = :organisation)",
            nativeQuery = true)
     List<Object[]> findVerificationBloomYardDtls(@Param("date") LocalDate date,
                                                      @Param("shift") String shift,
                                                      @Param("railGrade") String railGrade,
                                                      @Param("railSection") String railSection,
-                                                     @Param("mill") String mill);
+                                                     @Param("mill") String mill,
+                                                     @Param("organisation") String organisation);
 } 

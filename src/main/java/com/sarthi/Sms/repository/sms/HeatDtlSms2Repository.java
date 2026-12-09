@@ -28,21 +28,24 @@ List<HeatDtlSms2Entity> findHeatDetailsNotInBloomDetails(
 );
 
         /**
-         * Shift Summary heats: every heat linked to this duty, plus unfinished (not 'Complete'),
-         * non-diverted heats from earlier duties of the same organisation + SMS.
+         * Shift Summary heats – only this IE's data: every heat worked in this duty, plus this IE's own unfinished
+         * heats from his earlier duties at the same organisation + SMS. heat_stage is the next pending stage:
+         * 'Bloom Cutting' = bloom details still pending, 'Complete' = bloom cutting done. Only Complete / diverted
+         * heats are not carried into the next shift.
          */
         @Query("""
             SELECT h FROM HeatDtlSms2Entity h
             WHERE EXISTS (SELECT 1 FROM DutyHeatSms2Entity d
                           WHERE d.dutyHeatRelationId.heatNo = h.heatNo
                             AND d.dutyHeatRelationId.dutyId = :dutyId)
-               OR ((h.heatStage IS NULL OR h.heatStage <> 'Complete')
+               OR ((h.heatStage IS NULL OR h.heatStage NOT IN ('Complete', 'Diverted'))
                    AND h.isDiverted = false
                    AND EXISTS (SELECT 1 FROM DutyHeatSms2Entity d2, SmsDutyEntity s
                                WHERE d2.dutyHeatRelationId.heatNo = h.heatNo
                                  AND s.dutyId = d2.dutyHeatRelationId.dutyId
                                  AND s.sms = :sms
-                                 AND s.organisation = :organisation))
+                                 AND s.organisation = :organisation
+                                 AND s.userId = (SELECT s0.userId FROM SmsDutyEntity s0 WHERE s0.dutyId = :dutyId)))
             ORDER BY h.createdAt DESC
             """)
         List<HeatDtlSms2Entity> findShiftSummaryHeats(@Param("dutyId") String dutyId,

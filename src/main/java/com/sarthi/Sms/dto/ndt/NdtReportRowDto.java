@@ -9,6 +9,8 @@ import lombok.Data;
 public class NdtReportRowDto {
     private LocalDate date;
     private String shift;
+    /** IE(s) who filled the shift(s), distinct names joined with ", ". */
+    private String ieName;
     /** Manufacturer = ndt_duty.organisation (BSP / JSPL). */
     private String manufacturer;
     private String ndtStation;

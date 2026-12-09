@@ -20,6 +20,8 @@ public class ViOnlineInspectionDto {
     private String rejectedLengthDetails;
     private String defectAnalysis;
     private String remarks;
+    /** IE(s) who filled the VI duty of this rail */
+    private String ieName;
 
     public ViOnlineInspectionDto(Object[] obj) {
         this.heatNumber = (String) obj[0];
@@ -34,5 +36,6 @@ public class ViOnlineInspectionDto {
         this.rejectedLengthDetails = obj[9] != null ? (String) obj[9] : "";
         this.defectAnalysis = obj[10] != null ? (String) obj[10] : "";
         this.remarks = obj[11] != null ? (String) obj[11] : "";
+        this.ieName = obj.length > 12 ? (String) obj[12] : null;
     }
 }

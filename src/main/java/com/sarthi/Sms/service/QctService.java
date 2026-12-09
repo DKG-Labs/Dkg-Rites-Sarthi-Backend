@@ -40,7 +40,8 @@ public interface QctService {
 
     // public void saveQctTestingDetail(String authorizationHeader, QctTestingDetailDto requestDto);
 
-    public void saveNewTestSample(QctNewTestSampleDto req);
+    /** ah = Authorization header; the logged-in IE is stored as the sample's creator. */
+    public void saveNewTestSample(String ah, QctNewTestSampleDto req);
 
     public void saveFatigue(QctFatigueDto req);
 
@@ -48,9 +49,11 @@ public interface QctService {
 
     public void saveFcgr(QctFcgrDto req);
 
-    public List<PendingTestSummaryDto> getPendingTestSummary();
+    /** organisation (BSP / JSPL) is optional; without it all plants are returned, as before. */
+    public List<PendingTestSummaryDto> getPendingTestSummary(String organisation);
 
-    public List<QctDtlResDto> getQctDtlByDutyId(String dutyId);
+    /** organisation (BSP / JSPL) is optional; without it all plants are returned, as before. */
+    public List<QctDtlResDto> getQctDtlByDutyId(String dutyId, String organisation);
 
     public QctDtlResDto getQctDtlByQctId(Integer qctId);
 
@@ -59,6 +62,9 @@ public interface QctService {
     public void saveCenterLine(QctCenterLineDto req);
 
     public List<QctRecordDto> getQctRecord(ReportReqDto req);
+
+    /** QCT Record month-wise: one row per month + mill + grade + section + manufacturer, tests listed per sample. */
+    public List<com.sarthi.Sms.dto.qct.QctMonthlyRecordDto> getQctMonthlyRecord(com.sarthi.Sms.dto.qct.QctMonthlyRecordReqDto req);
 
     public void updateTestSample(QctNewTestSampleDto req);
 
