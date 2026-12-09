@@ -35,6 +35,15 @@ public class RailRejectionBasketController {
         return ResponseEntity.ok(service.getBasket(principal, vendorCode, plantId, productType));
     }
 
+    /** Railway Board: every plant, read-only (same approach as ERC /board-summary) */
+    @GetMapping("/board-summary")
+    public ResponseEntity<List<Map<String, Object>>> getBoardSummary(
+            @RequestParam(required = false) String vendorCode,
+            @RequestParam(required = false) String plantId,
+            @RequestParam(required = false) String productType) {
+        return ResponseEntity.ok(service.getBoardSummary(vendorCode, plantId, productType));
+    }
+
     /** Rejection history of one plant + product type (stage = PROCESS / FINAL) */
     @GetMapping("/history")
     public ResponseEntity<List<Map<String, Object>>> getHistory(
