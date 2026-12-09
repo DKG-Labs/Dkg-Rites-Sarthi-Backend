@@ -234,4 +234,21 @@ GROUP BY TRIM(di.batch_no)
             @Param("fromDate") LocalDate fromDate,
             @Param("toDate") LocalDate toDate
     );
+
+    // Process annexure: exact plant/vendor match and created time only, like the other process stages
+    // (findByDate's partial match and updated-date rule stay for the duty screen); defective sleepers
+    // are fetched in the same query so mapping does not lazy-load them per inspection
+    @Query("""
+    SELECT DISTINCT d FROM DemouldingInspection d
+    LEFT JOIN FETCH d.defectiveSleepers
+    WHERE d.plantId = :plantId
+    AND d.vendorCode = :vendorCode
+    AND d.createdDate BETWEEN :rangeStart AND :rangeEnd
+""")
+    List<DemouldingInspection> findForShiftAnnexure(
+            @Param("plantId") String plantId,
+            @Param("vendorCode") String vendorCode,
+            @Param("rangeStart") LocalDateTime rangeStart,
+            @Param("rangeEnd") LocalDateTime rangeEnd
+    );
 }

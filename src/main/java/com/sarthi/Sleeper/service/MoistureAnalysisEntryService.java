@@ -28,4 +28,11 @@ public interface MoistureAnalysisEntryService {
 
     public com.sarthi.Sleeper.dto.PagedResponse<com.sarthi.Sleeper.dto.MoistureAnalysisLiteDTO> getPage(
             String plantId, Integer days, Integer page, Integer size);
+
+    // Process annexure: entries of the plant per (entry date, shift) for the requested shifts and dates
+    java.util.Map<com.sarthi.Sleeper.util.SleeperShiftKey, List<MoistureAnalysisResponseDTO>> getShiftAnnexureRecords(
+            String plantId,
+            List<String> shifts,
+            java.time.LocalDate fromDate,
+            java.time.LocalDate toDate);
 }

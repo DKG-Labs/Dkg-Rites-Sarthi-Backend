@@ -12,6 +12,8 @@ import com.sarthi.Sleeper.repository.SampleCubeRepository;
 import com.sarthi.Sleeper.repository.SampleOtherBenchRepository;
 import com.sarthi.Sleeper.repository.SteamCubeSampleDeclarationRepository;
 import com.sarthi.Sleeper.service.SteamCubeService;
+import com.sarthi.Sleeper.util.SleeperShiftKey;
+import com.sarthi.Sleeper.util.SleeperShiftWindow;
 import com.sarthi.constant.AppConstant;
 import com.sarthi.exception.BusinessException;
 import com.sarthi.exception.ErrorDetails;
@@ -27,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -446,6 +449,46 @@ public class SteamCubeImpl implements SteamCubeService {
         return list.stream()
                 .map(this::mapToResponse)
                 .toList();
+    }
+
+    @Override
+    public Map<SleeperShiftKey, List<SteamCubeSampleDeclarationResponseDto>> getShiftAnnexureRecords(
+            String plantId,
+            String vendorCode,
+            List<String> shifts,
+            LocalDate fromDate,
+            LocalDate toDate) {
+
+        SleeperShiftWindow.Window range = SleeperShiftWindow.rangeOf(fromDate, toDate);
+        List<SteamCubeSampleDeclaration> list = steamCubeSampleDeclarationRepository.findForShiftAnnexure(
+                plantId, vendorCode, range.start(), range.end());
+
+        SortedMap<SleeperShiftKey, List<SteamCubeSampleDeclaration>> buckets = SleeperShiftWindow.bucket(
+                list, SteamCubeSampleDeclaration::getShift, SteamCubeSampleDeclaration::getCreatedAt,
+                shifts, fromDate, toDate);
+        if (buckets.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        attachChildrenForShiftAnnexure(buckets.values().stream().flatMap(List::stream).toList());
+        return SleeperShiftWindow.mapBuckets(buckets, this::mapToResponse);
+    }
+
+    // Same child loading as getRecordsByDate; separate so the live duty-screen method stays untouched
+    private void attachChildrenForShiftAnnexure(List<SteamCubeSampleDeclaration> list) {
+        List<Long> ids = list.stream()
+                .map(SteamCubeSampleDeclaration::getId)
+                .toList();
+
+        Map<Long, List<SampleCube>> cubeMap = sampleCubeRepository.findBySampleIds(ids).stream()
+                .collect(Collectors.groupingBy(c -> c.getSample().getId()));
+        Map<Long, List<SampleOtherBench>> benchMap = sampleOtherBenchRepository.findBySampleIds(ids).stream()
+                .collect(Collectors.groupingBy(b -> b.getSample().getId()));
+
+        for (SteamCubeSampleDeclaration s : list) {
+            s.setCubes(cubeMap.getOrDefault(s.getId(), new ArrayList<>()));
+            s.setOtherBenches(benchMap.getOrDefault(s.getId(), new ArrayList<>()));
+        }
     }
 
 }

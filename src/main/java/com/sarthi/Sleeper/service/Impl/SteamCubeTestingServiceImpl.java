@@ -10,6 +10,8 @@ import com.sarthi.Sleeper.repository.SteamCubeSampleDeclarationRepository;
 import com.sarthi.Sleeper.repository.SteamCubeTestingDetailsRepository;
 import com.sarthi.Sleeper.repository.SteamCubeTestingRepository;
 import com.sarthi.Sleeper.service.SteamCubeTestingService;
+import com.sarthi.Sleeper.util.SleeperShiftKey;
+import com.sarthi.Sleeper.util.SleeperShiftWindow;
 import com.sarthi.util.CommonUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -344,5 +346,44 @@ public class SteamCubeTestingServiceImpl implements SteamCubeTestingService {
         dto.setCubeDetails(list);
 
         return dto;
+    }
+
+    // Process annexure: unlike getByDate (day window for every shift), shift C uses the night window
+    // like the other process stages, as decided for the annexure
+    @Override
+    public Map<SleeperShiftKey, List<SteamCubeTestingResponseDto>> getShiftAnnexureRecords(
+            String plantId,
+            String vendorCode,
+            List<String> shifts,
+            LocalDate fromDate,
+            LocalDate toDate) {
+
+        SleeperShiftWindow.Window range = SleeperShiftWindow.rangeOf(fromDate, toDate);
+        List<SteamCubeTesting> list = steamCubeTestingRepository.findForShiftAnnexure(
+                plantId, vendorCode, range.start(), range.end());
+
+        SortedMap<SleeperShiftKey, List<SteamCubeTesting>> buckets = SleeperShiftWindow.bucket(
+                list, SteamCubeTesting::getShift, SteamCubeTesting::getCreatedDate, shifts, fromDate, toDate);
+        if (buckets.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        attachChildrenForShiftAnnexure(buckets.values().stream().flatMap(List::stream).toList());
+        return SleeperShiftWindow.mapBuckets(buckets, this::mapToResponse);
+    }
+
+    // Same child loading as getByDate; separate so the live testing-screen method stays untouched
+    private void attachChildrenForShiftAnnexure(List<SteamCubeTesting> list) {
+        List<Long> ids = list.stream()
+                .map(SteamCubeTesting::getId)
+                .toList();
+
+        Map<Long, List<SteamCubeTestingDetails>> detailsMap = steamCubeTestingDetailsRepository.findBySteamIds(ids)
+                .stream()
+                .collect(Collectors.groupingBy(d -> d.getSteamCubeTesting().getId()));
+
+        for (SteamCubeTesting s : list) {
+            s.setCubeDetails(detailsMap.getOrDefault(s.getId(), new ArrayList<>()));
+        }
     }
 }

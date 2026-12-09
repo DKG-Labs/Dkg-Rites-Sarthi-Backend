@@ -11,6 +11,8 @@ import com.sarthi.Sleeper.repository.WireTensioningManualRepository;
 import com.sarthi.Sleeper.repository.WireTensioningRepository;
 import com.sarthi.Sleeper.repository.WireTensioningScadaRepository;
 import com.sarthi.Sleeper.service.wireTensioningService;
+import com.sarthi.Sleeper.util.SleeperShiftKey;
+import com.sarthi.Sleeper.util.SleeperShiftWindow;
 import com.sarthi.constant.AppConstant;
 import com.sarthi.exception.BusinessException;
 import com.sarthi.exception.ErrorDetails;
@@ -26,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -495,5 +498,44 @@ public class WireTensioningServiceImpl implements wireTensioningService {
         dto.setManualRecords(null);
 
         return dto;
+    }
+
+    @Override
+    public Map<SleeperShiftKey, List<WireTensioningResponseDto>> getShiftAnnexureRecords(
+            String plantId,
+            String vendorCode,
+            List<String> shifts,
+            LocalDate fromDate,
+            LocalDate toDate) {
+
+        SleeperShiftWindow.Window range = SleeperShiftWindow.rangeOf(fromDate, toDate);
+        List<WireTensioning> list = repository.findForShiftAnnexure(
+                plantId, vendorCode, range.start(), range.end());
+
+        SortedMap<SleeperShiftKey, List<WireTensioning>> buckets = SleeperShiftWindow.bucket(
+                list, WireTensioning::getShift, WireTensioning::getCreatedDate, shifts, fromDate, toDate);
+        if (buckets.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        attachChildrenForShiftAnnexure(buckets.values().stream().flatMap(List::stream).toList());
+        return SleeperShiftWindow.mapBuckets(buckets, this::mapToResponse);
+    }
+
+    // Same child loading as getRecordsByDate; separate so the live duty-screen method stays untouched
+    private void attachChildrenForShiftAnnexure(List<WireTensioning> list) {
+        List<Long> ids = list.stream()
+                .map(WireTensioning::getId)
+                .toList();
+
+        Map<Long, List<WireTensioningScada>> scadaMap = wireTensioningScadaRepository.findByWireIds(ids).stream()
+                .collect(Collectors.groupingBy(s -> s.getWireTensioning().getId()));
+        Map<Long, List<WireTensioningManual>> manualMap = wireTensioningManualRepository.findByWireIds(ids).stream()
+                .collect(Collectors.groupingBy(m -> m.getWireTensioning().getId()));
+
+        for (WireTensioning w : list) {
+            w.setScadaRecords(scadaMap.getOrDefault(w.getId(), new ArrayList<>()));
+            w.setManualRecords(manualMap.getOrDefault(w.getId(), new ArrayList<>()));
+        }
     }
 }

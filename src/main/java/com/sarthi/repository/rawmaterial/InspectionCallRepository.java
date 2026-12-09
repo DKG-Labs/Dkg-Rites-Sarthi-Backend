@@ -2009,8 +2009,8 @@ ORDER BY month
                         FROM poi_process_ie_mapping ppim
                 
                         JOIN user_master um
-                            ON um.employee_code = ppim.employee_code
-                
+                            ON um.employee_code COLLATE utf8mb4_unicode_ci = ppim.employee_code COLLATE utf8mb4_unicode_ci
+
                         WHERE ppim.poi_code = ic.place_of_inspection
                     )
                 
@@ -2025,10 +2025,10 @@ ORDER BY month
                         FROM ie_pincode_poi_mapping ipm
                 
                         JOIN user_master um
-                            ON um.employee_code = ipm.employee_code
-                
+                            ON um.employee_code COLLATE utf8mb4_unicode_ci = ipm.employee_code COLLATE utf8mb4_unicode_ci
+
                         WHERE ipm.poi_code = ic.place_of_inspection
-                
+
                         LIMIT 1
                     )
                 

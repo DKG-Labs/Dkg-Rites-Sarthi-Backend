@@ -27,4 +27,18 @@ public interface SteamCubeTestingRepository extends JpaRepository<SteamCubeTesti
             LocalDateTime start,
             LocalDateTime end
     );
+
+    // Process annexure: every IE's entries of the plant (no createdBy); the service splits them into shifts
+    @Query("""
+    SELECT s FROM SteamCubeTesting s
+    WHERE s.plantId = :plantId
+    AND s.vendorCode = :vendorCode
+    AND s.createdDate BETWEEN :rangeStart AND :rangeEnd
+""")
+    List<SteamCubeTesting> findForShiftAnnexure(
+            String plantId,
+            String vendorCode,
+            LocalDateTime rangeStart,
+            LocalDateTime rangeEnd
+    );
 }

@@ -28,5 +28,19 @@ public interface WireTensioningRepository extends JpaRepository<WireTensioning, 
             LocalDateTime endOfDay
     );
 
+    // Process annexure: every IE's entries of the plant (no createdBy); the service splits them into shifts
+    @Query("""
+    SELECT w FROM WireTensioning w
+    WHERE w.plantId = :plantId
+    AND w.vendorCode = :vendorCode
+    AND w.createdDate BETWEEN :rangeStart AND :rangeEnd
+""")
+    List<WireTensioning> findForShiftAnnexure(
+            String plantId,
+            String vendorCode,
+            LocalDateTime rangeStart,
+            LocalDateTime rangeEnd
+    );
+
 
 }

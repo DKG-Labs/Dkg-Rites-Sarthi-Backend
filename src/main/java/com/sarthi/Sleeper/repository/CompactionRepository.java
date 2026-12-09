@@ -29,5 +29,19 @@ public interface CompactionRepository extends JpaRepository<Compaction , Long> {
             LocalDateTime endOfDay
     );
 
+    // Process annexure: every IE's entries of the plant (no createdBy); the service splits them into shifts
+    @Query("""
+    SELECT c FROM Compaction c
+    WHERE c.plantId = :plantId
+    AND c.vendorCode = :vendorCode
+    AND c.createdDate BETWEEN :rangeStart AND :rangeEnd
+""")
+    List<Compaction> findForShiftAnnexure(
+            String plantId,
+            String vendorCode,
+            LocalDateTime rangeStart,
+            LocalDateTime rangeEnd
+    );
+
 
 }

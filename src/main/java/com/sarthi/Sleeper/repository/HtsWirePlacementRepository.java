@@ -50,4 +50,19 @@ public interface HtsWirePlacementRepository extends JpaRepository<HtsWirePlaceme
             LocalDateTime endOfDay
     );
 
+    // Process annexure: every IE's entries of the plant (no createdBy); the service splits them into shifts
+    @Query("""
+    SELECT h FROM HtsWirePlacement h
+    WHERE h.plantId = :plantId
+    AND h.vendorCode = :vendorCode
+    AND h.createdDate BETWEEN :rangeStart AND :rangeEnd
+    AND h.status = 'A'
+""")
+    List<HtsWirePlacement> findForShiftAnnexure(
+            String plantId,
+            String vendorCode,
+            LocalDateTime rangeStart,
+            LocalDateTime rangeEnd
+    );
+
 }

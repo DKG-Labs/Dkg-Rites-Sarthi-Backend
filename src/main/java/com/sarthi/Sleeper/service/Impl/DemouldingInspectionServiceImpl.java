@@ -9,6 +9,8 @@ import com.sarthi.Sleeper.entity.DemouldingInspection;
 import com.sarthi.Sleeper.repository.DemouldingDefectiveSleeperRepository;
 import com.sarthi.Sleeper.repository.DemouldingInspectionRepository;
 import com.sarthi.Sleeper.service.DemouldingInspectionService;
+import com.sarthi.Sleeper.util.SleeperShiftKey;
+import com.sarthi.Sleeper.util.SleeperShiftWindow;
 import com.sarthi.constant.AppConstant;
 import com.sarthi.exception.BusinessException;
 import com.sarthi.exception.ErrorDetails;
@@ -23,6 +25,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.SortedMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -442,5 +446,23 @@ public class DemouldingInspectionServiceImpl implements DemouldingInspectionServ
         return list.stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
+    }
+
+    @Override
+    public Map<SleeperShiftKey, List<DemouldingInspectionResponseDTO>> getShiftAnnexureRecords(
+            String plantId,
+            String vendorCode,
+            List<String> shifts,
+            LocalDate fromDate,
+            LocalDate toDate) {
+
+        SleeperShiftWindow.Window range = SleeperShiftWindow.rangeOf(fromDate, toDate);
+        // The query fetches the defective sleepers with the inspections, so no separate child query
+        List<DemouldingInspection> list = demouldingInspectionRepository.findForShiftAnnexure(
+                plantId, vendorCode, range.start(), range.end());
+
+        SortedMap<SleeperShiftKey, List<DemouldingInspection>> buckets = SleeperShiftWindow.bucket(
+                list, DemouldingInspection::getShift, DemouldingInspection::getCreatedDate, shifts, fromDate, toDate);
+        return SleeperShiftWindow.mapBuckets(buckets, this::mapToResponse);
     }
 }

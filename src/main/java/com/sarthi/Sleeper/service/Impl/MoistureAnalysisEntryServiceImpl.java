@@ -386,4 +386,40 @@ public class MoistureAnalysisEntryServiceImpl implements MoistureAnalysisEntrySe
                 ))
                 .toList();
     }
+
+    // Process annexure (RITES Report 3). Entries are grouped by the entry date and shift chosen on the form,
+    // the shift date the IE recorded, rather than by created time; plant matched like getAllLite
+    @Override
+    public java.util.Map<com.sarthi.Sleeper.util.SleeperShiftKey, List<MoistureAnalysisResponseDTO>> getShiftAnnexureRecords(
+            String plantId,
+            List<String> shifts,
+            LocalDate fromDate,
+            LocalDate toDate) {
+
+        if (plantId == null || plantId.isBlank()) {
+            return java.util.Collections.emptyMap();
+        }
+        String normPlant = plantId.replace(":", "").replaceAll("\\s+", "").toLowerCase();
+        java.util.SortedMap<com.sarthi.Sleeper.util.SleeperShiftKey, List<MoistureAnalysisResponseDTO>> buckets =
+                new java.util.TreeMap<>(com.sarthi.Sleeper.util.SleeperShiftWindow.keyOrder(shifts));
+
+        for (MoistureAnalysisEntry e : moistureAnalysisEntryRepository.findForShiftAnnexure(normPlant, fromDate, toDate)) {
+            String shift = requestedShiftForAnnexure(e.getShift(), shifts);
+            if (shift == null || e.getEntryDate() == null) {
+                continue;
+            }
+            buckets.computeIfAbsent(new com.sarthi.Sleeper.util.SleeperShiftKey(e.getEntryDate(), shift),
+                    key -> new java.util.ArrayList<>()).add(mapToResponse(e));
+        }
+        return buckets;
+    }
+
+    // The requested code a stored shift matches, trimmed and case-insensitively, as the DB collation compares it
+    private static String requestedShiftForAnnexure(String shift, List<String> shifts) {
+        if (shift == null) {
+            return null;
+        }
+        String trimmed = shift.trim();
+        return shifts.stream().filter(s -> s.equalsIgnoreCase(trimmed)).findFirst().orElse(null);
+    }
 }
