@@ -24,5 +24,6 @@ public class AcptDataReportDto {
     private String acceptedIds;
     private String rejectedLength;
     private String reasonForDefect;
+    private String ieName;
 
 }

@@ -24,20 +24,42 @@ public interface RollingDutyRepository extends JpaRepository<RollingDutyEntity, 
   Optional<RollingDutyEntity> getOngoingDutyDtls(@Param("userId") String userId);
 
   @Query(value = """
-          SELECT duty_id, vernier_number, micrometer_number, number_of_gauges
+          SELECT duty_id, vernier_number, micrometer_number, number_of_gauges,
+                 (SELECT TRIM(um.username) FROM user_master um WHERE um.userid = rolling_duty.user_id) AS ie_name
           FROM rolling_duty
           WHERE date = :date
             AND shift = :shift
             AND rail_grade = :railGrade
             AND rail_section = :railSection
             AND (:mill IS NULL OR mill = :mill)
+            AND (:organisation IS NULL OR organisation = :organisation)
       """, nativeQuery = true)
   List<Object[]> findAllRollingDuties(
       @Param("date") LocalDate date,
       @Param("shift") String shift,
       @Param("railGrade") String railGrade,
       @Param("railSection") String railSection,
-      @Param("mill") String mill);
+      @Param("mill") String mill,
+      @Param("organisation") String organisation);
+
+  /** IE(s) who filled rolling duties of a shift (grade / mill / manufacturer optional), distinct names joined with ", ". */
+  @Query(value = """
+          SELECT GROUP_CONCAT(DISTINCT TRIM(um.username) ORDER BY um.username SEPARATOR ', ')
+          FROM rolling_duty rd
+          JOIN user_master um ON um.userid = rd.user_id
+          WHERE rd.date = :date AND rd.shift = :shift
+            AND (:railGrade IS NULL OR :railGrade = '' OR rd.rail_grade = :railGrade)
+            AND (:railSection IS NULL OR :railSection = '' OR rd.rail_section = :railSection)
+            AND (:mill IS NULL OR :mill = '' OR rd.mill = :mill)
+            AND (:organisation IS NULL OR rd.organisation = :organisation)
+      """, nativeQuery = true)
+  String findRollingIeNames(
+      @Param("date") LocalDate date,
+      @Param("shift") String shift,
+      @Param("railGrade") String railGrade,
+      @Param("railSection") String railSection,
+      @Param("mill") String mill,
+      @Param("organisation") String organisation);
 
   @Query(value = """
           SELECT heat_number, sample_number, timing, sample_location, height, head,

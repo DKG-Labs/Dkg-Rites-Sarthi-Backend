@@ -22,4 +22,6 @@ public class WeldingMacroDtlDto {
     private BigDecimal footL;
     private BigDecimal footR;
     private String remark;
+    /** IE who filled the macro test duty */
+    private String ieName;
 }

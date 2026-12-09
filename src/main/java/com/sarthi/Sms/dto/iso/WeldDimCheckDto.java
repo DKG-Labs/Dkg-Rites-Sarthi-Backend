@@ -18,5 +18,7 @@ public class WeldDimCheckDto {
     private String visual;
     private String marking;
     private String remark;
+    /** IE(s) who filled the welding duties of the shift */
+    private String ieName;
 
 }

@@ -1,14 +1,12 @@
 package com.sarthi.Sms.entity.welding;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 
-import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+/** Weld Joint Periodic Test report: one row per marked test sample (TLT / HARDNESS / MACRO / MICRO). */
 @Data
-@AllArgsConstructor
 @NoArgsConstructor
 public class TestSampleReportDto {
     private String mill;
@@ -34,4 +32,19 @@ public class TestSampleReportDto {
     private String macroMicroRemark;
     private BigDecimal railLength1;
     private BigDecimal railLength2;
+    private String ieName;
+
+    /** BSP / JSPL: welding_test_sample.plant, else the duty's organisation. */
+    private String manufacturer;
+    /** TLT / HARDNESS / MACRO / MICRO */
+    private String testType;
+    /** Marking duty date (dd/MM/yyyy) and shift – used for Shift wise / Day wise. */
+    private String markingDate;
+    private String markingShift;
+    private String weldingLine;
+    /** MICRO: "Micro free" / "Not micro free" (+ ", ASTM coarser"), "Pending" until tested. */
+    private String microResult;
+    /** Joints welded on the same mill + line since the last TLT/hardness marking, and since the last macro/micro marking (up to the To date). */
+    private Long jointsSinceTltHardness;
+    private Long jointsSinceMacro;
 }

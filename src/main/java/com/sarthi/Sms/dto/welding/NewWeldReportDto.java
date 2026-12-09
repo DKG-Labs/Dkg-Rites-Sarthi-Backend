@@ -27,5 +27,8 @@ public class NewWeldReportDto {
     private String panelRemark;
     private BigDecimal weldingRailLength1;
     private BigDecimal weldingRailLength2;
+    private String ieName;
+    /** BSP / JSPL: welding inspection duty's organisation */
+    private String manufacturer;
 
 }

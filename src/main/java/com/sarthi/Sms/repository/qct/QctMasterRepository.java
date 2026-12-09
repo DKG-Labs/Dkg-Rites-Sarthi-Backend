@@ -38,10 +38,11 @@ public interface QctMasterRepository extends JpaRepository<QctMasterEntity, Inte
             AND qfcgr.qct_id IS NULL 
             AND qftm.qct_id IS NULL 
             AND qclm.qct_id IS NULL
-        GROUP BY 
+            AND (:organisation IS NULL OR qm.organisation = :organisation)
+        GROUP BY
             qm.qct_Type, qm.mill, qm.rail_grade, qm.rail_section, sampleMonth
     """, nativeQuery = true)
-    List<Object[]> findPendingTests();
+    List<Object[]> findPendingTests(@Param("organisation") String organisation);
 
     // @Query(value = """
     //         SELECT 
@@ -95,8 +96,9 @@ public interface QctMasterRepository extends JpaRepository<QctMasterEntity, Inte
             AND qftm.qct_id IS NULL 
             AND qclm.qct_id IS NULL
             AND qd.duty_id = :dutyId
+            AND (:organisation IS NULL OR qm.organisation = :organisation)
     """, nativeQuery = true)
-List<Object[]> findQctDtlByDutyId(@Param("dutyId") String dutyId);
+List<Object[]> findQctDtlByDutyId(@Param("dutyId") String dutyId, @Param("organisation") String organisation);
 
 
     @Query(value = """
@@ -148,7 +150,8 @@ List<Object[]> findQctDtlByDutyId(@Param("dutyId") String dutyId);
                 'Hardness Count: ', qclm.hardness_reading_count, ', ',
                 'Mean RSH: ', qclm.mean_rsh, ', ',
                 'Max Variation: ', qclm.max_variation
-            ) AS centerline_info
+            ) AS centerline_info,
+            (SELECT TRIM(um.username) FROM user_master um WHERE um.userid = qm.created_by) AS ie_name
         FROM
             qct_master AS qm
         INNER JOIN
@@ -170,4 +173,35 @@ List<Object[]> findQctDtlByDutyId(@Param("dutyId") String dutyId);
         ORDER BY qm.qct_id
     """)
     List<Object[]> findQctRecord(@Param("monthYear") String monthYear);
+
+    /**
+     * QCT Record (month-wise) source: one row per declared sample with its test values (each test table has one row per qct_id).
+     * Columns: 0 month (yyyy-MM), 1 mill, 2 grade, 3 section, 4 organisation, 5 IE name, 6 heat, 7 strand, 8 sample id,
+     * 9 residual stress, 10 stress nature, 11 fracture toughness value, 12 fatigue tested (1/0), 13 fatigue broken,
+     * 14 FCGR mpam_13, 15 FCGR mpam_10, 16 centreline mean RSH, 17 centreline max variation, 18 remarks.
+     */
+    @Query(nativeQuery = true, value = """
+        SELECT DATE_FORMAT(qm.created_at, '%Y-%m'), qm.mill, qm.rail_grade, qm.rail_section, qm.organisation,
+               (SELECT TRIM(um.username) FROM user_master um WHERE um.userid = qm.created_by),
+               qm.heat_no, qm.strand_no, qm.sample_id,
+               qrm.stress, qrm.stress_nature,
+               qftm.value,
+               CASE WHEN qfd.qct_id IS NULL THEN 0 ELSE 1 END, qfd.is_broken,
+               qfg.mpam_13, qfg.mpam_10,
+               qclm.mean_rsh, qclm.mean_variation,
+               CONCAT_WS('; ', NULLIF(TRIM(qrm.remarks), ''), NULLIF(TRIM(qftm.remarks), ''),
+                         NULLIF(TRIM(qfg.remarks), ''), NULLIF(TRIM(qclm.remarks), ''))
+        FROM qct_master qm
+        LEFT JOIN qct_residual_master qrm ON qrm.qct_id = qm.qct_id
+        LEFT JOIN qct_fracture_toughness_master qftm ON qftm.qct_id = qm.qct_id
+        LEFT JOIN qct_fatigue_detail qfd ON qfd.qct_id = qm.qct_id
+        LEFT JOIN qct_fcgr_master qfg ON qfg.qct_id = qm.qct_id
+        LEFT JOIN qct_center_line_master qclm ON qclm.qct_id = qm.qct_id
+        WHERE qm.created_at BETWEEN :startDate AND :endDate
+          AND (:organisation IS NULL OR qm.organisation = :organisation)
+        ORDER BY 1, qm.mill, qm.rail_grade, qm.rail_section, qm.qct_id
+    """)
+    List<Object[]> findQctMonthlyRecordRows(@Param("startDate") java.time.LocalDateTime startDate,
+                                            @Param("endDate") java.time.LocalDateTime endDate,
+                                            @Param("organisation") String organisation);
 }

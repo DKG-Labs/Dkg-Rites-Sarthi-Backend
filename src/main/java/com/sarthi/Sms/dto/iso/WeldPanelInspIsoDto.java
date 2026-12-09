@@ -12,7 +12,8 @@ public record WeldPanelInspIsoDto(
         String tltJointNo, String tltDate,
         String hardnessJointNo, String hardnessDate,
         String macroJointNo, String macroDate,
-        Long jointsSinceTlt, Long jointsSinceMacro) {
+        Long jointsSinceTlt, Long jointsSinceMacro,
+        String ieName) {
 
     public record Joint(String jointNumber, String panelId) {
     }

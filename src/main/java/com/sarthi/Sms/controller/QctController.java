@@ -103,8 +103,9 @@ public class QctController {
     // }
 
     @PostMapping("/saveNewTestSample")
-    public ResponseEntity<Object> saveNewTestSample(@RequestBody QctNewTestSampleDto req) {
-        qs.saveNewTestSample(req);
+    public ResponseEntity<Object> saveNewTestSample(@RequestHeader(value = "Authorization", required = false) String ah,
+                                                    @RequestBody QctNewTestSampleDto req) {
+        qs.saveNewTestSample(ah, req);
         return new ResponseEntity<>(SmsResponseBuilder.getSuccessResponse(), HttpStatus.OK);
     }
 
@@ -151,14 +152,15 @@ public class QctController {
     }
 
     @GetMapping("/getPendingTestSummary")
-    public ResponseEntity<Object> getPendingTestSummary() {
-        List<PendingTestSummaryDto> res = qs.getPendingTestSummary();
+    public ResponseEntity<Object> getPendingTestSummary(@RequestParam(required = false) String organisation) {
+        List<PendingTestSummaryDto> res = qs.getPendingTestSummary(organisation);
         return new ResponseEntity<>(SmsResponseBuilder.getSuccessResponse(res), HttpStatus.OK);
     }
 
     @GetMapping("/getQctDtlByDutyId")
-    public ResponseEntity<Object> getQctDtlByDutyId(@RequestParam String dutyId) {
-        List<QctDtlResDto> res = qs.getQctDtlByDutyId(dutyId);
+    public ResponseEntity<Object> getQctDtlByDutyId(@RequestParam String dutyId,
+                                                    @RequestParam(required = false) String organisation) {
+        List<QctDtlResDto> res = qs.getQctDtlByDutyId(dutyId, organisation);
         return new ResponseEntity<>(SmsResponseBuilder.getSuccessResponse(res), HttpStatus.OK);
     }
 
@@ -172,6 +174,12 @@ public class QctController {
     public ResponseEntity<Object> getQctRecord(@RequestBody ReportReqDto req) {
         List<QctRecordDto> res = qs.getQctRecord(req);
         return new ResponseEntity<>(SmsResponseBuilder.getSuccessResponse(res), HttpStatus.OK);
+    }
+
+    /** QCT Record month-wise (From–To, optional organisation BSP / JSPL). */
+    @PostMapping("/getQctMonthlyRecord")
+    public ResponseEntity<Object> getQctMonthlyRecord(@RequestBody com.sarthi.Sms.dto.qct.QctMonthlyRecordReqDto req) {
+        return new ResponseEntity<>(SmsResponseBuilder.getSuccessResponse(qs.getQctMonthlyRecord(req)), HttpStatus.OK);
     }
 
 }

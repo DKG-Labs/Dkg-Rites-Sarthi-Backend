@@ -43,4 +43,5 @@ public class ViAcptRejReportDto {
     private Long rejection11m;
     private Long rejection10m;
     private Long rejectionComponentLength;
+    private String ieName;
 }

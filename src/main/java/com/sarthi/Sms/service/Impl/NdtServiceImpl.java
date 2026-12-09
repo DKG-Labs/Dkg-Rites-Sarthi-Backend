@@ -399,6 +399,7 @@ public class NdtServiceImpl implements NdtService {
         NdtReportRowDto d = new NdtReportRowDto();
         d.setDate(g.get(0).date);
         d.setShift(dayWise ? null : g.get(0).shift);
+        d.setIeName(joined(g, r -> r.ie, ""));
         d.setManufacturer(joined(g, r -> r.org, ""));
         d.setNdtStation(joined(g, r -> r.ndt, ""));
         d.setRailGrade(joined(g, r -> r.grade, ""));
@@ -419,7 +420,7 @@ public class NdtServiceImpl implements NdtService {
     }
 
     /** One row of findNdtReportRows. */
-    private record NdtShiftRow(LocalDate date, String shift, String org, String ndt, String grade, String section, Integer length, int[] n) {
+    private record NdtShiftRow(LocalDate date, String shift, String org, String ndt, String grade, String section, Integer length, int[] n, String ie) {
         static NdtShiftRow of(Object[] o) {
             int[] n = new int[9];
             for (int i = 0; i < 9; i++) {
@@ -427,7 +428,7 @@ public class NdtServiceImpl implements NdtService {
             }
             LocalDate date = o[0] instanceof Date sd ? sd.toLocalDate() : (LocalDate) o[0];
             Integer length = o[5] instanceof Number x ? x.intValue() : null;
-            return new NdtShiftRow(date, (String) o[1], (String) o[15], (String) o[2], (String) o[3], (String) o[4], length, n);
+            return new NdtShiftRow(date, (String) o[1], (String) o[15], (String) o[2], (String) o[3], (String) o[4], length, n, (String) o[16]);
         }
     }
 

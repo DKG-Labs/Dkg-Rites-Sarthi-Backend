@@ -6,6 +6,8 @@ import lombok.Data;
 public class EndDutyReqDto {
     private String dutyId;
     private String shiftRemarks;
+    /** SMS End Duty: true when there was no casting in the shift (saved as casting_status NO, else YES). */
+    private Boolean noCasting;
     private Boolean ieConfirmation;
     private String machineSNoHead;
     private String machineSNoFoot;

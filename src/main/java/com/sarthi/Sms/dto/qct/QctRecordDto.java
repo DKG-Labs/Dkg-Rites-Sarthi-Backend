@@ -19,4 +19,5 @@ public class QctRecordDto {
     private String fcgrInfo;
     private String fractureToughnessInfo;
     private String centerlineInfo;
+    private String ieName;
 }

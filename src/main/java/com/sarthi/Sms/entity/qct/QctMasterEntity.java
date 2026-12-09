@@ -49,4 +49,12 @@ public class QctMasterEntity {
     
     @Column(name = "created_At", nullable = false)
     private LocalDateTime createdAt;
+
+    /** Manufacturing plant chosen when the QCT tab is opened: BSP / JSPL. */
+    @Column(name = "organisation", length = 20)
+    private String organisation;
+
+    /** IE (user_master.userid) who declared the sample. */
+    @Column(name = "created_by", length = 50)
+    private String createdBy;
 }

@@ -19,9 +19,11 @@ public interface FinishingVerificationStraighteningMachineRepository
             "sm.straigtness_remarks, sm.remarks " +
             "FROM rolling_finishing_verification_straightening_machine sm " +
             "JOIN rolling_duty rd ON rd.duty_id = sm.duty_id " +
-            "WHERE rd.date = :date AND rd.shift = :shift AND rd.rail_section = :railSection AND rd.mill = :mill", nativeQuery = true)
+            "WHERE rd.date = :date AND rd.shift = :shift AND rd.rail_section = :railSection AND rd.mill = :mill " +
+            "AND (:organisation IS NULL OR rd.organisation = :organisation)", nativeQuery = true)
     List<Object[]> getSmDtls(@Param("date") LocalDate date, @Param("shift") String shift,
-            @Param("railSection") String railSection, @Param("mill") String mill);
+            @Param("railSection") String railSection, @Param("mill") String mill,
+            @Param("organisation") String organisation);
 
     FinishingVerificationStraignteningMachineEntity findByDutyId(String dutyId);
 }

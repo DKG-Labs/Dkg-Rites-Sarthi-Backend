@@ -13,4 +13,6 @@ public class IsoReportReqDto {
     private String railGrade;
     private String railSection;
     private String sms;
+    /** Manufacturer BSP / JSPL; optional – blank = all plants (old behaviour) */
+    private String organisation;
 }

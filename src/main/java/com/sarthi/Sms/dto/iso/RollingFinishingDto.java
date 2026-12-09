@@ -12,4 +12,6 @@ public class RollingFinishingDto {
     private List<HotStampingDto> hotStampingList;
     private List<PreCamberingDto> preCamberingList;
     private List<StraighteningMachineDto> straighteningMachineList;
+    /** IE(s) who filled the rolling duty of the shift */
+    private String ieName;
 }

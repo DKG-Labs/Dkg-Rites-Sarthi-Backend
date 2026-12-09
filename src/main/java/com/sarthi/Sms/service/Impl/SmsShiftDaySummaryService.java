@@ -38,16 +38,33 @@ public class SmsShiftDaySummaryService {
         String link = smsNo.equals("2") ? "duty_heat_sms2" : "duty_heat_sms3";
         String bloom = smsNo.equals("2") ? "bloom_detail_sms2" : "bloom_detail_sms3";
         return "SELECT sd.date, sd.shift, sd.sms, COALESCE(NULLIF(sd.organisation, ''), '-') AS org, sd.rail_grade, "
+                + "TRIM(um.username) AS ie_name, "
                 + "shd.caster_number, shd.heat_number, shd.hydris, shd.oxygen, shd.nitrogen, shd.sent_to_ladle, shd.heat_remark, "
                 + "shd.is_diverted, shd.total_cast_wt, shd.weight_of_prime_blooms, shd.weight_of_co_blooms, shd.weight_of_rejected_blooms, "
                 + "COALESCE(bd.rej, 0) AS bloom_rej "
                 + "FROM sms_duty sd "
+                + "LEFT JOIN user_master um ON um.userid = sd.user_id "
                 + "JOIN " + link + " dh ON sd.duty_id = dh.duty_id "
                 + "JOIN " + heat + " shd ON dh.heat_number = shd.heat_number "
                 + "LEFT JOIN (SELECT cast_number, SUM(COALESCE(number_of_prime_blooms_rejected, 0) + COALESCE(number_of_co_blooms_rejected, 0)) rej "
                 + "           FROM " + bloom + " GROUP BY cast_number) bd ON bd.cast_number = shd.heat_number "
                 + "WHERE sd.date BETWEEN ? AND ? ";
     }
+
+    /**
+     * Duties ENDED with "No Casting" (casting_status = 'NO') and no heats linked: they get their own row.
+     * A running duty can already carry NO (copied when the same shift is restarted), so only ended duties count.
+     */
+    private static final String NO_CASTING_SQL =
+            "SELECT sd.date, sd.shift, sd.sms, COALESCE(NULLIF(sd.organisation, ''), '-') AS org, sd.rail_grade, "
+                    + "TRIM(um.username) AS ie_name "
+                    + "FROM sms_duty sd LEFT JOIN user_master um ON um.userid = sd.user_id "
+                    + "WHERE sd.casting_status = 'NO' AND sd.end_time IS NOT NULL AND sd.date BETWEEN ? AND ? "
+                    + "AND NOT EXISTS (SELECT 1 FROM duty_heat_sms2 h2 WHERE h2.duty_id = sd.duty_id) "
+                    + "AND NOT EXISTS (SELECT 1 FROM duty_heat_sms3 h3 WHERE h3.duty_id = sd.duty_id)";
+
+    /** Shown in "No. of Heats Casted" for a shift the IE ended as No Casting. */
+    public static final String NO_CASTING = "No casting";
 
     public List<Map<String, Object>> summary(String fromDate, String toDate, String groupBy,
                                              String smsCaster, String railGrade, String reason) {
@@ -82,6 +99,7 @@ public class SmsShiftDaySummaryService {
             String key = d + "|" + (dayWise ? "" : shift) + "|" + smsCasterLabel + "|" + grade + "|" + org;
             Agg a = groups.computeIfAbsent(key, k -> new Agg(d, dayWise ? null : shift, smsCasterLabel, grade, org));
 
+            if (!str(h.get("ie_name")).isEmpty()) a.ies.add(str(h.get("ie_name")));
             Set<String> reasons = reasonsOf(h);
             boolean rejected = wantReason == null ? !reasons.isEmpty() : reasons.contains(wantReason);
             a.heats.add(str(h.get("heat_number")));
@@ -96,6 +114,23 @@ public class SmsShiftDaySummaryService {
             a.rejWt = a.rejWt.add(dec(h.get("weight_of_rejected_blooms")));
         }
 
+        // Shifts ended as No Casting: one row each (no caster, no heats). Not shown when a rejection reason is filtered.
+        if (wantReason == null) {
+            for (Map<String, Object> d : jdbc.queryForList(NO_CASTING_SQL, range)) {
+                String sms = str(d.get("sms"));
+                String grade = str(d.get("rail_grade"));
+                if (wantSmsCaster != null && !norm(sms).equals(wantSmsCaster)) continue;
+                if (wantGrade != null && !norm(grade).equals(wantGrade) && !norm("R" + grade).equals(wantGrade)) continue;
+                LocalDate day = ((Date) d.get("date")).toLocalDate();
+                String shift = str(d.get("shift"));
+                String org = str(d.get("org"));
+                String key = "NC|" + day + "|" + (dayWise ? "" : shift) + "|" + sms + "|" + grade + "|" + org;
+                Agg a = groups.computeIfAbsent(key, k -> new Agg(day, dayWise ? null : shift, sms, grade, org));
+                a.noCasting = true;
+                if (!str(d.get("ie_name")).isEmpty()) a.ies.add(str(d.get("ie_name")));
+            }
+        }
+
         List<Agg> rows = new ArrayList<>(groups.values());
         if (wantReason != null) rows.removeIf(a -> a.rejected.isEmpty());
         rows.sort(Comparator.comparing((Agg a) -> a.date).reversed()
@@ -108,10 +143,12 @@ public class SmsShiftDaySummaryService {
             m.put("date", a.date.toString());
             m.put("shift", a.shift);
             m.put("dateAndShift", a.date.format(OUT) + (a.shift == null ? "" : ", " + a.shift));
+            m.put("ieName", a.ies.isEmpty() ? "-" : String.join(", ", a.ies));
             m.put("manufacturer", a.org);
             m.put("smsCaster", a.smsCaster);
             m.put("railGrade", a.grade);
-            m.put("numberOfHeatsCast", a.heats.size());
+            m.put("noCasting", a.noCasting);
+            m.put("numberOfHeatsCast", a.noCasting ? NO_CASTING : a.heats.size());
             m.put("numberOfHeatsRejected", a.rejected.size());
             m.put("numberOfDivertedHeats", a.diverted.size());
             m.put("rejectedHeatNumbers", String.join(", ", a.rejected));
@@ -142,6 +179,8 @@ public class SmsShiftDaySummaryService {
         final LocalDate date; final String shift; final String smsCaster; final String grade; final String org;
         final Set<String> heats = new LinkedHashSet<>(), rejected = new LinkedHashSet<>(), diverted = new LinkedHashSet<>();
         final Set<String> reasons = new LinkedHashSet<>();
+        final Set<String> ies = new LinkedHashSet<>();
+        boolean noCasting;
         BigDecimal castWt = BigDecimal.ZERO, primeWt = BigDecimal.ZERO, coWt = BigDecimal.ZERO, rejWt = BigDecimal.ZERO;
         Agg(LocalDate d, String s, String sc, String g, String o) { date = d; shift = s; smsCaster = sc; grade = g; org = o; }
     }

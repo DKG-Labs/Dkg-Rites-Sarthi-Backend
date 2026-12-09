@@ -54,12 +54,26 @@ public interface ShortRailMasterRepository extends JpaRepository<ShortRailMaster
                 JOIN short_rail_duty srd ON srm.duty_id = srd.duty_id
                 WHERE srd.Date = :date AND srd.shift = :shift
                 AND srm.Rail_Grade_Inspected = :railGrade AND srm.Rail_Section_Inspected = :railSection
+                AND (:organisation IS NULL OR srd.organisation = :organisation)
             """, nativeQuery = true)
     List<Object[]> findShortRailMaster(
             @Param("date") LocalDate date,
             @Param("shift") String shift,
             @Param("railGrade") String railGrade,
-            @Param("railSection") String railSection);
+            @Param("railSection") String railSection,
+            @Param("organisation") String organisation);
+
+    /** IE(s) who filled the short-rail duty of a shift (optional manufacturer), distinct names joined with ", ". */
+    @Query(value = """
+                SELECT GROUP_CONCAT(DISTINCT TRIM(um.username) ORDER BY um.username SEPARATOR ', ')
+                FROM short_rail_duty srd
+                JOIN user_master um ON um.userid = srd.user_id
+                WHERE srd.Date = :date AND srd.shift = :shift
+                  AND (:organisation IS NULL OR srd.organisation = :organisation)
+            """, nativeQuery = true)
+    String findSriIeNames(@Param("date") LocalDate date,
+            @Param("shift") String shift,
+            @Param("organisation") String organisation);
 
     @Query(value = """
                 SELECT srra.defect_26m AS defect26m,
@@ -72,11 +86,13 @@ public interface ShortRailMasterRepository extends JpaRepository<ShortRailMaster
                   AND srd.shift = :shift
                   AND srra.Rail_Grade_Inspected = :railGrade
                   AND srra.Rail_Section_Inspected = :railSection
+                  AND (:organisation IS NULL OR srd.organisation = :organisation)
             """, nativeQuery = true)
     List<Object[]> findSriRejectionAnalysisDtls(@Param("date") LocalDate date,
             @Param("shift") String shift,
             @Param("railGrade") String railGrade,
-            @Param("railSection") String railSection);
+            @Param("railSection") String railSection,
+            @Param("organisation") String organisation);
 
             @Query(value = """
                 WITH required_sms AS (

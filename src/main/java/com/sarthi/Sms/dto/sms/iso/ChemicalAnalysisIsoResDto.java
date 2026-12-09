@@ -18,4 +18,6 @@ public class ChemicalAnalysisIsoResDto {
     private BigDecimal degassingVacuum;
     private Integer degassingDuration;
     private String heatRemark;
+    /** IE who filled the SMS duty of this heat */
+    private String ieName;
 }

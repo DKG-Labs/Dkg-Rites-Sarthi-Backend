@@ -14,8 +14,10 @@ public interface FinishingVerificationHotStampingRepository extends JpaRepositor
      @Query(value = "SELECT hfvhs.heat_number, hfvhs.brand " +
                    "FROM rolling_finishing_verification_hot_stamping hfvhs " +
                    "JOIN rolling_duty rd ON rd.duty_id = hfvhs.duty_id " +
-                   "WHERE rd.date = :date AND rd.shift = :shift AND rd.rail_section = :railSection AND rd.mill = :mill", nativeQuery = true)
-    List<Object[]> getHsDtls(@Param("date") LocalDate date, @Param("shift") String shift, @Param("railSection") String railSection, @Param("mill") String mill);
+                   "WHERE rd.date = :date AND rd.shift = :shift AND rd.rail_section = :railSection AND rd.mill = :mill " +
+                   "AND (:organisation IS NULL OR rd.organisation = :organisation)", nativeQuery = true)
+    List<Object[]> getHsDtls(@Param("date") LocalDate date, @Param("shift") String shift, @Param("railSection") String railSection, @Param("mill") String mill,
+                             @Param("organisation") String organisation);
 
     List<FinishingVerificationHotStampingEntity> findByDutyId(String dutyId);
 }

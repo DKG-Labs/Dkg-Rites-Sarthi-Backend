@@ -21,6 +21,35 @@ public interface WeldingMasterRepository extends JpaRepository<WeldingMasterEnti
 
     Optional<WeldingMasterEntity> findByInspectionMasterId(Integer inspectionMasterId);
 
+    /**
+     * Flash butt welded joints of a shift per mill (RSM = long rail stationary welding, URM), optional manufacturer.
+     * Columns: 0 mill, 1 "section / length" list, 2 joints offered, 3 dimension OK, 4 result Refinish, 5 dimension Not OK,
+     * 6 UT offered, 7 UT OK, 8 UT Not OK, 9 IE names.
+     */
+    @Query(value = """
+        SELECT wid.mill,
+               GROUP_CONCAT(DISTINCT CONCAT(wid.rail_section, COALESCE(CONCAT(' / ', widetail.rail_id_1_length), '')) SEPARATOR ', '),
+               COUNT(*),
+               SUM(CASE WHEN widetail.dimension = TRUE THEN 1 ELSE 0 END),
+               SUM(CASE WHEN UPPER(TRIM(widetail.result)) = 'REFINISH' THEN 1 ELSE 0 END),
+               SUM(CASE WHEN widetail.dimension = FALSE THEN 1 ELSE 0 END),
+               SUM(CASE WHEN widetail.usfd IS NOT NULL THEN 1 ELSE 0 END),
+               SUM(CASE WHEN widetail.usfd = TRUE THEN 1 ELSE 0 END),
+               SUM(CASE WHEN widetail.usfd = FALSE THEN 1 ELSE 0 END),
+               GROUP_CONCAT(DISTINCT TRIM(um.username) SEPARATOR ', ')
+        FROM welding_inspection_duty wid
+        JOIN welding_duty_inspection_relation wdir ON wdir.duty_id = wid.duty_id
+        JOIN welding_inspection_master wim ON wim.inspection_master_id = wdir.inspection_master_id
+        JOIN welding_inspection_detail widetail ON widetail.inspection_master_id = wim.inspection_master_id
+        LEFT JOIN user_master um ON um.userid = wid.user_id
+        WHERE wid.date = :date AND wid.shift = :shift AND wid.mill IN ('RSM', 'URM')
+          AND (:organisation IS NULL OR wid.organisation = :organisation)
+        GROUP BY wid.mill
+    """, nativeQuery = true)
+    List<Object[]> findFlashButtJointsByMill(@Param("date") LocalDate date,
+                                             @Param("shift") String shift,
+                                             @Param("organisation") String organisation);
+
     @Query(value = """
         SELECT 
             wid.date AS "Date",
@@ -45,17 +74,21 @@ public interface WeldingMasterRepository extends JpaRepository<WeldingMasterEnti
             wim.panel_decision AS "Panel Decision",
             wim.panel_remark AS "Remark",
             widetail.rail_id_1_length AS "Welding Rail Length 1",
-            widetail.rail_id_2_length AS "Welding Rail Length 2"
-        FROM 
+            widetail.rail_id_2_length AS "Welding Rail Length 2",
+            (SELECT TRIM(um.username) FROM user_master um WHERE um.userid = wid.user_id) AS "IE Name",
+            wid.organisation AS "Manufacturer"
+        FROM
             welding_inspection_duty wid
-        INNER JOIN 
+        INNER JOIN
             welding_duty_inspection_relation wdir ON wid.duty_id = wdir.duty_id
         INNER JOIN 
             welding_inspection_master wim ON wdir.inspection_master_id = wim.inspection_master_id
         INNER JOIN 
             welding_inspection_detail widetail ON wim.inspection_master_id = widetail.inspection_master_id
-        WHERE 
+        WHERE
             wid.date BETWEEN :startDate AND :endDate
+        ORDER BY
+            wid.date, wid.shift, wim.panel_id, widetail.joint_number
         """, nativeQuery = true)
     List<Object[]> getNewWeldingReport(@Param("startDate") LocalDateTime startDate,
                         @Param("endDate") LocalDateTime endDate);
@@ -98,39 +131,27 @@ public interface WeldingMasterRepository extends JpaRepository<WeldingMasterEnti
         // """, nativeQuery = true)
 
         @Query(value = """
-    SELECT 
-        wid.date AS date,
-        wid.rail_section AS railSection,
-        wid.rail_grade AS railGrade,
-        wid.shift_remarks AS inspectionWorkspot,
-        wt.machine_number AS weldingMachineNumber,
-        SUM(wim.number_of_joints) AS numberOfJointsOfferedForInspection,
-        COUNT(DISTINCT wim.panel_id) AS numberOfPanelsOfferedForInspection,
-        SUM(CASE WHEN widetail.result = 'Accepted' AND widetail.dimension = TRUE THEN 1 ELSE 0 END) AS dimensionalCheckAccepted,
-        SUM(CASE WHEN widetail.result = 'Rejected' AND widetail.dimension = TRUE THEN 1 ELSE 0 END) AS dimensionalCheckRejected,
-        SUM(CASE WHEN widetail.result = 'Accepted' AND widetail.usfd = TRUE THEN 1 ELSE 0 END) AS utCheckAccepted,
-        SUM(CASE WHEN widetail.result = 'Rejected' AND widetail.usfd = TRUE THEN 1 ELSE 0 END) AS utCheckRejected,
-        SUM(CASE WHEN widetail.result = 'Accepted' THEN 1 ELSE 0 END) AS numberOfJointsAccepted,
-        SUM(CASE WHEN widetail.result = 'Rejected' THEN 1 ELSE 0 END) AS numberOfJointsRejected,
-        SUM(CASE WHEN wim.panel_decision = 'Accepted' THEN 1 ELSE 0 END) AS numberOfPanelsAccepted,
-        SUM(CASE WHEN wim.panel_decision = 'Rejected' THEN 1 ELSE 0 END) AS numberOfPanelsRejected,
-        widetail.rail_id_1_length AS railLength
-    FROM 
-        welding_inspection_duty wid
-    LEFT JOIN 
-        welding_duty_inspection_relation widr ON wid.duty_id = widr.duty_id
-    LEFT JOIN 
-        welding_inspection_master wim ON widr.inspection_master_id = wim.inspection_master_id
-    LEFT JOIN 
-        welding_inspection_detail widetail ON widetail.inspection_master_id = wim.inspection_master_id
-    LEFT JOIN 
-        welding_tlt wt ON wt.duty_id = wid.duty_id
-    WHERE 
-        wid.date BETWEEN :startDate AND :endDate
-    GROUP BY 
-        wid.date, wid.rail_section, wid.rail_grade, wid.shift_remarks, wt.machine_number, widetail.rail_id_1_length
-    ORDER BY 
-        wid.date
+    SELECT
+        wid.date,                                           -- 0
+        wid.shift,                                          -- 1
+        wid.rail_section,                                   -- 2
+        wid.rail_grade,                                     -- 3
+        CONCAT(wid.mill, ' - ', wid.welding_line),          -- 4 inspection workspot
+        widetail.joint_number,                              -- 5 (machine = suffix)
+        widetail.result,                                    -- 6
+        widetail.dimension,                                 -- 7
+        widetail.usfd,                                      -- 8
+        widetail.rail_id_1_length,                          -- 9
+        wim.panel_id,                                       -- 10
+        wim.panel_decision,                                 -- 11
+        (SELECT TRIM(um.username) FROM user_master um WHERE um.userid = wid.user_id), -- 12 IE
+        wid.organisation                                    -- 13 manufacturer
+    FROM welding_inspection_duty wid
+    JOIN welding_duty_inspection_relation widr ON widr.duty_id = wid.duty_id
+    JOIN welding_inspection_master wim ON wim.inspection_master_id = widr.inspection_master_id
+    JOIN welding_inspection_detail widetail ON widetail.inspection_master_id = wim.inspection_master_id
+    WHERE wid.date BETWEEN :startDate AND :endDate
+    ORDER BY wid.date, wid.shift, wid.mill, wid.welding_line, widetail.joint_number
     """, nativeQuery = true)
     List<Object[]> getWeldingSummaryReport(@Param("startDate") LocalDateTime startDate,
     @Param("endDate") LocalDateTime endDate);
@@ -154,13 +175,15 @@ public interface WeldingMasterRepository extends JpaRepository<WeldingMasterEnti
     AND widuty.rail_section = :railSection
     AND widuty.date = :date
     AND widuty.shift = :shift
+    AND (:organisation IS NULL OR widuty.organisation = :organisation)
     GROUP BY wid.joint_number, wid.remark
     """, nativeQuery = true)
 List<Object[]> findWeldingInspDimensionalCheck(
     @Param("date") LocalDate date,
     @Param("shift") String shift,
     @Param("railGrade") String railGrade,
-    @Param("railSection") String railSection
+    @Param("railSection") String railSection,
+    @Param("organisation") String organisation
 );
 
 @Query(value = """
@@ -178,12 +201,14 @@ List<Object[]> findWeldingInspDimensionalCheck(
     AND widuty.rail_section = :railSection
     AND widuty.date = :date
     AND widuty.shift = :shift
+    AND (:organisation IS NULL OR widuty.organisation = :organisation)
     """, nativeQuery = true)
 List<Object[]> findJointTestingDtl(
     @Param("date") LocalDate date,
     @Param("shift") String shift,
     @Param("railGrade") String railGrade,
-    @Param("railSection") String railSection
+    @Param("railSection") String railSection,
+    @Param("organisation") String organisation
 );
 
     @Query(value = "SELECT wm FROM WeldingMasterEntity wm WHERE wm.dutyId = :dutyId")
@@ -203,9 +228,42 @@ List<Object[]> findJointTestingDtl(
         WHERE d.date = :date
           AND (:shift IS NULL OR :shift = '' OR d.shift = :shift)
           AND (:section IS NULL OR :section = '' OR d.rail_section = :section)
+          AND (:organisation IS NULL OR d.organisation = :organisation)
         ORDER BY wim.panel_id, wid.joint_number
     """, nativeQuery = true)
-    List<Object[]> findPanelJoints(@Param("date") java.time.LocalDate date, @Param("shift") String shift, @Param("section") String section);
+    List<Object[]> findPanelJoints(@Param("date") java.time.LocalDate date, @Param("shift") String shift, @Param("section") String section,
+                                   @Param("organisation") String organisation);
+
+    /** IE(s) who filled welding duties of a shift (grade / section / manufacturer optional), distinct names joined with ", ". */
+    @Query(value = """
+        SELECT GROUP_CONCAT(DISTINCT TRIM(um.username) ORDER BY um.username SEPARATOR ', ')
+        FROM welding_inspection_duty d
+        JOIN user_master um ON um.userid = d.user_id
+        WHERE d.date = :date
+          AND (:shift IS NULL OR :shift = '' OR d.shift = :shift)
+          AND (:railGrade IS NULL OR :railGrade = '' OR d.rail_grade = :railGrade)
+          AND (:railSection IS NULL OR :railSection = '' OR d.rail_section = :railSection)
+          AND (:organisation IS NULL OR d.organisation = :organisation)
+    """, nativeQuery = true)
+    String findWeldingIeNames(@Param("date") java.time.LocalDate date, @Param("shift") String shift,
+                              @Param("railGrade") String railGrade, @Param("railSection") String railSection,
+                              @Param("organisation") String organisation);
+
+    /** Duty of a joint's test (TLT / HARDNESS / MACRO / MICRO): [IE name, organisation]. */
+    @Query(value = """
+        SELECT TRIM(um.username), d.organisation
+        FROM (
+            SELECT 'TLT' AS tt, joint_number, duty_id FROM welding_tlt
+            UNION ALL SELECT 'HARDNESS', joint_number, duty_id FROM welding_hardness
+            UNION ALL SELECT 'MACRO', joint_number, duty_id FROM welding_macro
+            UNION ALL SELECT 'MICRO', joint_number, duty_id FROM welding_micro
+        ) t
+        JOIN welding_inspection_duty d ON d.duty_id = t.duty_id
+        LEFT JOIN user_master um ON um.userid = d.user_id
+        WHERE t.tt = :testType AND t.joint_number = :jointNo
+        LIMIT 1
+    """, nativeQuery = true)
+    List<Object[]> findWeldTestDuty(@Param("testType") String testType, @Param("jointNo") String jointNo);
 
     /** Latest TLT up to a date: [joint_number, date]. */
     @Query(value = """

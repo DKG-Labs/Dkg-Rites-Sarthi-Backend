@@ -39,6 +39,10 @@ public class SmsDutyEntity {
     @Column(name = "shift_remarks", length = 100)
     private String shiftRemarks;
 
+    /** Casting in this shift: YES, or NO when the IE ticks "No Casting" at End Duty (V20261209_001). */
+    @Column(name = "casting_status", length = 3)
+    private String castingStatus;
+
     @Column(name = "start_time", nullable = false)
     private LocalDateTime startTime;
 

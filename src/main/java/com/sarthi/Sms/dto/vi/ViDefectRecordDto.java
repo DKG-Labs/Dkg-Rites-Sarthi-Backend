@@ -60,4 +60,5 @@ public class ViDefectRecordDto {
     private String mill;
     private String finish;
     private BigDecimal utStandardOfferedLength;
+    private String ieName;
 }

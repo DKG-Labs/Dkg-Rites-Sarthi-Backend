@@ -15,4 +15,6 @@ public class WeldMicroDtlDto {
     private Boolean isMicroFree;
     private Boolean isAstmCoarser;
     private String remark;
+    /** IE who filled the micro test duty */
+    private String ieName;
 }

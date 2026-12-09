@@ -26,4 +26,8 @@ public class StartDutyResDto {
     private String rclIeName3;
     private String weldingLine;
     private String qct;
+    /** SMS: YES / NO (No Casting); null until set. */
+    private String castingStatus;
+    /** SMS: heats worked in this duty – No Casting is allowed only when 0. */
+    private Long heatCount;
 }

@@ -23,4 +23,6 @@ public class VerificationIsoResDto {
     private Integer numberOfCoBlooms;
     private Boolean isLadleToTundishUsed;
     private Boolean isTundishToMouldUsed;
+    /** IE who filled the SMS duty of this heat */
+    private String ieName;
 }

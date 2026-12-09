@@ -11,4 +11,6 @@ public class RollingControlDto {
     private String micrometerNumber;
     private Integer numberOfGauges;
     private List<RollingControlHeatDetailDto> heatDtlList;
+    /** IE who filled this rolling duty */
+    private String ieName;
 }

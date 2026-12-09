@@ -14,4 +14,7 @@ public interface DutyHeatSms2Repository extends JpaRepository<DutyHeatSms2Entity
     @Modifying
     @Query("DELETE FROM DutyHeatSms2Entity d WHERE d.dutyHeatRelationId.heatNo = :heatNo")
     void deleteByHeatNo(@Param("heatNo") String heatNo);
+
+    /** Heats worked in a duty (No Casting is not allowed once there is one). */
+    long countByDutyHeatRelationIdDutyId(String dutyId);
 }

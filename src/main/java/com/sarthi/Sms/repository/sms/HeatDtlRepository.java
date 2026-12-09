@@ -260,7 +260,8 @@ SELECT * FROM (
         CAST(sd.is_hydrogen_measurement_automatic AS CHAR) AS is_hydrogen_measurement_automatic,
         CAST(sd.is_ladle_to_tundish_used AS CHAR) AS is_ladle_to_tundish_used,
         CAST(sd.is_tundish_to_mould_used AS CHAR) AS is_tundish_to_mould_used,
-        COALESCE(NULLIF(sd.organisation, ''), '-') AS manufacturer
+        COALESCE(NULLIF(sd.organisation, ''), '-') AS manufacturer,
+        (SELECT TRIM(um.username) FROM user_master um WHERE um.userid = sd.user_id) AS ie_name
     FROM sms_duty sd
     JOIN duty_heat_sms2 dh ON sd.duty_id = dh.duty_id
     JOIN heat_detail_sms2 shd ON dh.heat_number = shd.heat_number
@@ -301,7 +302,8 @@ SELECT * FROM (
         CAST(sd.is_hydrogen_measurement_automatic AS CHAR) AS is_hydrogen_measurement_automatic,
         CAST(sd.is_ladle_to_tundish_used AS CHAR) AS is_ladle_to_tundish_used,
         CAST(sd.is_tundish_to_mould_used AS CHAR) AS is_tundish_to_mould_used,
-        COALESCE(NULLIF(sd.organisation, ''), '-') AS manufacturer
+        COALESCE(NULLIF(sd.organisation, ''), '-') AS manufacturer,
+        (SELECT TRIM(um.username) FROM user_master um WHERE um.userid = sd.user_id) AS ie_name
     FROM sms_duty sd
     JOIN duty_heat_sms3 dh ON sd.duty_id = dh.duty_id
     JOIN heat_detail_sms3 shd ON dh.heat_number = shd.heat_number
