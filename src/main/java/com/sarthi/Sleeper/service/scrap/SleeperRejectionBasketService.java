@@ -565,8 +565,32 @@ public class SleeperRejectionBasketService {
         }
     }
 
+    /** Railway Board summary is the same for every viewer: cached 5 min, cleared on any scrap verification change */
+    private final com.sarthi.util.TimedValueCache<List<Map<String, Object>>> boardSummaryCache =
+            new com.sarthi.util.TimedValueCache<>(java.time.Duration.ofMinutes(5));
+
+    /** Railway Board summary (same approach as ERC board-summary): every plant, read-only, no per-user scope. */
+    public List<Map<String, Object>> getBoardSummary() {
+        return boardSummaryCache.get(this::loadBoardSummary);
+    }
+
+    private List<Map<String, Object>> loadBoardSummary() {
+        long start = System.nanoTime();
+        startTimings();
+        try {
+            Scope scope = new Scope();
+            scope.allPlants = true;
+            return basketFor(scope);
+        } finally {
+            logTimings("board-summary", start);
+        }
+    }
+
     private List<Map<String, Object>> buildBasket(Object principal) {
-        Scope scope = timed("scope", () -> resolveScope(principal));
+        return basketFor(timed("scope", () -> resolveScope(principal)));
+    }
+
+    private List<Map<String, Object>> basketFor(Scope scope) {
         if (!scope.allPlants && scope.plantIds.isEmpty()) return List.of();
         Loaded loaded = loadRejections(null);
         List<Rejection> rejections = loaded.list;
@@ -849,6 +873,7 @@ public class SleeperRejectionBasketService {
 
     @Transactional
     public Map<String, Object> addVerification(Object principal, SleeperScrapVerificationRequest req) {
+        boardSummaryCache.evict();
         Scope scope = resolveScope(principal);
         String pid = requirePlant(req.getPlantId());
         if (scope.userId == null || !scope.canScrap(pid)) {
@@ -898,6 +923,7 @@ public class SleeperRejectionBasketService {
 
     @Transactional
     public Map<String, Object> updateVerification(Object principal, Long id, SleeperScrapVerificationRequest req) {
+        boardSummaryCache.evict();
         Scope scope = resolveScope(principal);
         SleeperScrapVerification s = getEditableOrThrow(scope, id);
         String reason = requireReason(req.getReason());
@@ -949,6 +975,7 @@ public class SleeperRejectionBasketService {
 
     @Transactional
     public void deleteVerification(Object principal, Long id, String reason) {
+        boardSummaryCache.evict();
         Scope scope = resolveScope(principal);
         SleeperScrapVerification s = getEditableOrThrow(scope, id);
         String why = requireReason(reason);

@@ -31,6 +31,12 @@ public class SleeperRejectionBasketController {
         return ResponseEntity.ok(service.getBasket(principal));
     }
 
+    /** Railway Board: every plant, read-only (same approach as ERC /board-summary) */
+    @GetMapping("/board-summary")
+    public ResponseEntity<List<Map<String, Object>>> getBoardSummary() {
+        return ResponseEntity.ok(service.getBoardSummary());
+    }
+
     /** Pending sleepers of one plant (rejected, not yet scrapped), newest first */
     @GetMapping("/pending")
     public ResponseEntity<Map<String, Object>> getPending(@AuthenticationPrincipal Object principal,

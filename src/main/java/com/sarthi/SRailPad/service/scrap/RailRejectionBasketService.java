@@ -120,7 +120,28 @@ public class RailRejectionBasketService {
     // =====================================================================
 
     public List<Map<String, Object>> getBasket(Object principal, String vendorCode, String plantId, String productType) {
-        Scope scope = resolveScope(principal);
+        return basketFor(resolveScope(principal), vendorCode, plantId, productType);
+    }
+
+    /** Unfiltered Railway Board summary is the same for every viewer: cached 5 min, cleared on any scrap change */
+    private final com.sarthi.util.TimedValueCache<List<Map<String, Object>>> boardSummaryCache =
+            new com.sarthi.util.TimedValueCache<>(java.time.Duration.ofMinutes(5));
+
+    /** Railway Board summary (same approach as ERC board-summary): every plant, read-only, no per-user scope. */
+    public List<Map<String, Object>> getBoardSummary(String vendorCode, String plantId, String productType) {
+        Scope scope = new Scope();
+        scope.allPlants = true;
+        boolean unfiltered = isBlank(vendorCode) && isBlank(plantId) && isBlank(productType);
+        return unfiltered
+                ? boardSummaryCache.get(() -> basketFor(scope, null, null, null))
+                : basketFor(scope, vendorCode, plantId, productType);
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    private List<Map<String, Object>> basketFor(Scope scope, String vendorCode, String plantId, String productType) {
         LocalDate since = LocalDate.now().minusDays(PRODUCTION_DAYS - 1L);
         Map<String, RailVendorPlants> plants = plantMap();
         Map<String, BasketRow> rows = new LinkedHashMap<>();
@@ -443,6 +464,7 @@ public class RailRejectionBasketService {
 
     @Transactional
     public Map<String, Object> addVerification(Object principal, RailScrapVerificationRequest req) {
+        boardSummaryCache.evict();
         Scope scope = resolveScope(principal);
         String pid = requirePlant(req.getPlantId());
         String key = requireProduct(req.getProductType());
@@ -496,6 +518,7 @@ public class RailRejectionBasketService {
 
     @Transactional
     public Map<String, Object> updateVerification(Object principal, Long id, RailScrapVerificationRequest req) {
+        boardSummaryCache.evict();
         Scope scope = resolveScope(principal);
         RailScrapVerification s = getEditableOrThrow(scope, id);
         String reason = requireReason(req.getReason());
@@ -536,6 +559,7 @@ public class RailRejectionBasketService {
 
     @Transactional
     public void deleteVerification(Object principal, Long id, String reason) {
+        boardSummaryCache.evict();
         Scope scope = resolveScope(principal);
         RailScrapVerification s = getEditableOrThrow(scope, id);
         String why = requireReason(reason);
