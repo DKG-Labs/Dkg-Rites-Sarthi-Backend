@@ -22,4 +22,6 @@ public class PoItemCalculationDto {
     private String poCategory; // 'A' | 'B' | 'C'
     private String vendorName;
     private String rlyShortName;
+    /** Sum of po_item.value over all serials of the PO (Rs); picks the inspection-charge slab. */
+    private BigDecimal poTotalValue;
 }

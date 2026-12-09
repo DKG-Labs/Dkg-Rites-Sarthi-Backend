@@ -1524,10 +1524,7 @@ public class WorkflowServiceImpl implements WorkflowService {
 
                 // SRS Call Cancellation Processing
                 try {
-                    String dynamicVendorCode = req.getVendorCode();
-                    if (dynamicVendorCode == null || dynamicVendorCode.isEmpty()) {
-                        dynamicVendorCode = im != null && im.getVendorId() != null ? im.getVendorId() : "";
-                    }
+                    String dynamicVendorCode = cancellationVendorId(im, req.getVendorCode());
 
                     String creatorId = req.getActionBy() != null ? String.valueOf(req.getActionBy()) :
                                       (req.getUpdatedBy() != null ? req.getUpdatedBy() : null);
@@ -1944,10 +1941,7 @@ public class WorkflowServiceImpl implements WorkflowService {
 
         // 2. Persist SRS CallCancellationDetail & VendorFinancialLiability
         try {
-            String dynamicVendorCode = req.getVendorCode();
-            if (dynamicVendorCode == null || dynamicVendorCode.isEmpty()) {
-                dynamicVendorCode = icOpt.map(InspectionCall::getVendorId).orElse("");
-            }
+            String dynamicVendorCode = cancellationVendorId(icOpt.orElse(null), req.getVendorCode());
 
             String creatorId = req.getActionBy() != null ? String.valueOf(req.getActionBy()) :
                               (req.getUpdatedBy() != null ? req.getUpdatedBy() : null);
@@ -6121,6 +6115,11 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
                     cat = "A";
                 }
                 dto.setPoCategory(cat);
+                if (ph.getItems() != null) {
+                    dto.setPoTotalValue(ph.getItems().stream()
+                            .map(PoItem::getValue).filter(java.util.Objects::nonNull)
+                            .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP));
+                }
 
                 // Fetch PoItem
                 PoItem matchedItem = null;
@@ -6576,6 +6575,16 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
         }
     }
 
+    /**
+     * Vendor id stored on cancellation details / liabilities: the call's vendor id without ':' (e.g. "3763"),
+     * never the company name the screen sends; the request value is used only when the call is not found.
+     */
+    private static String cancellationVendorId(InspectionCall call, String requestVendorCode) {
+        String id = call != null ? call.getVendorId() : null;
+        if (id == null || id.isBlank()) id = requestVendorCode;
+        return id == null ? "" : id.replace(":", "").trim();
+    }
+
     private static boolean samePaymentBlockIdentifier(String first, String second) {
         return first != null && second != null
                 && first.replace(":", "").trim().equalsIgnoreCase(second.replace(":", "").trim());
@@ -6596,14 +6605,15 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
         }
 
         java.util.LinkedHashSet<String> allCallNos = new java.util.LinkedHashSet<>();
+        // vendor_code on cancellations/liabilities may be the vendor id (with or without ':') or the company name;
+        // the queries also match through inspection_calls.vendor_id, so all three forms are found
+        List<String> vendorIds = List.of(effectiveVendorCode, ":" + effectiveVendorCode);
 
         // 1. Preload cancellation details (Fast filtered by vendor if available)
         java.util.Map<String, CallCancellationDetail> cancelMap = new java.util.HashMap<>();
         if (callCancellationDetailRepository != null) {
             try {
-                List<CallCancellationDetail> cancels = (effectiveVendorCode != null && !effectiveVendorCode.isBlank())
-                        ? callCancellationDetailRepository.findByVendorCode(effectiveVendorCode)
-                        : callCancellationDetailRepository.findAll();
+                List<CallCancellationDetail> cancels = callCancellationDetailRepository.findForVendor(vendorIds);
                 if (cancels != null) {
                     cancels.forEach(cd -> {
                         if (cd.getCallNumber() != null && !cd.getCallNumber().isBlank()) {
@@ -6623,9 +6633,7 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
         java.util.Map<String, VendorFinancialLiability> liabilityMap = new java.util.HashMap<>();
         if (vendorFinancialLiabilityRepository != null) {
             try {
-                List<VendorFinancialLiability> liabs = (effectiveVendorCode != null && !effectiveVendorCode.isBlank())
-                        ? vendorFinancialLiabilityRepository.findByVendorCode(effectiveVendorCode)
-                        : vendorFinancialLiabilityRepository.findAll();
+                List<VendorFinancialLiability> liabs = vendorFinancialLiabilityRepository.findForVendor(vendorIds);
                 if (liabs != null) {
                     liabs.forEach(l -> {
                         if (l.getCallNumber() != null && !l.getCallNumber().isBlank()) {
@@ -6909,8 +6917,11 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
             dto.setGst(gst);
             dto.setTotalPayableAmount(base + gst);
             dto.setBankAccountDetails("SBI A/c: 39482910482, IFSC: SBIN0001234, Branch: RITES Central");
-            dto.setPaymentReason("Cancellation");
-            dto.setChargeType("Cancellation");
+            // Rejected calls carry a REJECTION_CHARGES liability (no cancellation details)
+            boolean isRejection = liability != null && "REJECTION_CHARGES".equalsIgnoreCase(liability.getLiabilityType());
+            if (isRejection) dto.setStatus("REJECTED");
+            dto.setPaymentReason(isRejection ? "Rejection" : "Cancellation");
+            dto.setChargeType(isRejection ? "Rejection" : "Cancellation");
             dto.setPaymentStatus(liabilityPaymentStatus);
 
             result.add(dto);
