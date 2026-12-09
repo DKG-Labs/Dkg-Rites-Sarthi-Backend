@@ -592,16 +592,20 @@ public class SleeperInspectionCallServiceImpl implements SleeperInspectionCallSe
         if (dto.getSrNo() != null) call.setSrNo(dto.getSrNo());
         if (dto.getSleeperType() != null) call.setSleeperType(dto.getSleeperType());
         if (dto.getTotalOffered() != null) {
-            BigDecimal previousQty = call.getTotalOffered();
-            if (previousQty != null && previousQty.compareTo(BigDecimal.ZERO) > 0 && dto.getTotalOffered().compareTo(previousQty) < 0) {
-                throw new IllegalArgumentException("Modification not allowed: Call quantity cannot be decreased. Previous quantity: " 
-                        + previousQty + ", entered: " + dto.getTotalOffered());
-            }
             call.setTotalOffered(dto.getTotalOffered());
         }
         if (dto.getTotalRejected() != null) call.setTotalRejected(dto.getTotalRejected());
         if (dto.getDesiredInspectionDate() != null) call.setDesiredInspectionDate(dto.getDesiredInspectionDate());
         if (dto.getPlantId() != null) call.setPlantId(dto.getPlantId());
+
+        // Remove the old batches' sleeper rows first (they reference the batches through a foreign key),
+        // then let orphanRemoval delete the old batches themselves.
+        if (call.getId() != null) {
+            for (String t : new String[]{"sleeper_ic_good_sleepers", "sleeper_ic_bad_sleepers"}) {
+                jdbcTemplate.update("DELETE s FROM " + t + " s JOIN sleeper_inspection_call_batch b ON b.id = s.batch_id "
+                        + "WHERE b.inspection_call_id = ?", call.getId());
+            }
+        }
 
         // Clear existing batches and repopulate cleanly via JPA cascade and orphanRemoval
         if (call.getBatchesSelected() != null) {
@@ -610,6 +614,10 @@ public class SleeperInspectionCallServiceImpl implements SleeperInspectionCallSe
             call.setBatchesSelected(new ArrayList<>());
         }
 
+        // Sleeper rows are written below in grouped INSERTs. Saving them through the element collections
+        // sends one INSERT per sleeper, which takes minutes for a call with thousands of sleepers.
+        List<List<SleeperDetail>> pendingGood = new ArrayList<>();
+        List<List<SleeperDetail>> pendingBad = new ArrayList<>();
         if (dto.getBatchesSelected() != null) {
             for (SleeperInspectionCallBatchDto batchDto : dto.getBatchesSelected()) {
                 SleeperInspectionCallBatch batchEntity = new SleeperInspectionCallBatch();
@@ -624,8 +632,6 @@ public class SleeperInspectionCallServiceImpl implements SleeperInspectionCallSe
                         goodDetails.add(new SleeperDetail(sno, sid));
                     }
                 }
-                batchEntity.setGoodSleepers(goodDetails);
-
                 List<SleeperDetail> badDetails = new ArrayList<>();
                 if (batchDto.getBadSleepers() != null && batchDto.getBadSleeperIds() != null) {
                     for (int i = 0; i < batchDto.getBadSleepers().size(); i++) {
@@ -634,17 +640,73 @@ public class SleeperInspectionCallServiceImpl implements SleeperInspectionCallSe
                         badDetails.add(new SleeperDetail(sno, sid));
                     }
                 }
-                batchEntity.setBadSleepers(badDetails);
+                batchEntity.setGoodSleepers(new ArrayList<>());
+                batchEntity.setBadSleepers(new ArrayList<>());
                 batchEntity.setTotalCasted(batchDto.getTotalCasted());
                 batchEntity.setCastDate(batchDto.getCastDate());
                 batchEntity.setPreviouslyOffered(batchDto.getPreviouslyOffered());
 
                 call.getBatchesSelected().add(batchEntity);
+                pendingGood.add(goodDetails);
+                pendingBad.add(badDetails);
             }
         }
 
-        inspectionCallRepository.save(call);
+        try {
+            // save() merges: the batches that receive ids are the copies on the returned entity, in the same order.
+   
+         SleeperInspectionCall saved = inspectionCallRepository.saveAndFlush(call);
+            List<SleeperInspectionCallBatch> savedBatches = saved.getBatchesSelected() != null
+                    ? saved.getBatchesSelected() : new ArrayList<>();
+            if (savedBatches.size() != pendingGood.size()) {
+                throw new IllegalStateException("Saved batch count " + savedBatches.size()
+                        + " does not match submitted batch count " + pendingGood.size());
+            }
+            insertSleeperRows("sleeper_ic_good_sleepers", savedBatches, pendingGood);
+            insertSleeperRows("sleeper_ic_bad_sleepers", savedBatches, pendingBad);
+        } catch (org.springframework.dao.DataAccessException ex) {
+            Throwable root = ex;
+            while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+            org.slf4j.LoggerFactory.getLogger(getClass()).error("Modify call {} failed", trimmedCallNo, ex);
+            throw new BusinessException(new ErrorDetails(400, 400, AppConstant.ERROR_TYPE_ERROR,
+                    "Could not save call " + trimmedCallNo + ": " + root.getMessage()));
+        }
+
+        // Keep the IE inspection header's offered quantity in step with the modified call; the vendor's call
+        // list shows the header's qty_offered_now when one exists. (Modify is already refused once the call is COMPLETED.)
+        if (dto.getTotalOffered() != null) {
+            jdbcTemplate.update(
+                "UPDATE final_call_inspection_header SET qty_offered_now = ? WHERE call_no = ?",
+                dto.getTotalOffered(), call.getCallNo());
+        }
         return call.getCallNo();
+    }
+
+    /** Writes the call's sleeper rows with multi-row INSERTs (500 rows per statement). */
+    private void insertSleeperRows(String table, List<SleeperInspectionCallBatch> batches, List<List<SleeperDetail>> detailsPerBatch) {
+        final int chunk = 500;
+        List<Object[]> rows = new ArrayList<>();
+        for (int b = 0; b < batches.size(); b++) {
+            SleeperInspectionCallBatch batch = batches.get(b);
+            List<SleeperDetail> details = detailsPerBatch.get(b);
+            for (SleeperDetail d : details) {
+                String no = d.getSleeperNo() != null && !d.getSleeperNo().isBlank() ? d.getSleeperNo().trim()
+                        : (d.getSleeperId() != null ? String.valueOf(d.getSleeperId()) : null);
+                if (no == null) continue;
+                Long sid = d.getSleeperId() != null && d.getSleeperId() > 0 ? d.getSleeperId() : null;
+                rows.add(new Object[]{batch.getId(), no, sid});
+            }
+        }
+        for (int from = 0; from < rows.size(); from += chunk) {
+            List<Object[]> part = rows.subList(from, Math.min(from + chunk, rows.size()));
+            StringBuilder sql = new StringBuilder("INSERT INTO ").append(table).append(" (batch_id, sleeper_no, sleeper_id) VALUES ");
+            Object[] args = new Object[part.size() * 3];
+            for (int i = 0; i < part.size(); i++) {
+                sql.append(i == 0 ? "(?,?,?)" : ",(?,?,?)");
+                System.arraycopy(part.get(i), 0, args, i * 3, 3);
+            }
+            jdbcTemplate.update(sql.toString(), args);
+        }
     }
 
     private String resolveCallUom(String poNo, String srNo, String sleeperType) {
