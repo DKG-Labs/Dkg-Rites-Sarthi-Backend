@@ -54,8 +54,6 @@ public class ProcessIcSaveChangesService {
         }
         entity.setDesiredDate(dto.getDesiredDate());
         entity.setLotDetails(dto.getLotDetails());
-        entity.setSealingPatternType(dto.getSealingPatternType());
-        entity.setSealingPattern(dto.getSealingPattern());
 
         if (entity.getId() == null) {
             entity.setCreatedBy(dto.getCreatedBy() != null ? dto.getCreatedBy() : "SYSTEM_USER");
@@ -91,8 +89,6 @@ public class ProcessIcSaveChangesService {
                 .dateOfCall(entity.getCallDate())
                 .desiredDate(entity.getDesiredDate())
                 .lotDetails(entity.getLotDetails())
-                .sealingPatternType(entity.getSealingPatternType())
-                .sealingPattern(entity.getSealingPattern())
                 .createdBy(entity.getCreatedBy())
                 .createdAt(entity.getCreatedAt())
                 .updatedBy(entity.getUpdatedBy())

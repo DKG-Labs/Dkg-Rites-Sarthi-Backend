@@ -34,8 +34,6 @@ public class ProcessIcSaveChangesDTO {
     private String dateOfCall;
     private String desiredDate;
     private String lotDetails;
-    private String sealingPatternType;
-    private String sealingPattern;
 
     // Read-only audit fields
     private String createdBy;

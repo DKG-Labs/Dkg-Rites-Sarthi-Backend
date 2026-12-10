@@ -1221,39 +1221,7 @@ public class CertificateServiceImpl implements CertificateService {
             String details = hr.getHologramDetails();
             if (details != null && !details.isEmpty()) {
                 hasHologram = true;
-                if (details.trim().startsWith("[") || details.trim().startsWith("{")) {
-                    try {
-                        List<Map<String, String>> parsedList = objectMapper.readValue(
-                                details,
-                                new TypeReference<List<Map<String, String>>>() {
-                                });
-                        for (Map<String, String> entry : parsedList) {
-                            String type = entry.get("type");
-                            if ("range".equalsIgnoreCase(type)) {
-                                String from = entry.get("from");
-                                String to = entry.get("to");
-                                if (from != null && !from.trim().isEmpty() && to != null && !to.trim().isEmpty()) {
-                                    uniqueHolograms.add(from.trim().toUpperCase() + " TO " + to.trim().toUpperCase());
-                                }
-                            } else if ("single".equalsIgnoreCase(type)) {
-                                String val = entry.get("value");
-                                if (val != null && !val.trim().isEmpty()) {
-                                    uniqueHolograms.add(val.trim().toUpperCase());
-                                }
-                            }
-                        }
-                    } catch (Exception e) {
-                        logger.warn("Error parsing RM hologram JSON details: {}", details, e);
-                    }
-                } else {
-                    String[] entries = details.split(", ");
-                    for (String entry : entries) {
-                        String cleaned = entry.replace("Range: ", "").replace("Single: ", "").trim();
-                        if (!cleaned.isEmpty()) {
-                            uniqueHolograms.add(cleaned.toUpperCase());
-                        }
-                    }
-                }
+                uniqueHolograms.addAll(parseHologramEntries(details));
             }
 
             String stamp = hr.getSteelStampNumber();
@@ -1293,6 +1261,49 @@ public class CertificateServiceImpl implements CertificateService {
             }
             return "RITES HOLOGRAM FROM SL NO. C0000599 TO C0001604 HAS BEEN AFFIXED ON THE LEAD SEAL ,TIED WITH SEALING WIRE TO THE PACKING STRIP OF EACH CORRUGATED BOX";
         }
+    }
+
+    /**
+     * Hologram serials from a hologram_details value, upper-cased, in entry order: a range gives "FROM TO TO",
+     * a single gives its value. Accepts the JSON list [{type:range,from,to},{type:single,value}] and the older
+     * "Range: A to B, Single: C" text. Shared by Raw Material and Process ICs.
+     */
+    private java.util.Set<String> parseHologramEntries(String details) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (details == null || details.isEmpty()) return out;
+        if (details.trim().startsWith("[") || details.trim().startsWith("{")) {
+            try {
+                List<Map<String, String>> parsedList = objectMapper.readValue(
+                        details,
+                        new TypeReference<List<Map<String, String>>>() {
+                        });
+                for (Map<String, String> entry : parsedList) {
+                    String type = entry.get("type");
+                    if ("range".equalsIgnoreCase(type)) {
+                        String from = entry.get("from");
+                        String to = entry.get("to");
+                        if (from != null && !from.trim().isEmpty() && to != null && !to.trim().isEmpty()) {
+                            out.add(from.trim().toUpperCase() + " TO " + to.trim().toUpperCase());
+                        }
+                    } else if ("single".equalsIgnoreCase(type)) {
+                        String val = entry.get("value");
+                        if (val != null && !val.trim().isEmpty()) {
+                            out.add(val.trim().toUpperCase());
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                logger.warn("Error parsing hologram JSON details: {}", details, e);
+            }
+            return out;
+        }
+        for (String entry : details.split(", ")) {
+            String cleaned = entry.replace("Range: ", "").replace("Single: ", "").trim();
+            if (!cleaned.isEmpty()) {
+                out.add(cleaned.toUpperCase());
+            }
+        }
+        return out;
     }
 
     /**
@@ -1963,7 +1974,7 @@ public class CertificateServiceImpl implements CertificateService {
                 .inspectionDate(formatDateRange(visitDates))
                 .manDays(visitDates.isEmpty() ? "" : String.valueOf(visitDates.size()))
                 .noOfVisits(visitDates.isEmpty() ? "" : String.valueOf(visitDates.size()))
-                .sealingPattern(buildProcessSealingPattern())
+                .sealingPattern(buildProcessSealingPattern(lineFinalResults))
                 .inspectingEngineer("") // Keep blank for now (DSC signature)
                 .build();
 
@@ -2027,9 +2038,6 @@ public class CertificateServiceImpl implements CertificateService {
                 dto.setQapNo(saveChanges.getQapNo());
                 dto.setChpClause(saveChanges.getQapNo());
             }
-            if (saveChanges.getSealingPattern() != null && !saveChanges.getSealingPattern().isBlank()) {
-                dto.setSealingPattern(saveChanges.getSealingPattern());
-            }
             if ((dto.getDateOfCall() == null || dto.getDateOfCall().isBlank())
                     && saveChanges.getCallDate() != null && !saveChanges.getCallDate().isBlank()) {
                 dto.setDateOfCall(saveChanges.getCallDate());
@@ -2084,9 +2092,6 @@ public class CertificateServiceImpl implements CertificateService {
                 if (processIcEdit.getQapNo() != null && !processIcEdit.getQapNo().isBlank()) {
                     dto.setQapNo(processIcEdit.getQapNo());
                     dto.setChpClause(processIcEdit.getQapNo());
-                }
-                if (processIcEdit.getSealingPattern() != null && !processIcEdit.getSealingPattern().isBlank()) {
-                    dto.setSealingPattern(processIcEdit.getSealingPattern());
                 }
                 if ((dto.getDateOfCall() == null || dto.getDateOfCall().isBlank())
                         && processIcEdit.getCallDate() != null && !processIcEdit.getCallDate().isBlank()) {
@@ -2399,9 +2404,30 @@ public class CertificateServiceImpl implements CertificateService {
     }
 
     /**
-     * Build process sealing pattern
+     * Process IC sealing pattern from the IE's sealing entry (the latest saved one wins; each shift saves new rows):
+     * IE_PLIERS     -> "IE Number Impression through Pliers : R↑D 120"
+     * RITES_HOLOGRAM-> "RITES HOLOGRAM FROM SL. NO. ... AFFIXED WITH TAPE ON LEAD SEAL OR ON TAG OF EACH BUNDLE." (as Raw Material)
+     * NA / nothing  -> "NA"
      */
-    private String buildProcessSealingPattern() {
+    private String buildProcessSealingPattern(List<ProcessLineFinalResult> lineFinalResults) {
+        if (lineFinalResults == null || lineFinalResults.isEmpty()) return "NA";
+        ProcessLineFinalResult latest = lineFinalResults.stream()
+                .filter(r -> r.getSealingType() != null && !r.getSealingType().isBlank())
+                .max(java.util.Comparator.comparing((ProcessLineFinalResult r) -> r.getId() == null ? 0L : r.getId()))
+                .orElse(null);
+        if (latest == null) return "NA";
+
+        String type = latest.getSealingType().trim().toUpperCase();
+        if ("IE_PLIERS".equals(type)) {
+            String impression = latest.getPliersImpression() == null ? "" : latest.getPliersImpression().trim();
+            return impression.isEmpty() ? "NA" : "IE Number Impression through Pliers : " + impression;
+        }
+        if (type.contains("HOLOGRAM")) {
+            java.util.Set<String> holograms = parseHologramEntries(latest.getHologramDetails());
+            return holograms.isEmpty() ? "NA"
+                    : "RITES HOLOGRAM FROM SL. NO. " + String.join(", ", holograms)
+                    + " AFFIXED WITH TAPE ON LEAD SEAL OR ON TAG OF EACH BUNDLE.";
+        }
         return "NA";
     }
 
