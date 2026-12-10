@@ -826,7 +826,7 @@ ORDER BY ies.employee_code
         TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM CAST(COALESCE(
             IF(
                 (UPPER(TRIM(COALESCE(pi.uom, ''))) LIKE '%SET%'
-                 OR (LOWER(TRIM(COALESCE(pi.uom, ''))) NOT IN ('rmt','r.m.t','r.m.t.','mtr','mtr.','mtrs','mtrs.','mts','mts.','running metre','running meter','running metres','running meters')
+                 OR (TRIM(COALESCE(pi.uom, '')) = ''
                      AND (UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%PNC%'
                  OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%TURNOUT%'
                  OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%RT-4865%'
@@ -855,7 +855,7 @@ ORDER BY ies.employee_code
         TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM CAST(COALESCE(
             IF(
                 (UPPER(TRIM(COALESCE(pi.uom, ''))) LIKE '%SET%'
-                 OR (LOWER(TRIM(COALESCE(pi.uom, ''))) NOT IN ('rmt','r.m.t','r.m.t.','mtr','mtr.','mtrs','mtrs.','mts','mts.','running metre','running meter','running metres','running meters')
+                 OR (TRIM(COALESCE(pi.uom, '')) = ''
                      AND (UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%PNC%'
                  OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%TURNOUT%'
                  OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%RT-4865%'
@@ -884,7 +884,7 @@ ORDER BY ies.employee_code
         TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM CAST(COALESCE(
             IF(
                 (UPPER(TRIM(COALESCE(pi.uom, ''))) LIKE '%SET%'
-                 OR (LOWER(TRIM(COALESCE(pi.uom, ''))) NOT IN ('rmt','r.m.t','r.m.t.','mtr','mtr.','mtrs','mtrs.','mts','mts.','running metre','running meter','running metres','running meters')
+                 OR (TRIM(COALESCE(pi.uom, '')) = ''
                      AND (UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%PNC%'
                  OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%TURNOUT%'
                  OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%RT-4865%'
@@ -901,7 +901,7 @@ ORDER BY ies.employee_code
         TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM CAST(COALESCE(
             IF(
                 (UPPER(TRIM(COALESCE(pi.uom, ''))) LIKE '%SET%'
-                 OR (LOWER(TRIM(COALESCE(pi.uom, ''))) NOT IN ('rmt','r.m.t','r.m.t.','mtr','mtr.','mtrs','mtrs.','mts','mts.','running metre','running meter','running metres','running meters')
+                 OR (TRIM(COALESCE(pi.uom, '')) = ''
                      AND (UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%PNC%'
                  OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%TURNOUT%'
                  OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%RT-4865%'
@@ -917,7 +917,7 @@ ORDER BY ies.employee_code
         TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM CAST(COALESCE(
             IF(
                 (UPPER(TRIM(COALESCE(pi.uom, ''))) LIKE '%SET%'
-                 OR (LOWER(TRIM(COALESCE(pi.uom, ''))) NOT IN ('rmt','r.m.t','r.m.t.','mtr','mtr.','mtrs','mtrs.','mts','mts.','running metre','running meter','running metres','running meters')
+                 OR (TRIM(COALESCE(pi.uom, '')) = ''
                      AND (UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%PNC%'
                  OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%TURNOUT%'
                  OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%RT-4865%'
@@ -936,7 +936,7 @@ ORDER BY ies.employee_code
             COALESCE(
                 IF(
                     (UPPER(TRIM(COALESCE(pi.uom, ''))) LIKE '%SET%'
-                     OR (LOWER(TRIM(COALESCE(pi.uom, ''))) NOT IN ('rmt','r.m.t','r.m.t.','mtr','mtr.','mtrs','mtrs.','mts','mts.','running metre','running meter','running metres','running meters')
+                     OR (TRIM(COALESCE(pi.uom, '')) = ''
                          AND (UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%PNC%'
                      OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%TURNOUT%'
                      OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%RT-4865%'
@@ -965,7 +965,7 @@ ORDER BY ies.employee_code
             COALESCE(
                 IF(
                     (UPPER(TRIM(COALESCE(pi.uom, ''))) LIKE '%SET%'
-                     OR (LOWER(TRIM(COALESCE(pi.uom, ''))) NOT IN ('rmt','r.m.t','r.m.t.','mtr','mtr.','mtrs','mtrs.','mts','mts.','running metre','running meter','running metres','running meters')
+                     OR (TRIM(COALESCE(pi.uom, '')) = ''
                          AND (UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%PNC%'
                      OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%TURNOUT%'
                      OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%RT-4865%'
@@ -981,7 +981,7 @@ ORDER BY ies.employee_code
 
         IF(
             (UPPER(TRIM(COALESCE(pi.uom, ''))) LIKE '%SET%'
-             OR (LOWER(TRIM(COALESCE(pi.uom, ''))) NOT IN ('rmt','r.m.t','r.m.t.','mtr','mtr.','mtrs','mtrs.','mts','mts.','running metre','running meter','running metres','running meters')
+             OR (TRIM(COALESCE(pi.uom, '')) = ''
                  AND (UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%PNC%'
              OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%TURNOUT%'
              OR UPPER(TRIM(COALESCE(pi.item_desc, sic.sleeper_type, ''))) LIKE '%RT-4865%'
