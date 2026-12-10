@@ -676,7 +676,10 @@ AND t.workflowTransitionId = (
                       OR UPPER(COALESCE(swt.job_status, '')) = 'IC_GENERATION')
                  AND NOT (UPPER(COALESCE(swt.job_status, '')) LIKE '%CANCEL%'
                       OR UPPER(COALESCE(swt.action, '')) LIKE '%CANCEL%'
-                      OR UPPER(COALESCE(swt.status, '')) LIKE '%CANCEL%')
+                      OR UPPER(COALESCE(swt.status, '')) LIKE '%CANCEL%'
+                      OR UPPER(COALESCE(swt.job_status, '')) LIKE '%WITHDRAW%'
+                      OR UPPER(COALESCE(swt.action, '')) LIKE '%WITHDRAW%'
+                      OR UPPER(COALESCE(swt.status, '')) LIKE '%WITHDRAW%')
                  THEN swt.request_id END) AS pending
         FROM sleeper_workflow_transaction swt
         INNER JOIN (
@@ -711,7 +714,10 @@ AND t.workflowTransitionId = (
                       OR UPPER(COALESCE(swt.job_status, '')) = 'IC_GENERATION')
                  AND NOT (UPPER(COALESCE(swt.job_status, '')) LIKE '%CANCEL%'
                       OR UPPER(COALESCE(swt.action, '')) LIKE '%CANCEL%'
-                      OR UPPER(COALESCE(swt.status, '')) LIKE '%CANCEL%')
+                      OR UPPER(COALESCE(swt.status, '')) LIKE '%CANCEL%'
+                      OR UPPER(COALESCE(swt.job_status, '')) LIKE '%WITHDRAW%'
+                      OR UPPER(COALESCE(swt.action, '')) LIKE '%WITHDRAW%'
+                      OR UPPER(COALESCE(swt.status, '')) LIKE '%WITHDRAW%')
                  THEN swt.request_id END) AS pending
         FROM sleeper_workflow_transaction swt
         INNER JOIN (

@@ -5617,6 +5617,7 @@ public class reportsImpl implements reports {
                                                 .build());
                         }
                 }
+                if (isPendingRequest(status)) dtoList.removeIf(reportsImpl::isWithdrawnCall);
                 return dtoList;
         }
 
@@ -5668,6 +5669,7 @@ public class reportsImpl implements reports {
                                                 .build());
                         }
                 }
+                if (isPendingRequest(status)) dtoList.removeIf(reportsImpl::isWithdrawnCall);
 
                 return dtoList;
         }
@@ -7782,6 +7784,7 @@ public class reportsImpl implements reports {
 
                 return results.stream()
                                 .map(this::convertToInspectionCallDto)
+                                .filter(d -> !isWithdrawnCall(d))
                                 .toList();
         }
 
@@ -7798,6 +7801,18 @@ public class reportsImpl implements reports {
                 return results.stream()
                                 .map(this::convertToInspectionCallDto)
                                 .toList();
+        }
+
+        /** A withdrawn call is closed by the vendor: it is never shown as Pending. */
+        private static boolean isWithdrawnCall(InspectionCallDetailDto d) {
+                for (String v : new String[]{d.getStatus(), d.getMainStatus(), d.getSubStatus()}) {
+                        if (v != null && v.toUpperCase(java.util.Locale.ROOT).contains("WITHDRAW")) return true;
+                }
+                return false;
+        }
+
+        private static boolean isPendingRequest(String status) {
+                return status != null && status.trim().equalsIgnoreCase("Pending");
         }
 
         /** Desired date of inspection (dd/mm/yyyy) – appended as the last column of the call / IC list queries. */
