@@ -1379,6 +1379,10 @@ public class CallLetterServiceImpl implements CallLetterService {
                         if (poCalls != null) {
                             for (com.sarthi.Sleeper.entity.FinalInspection.SleeperInspectionCall pc : poCalls) {
                                 if (pc == null || pc.getId() == null || pc.getId() >= sleeperCall.getId()) continue;
+                                // Withdrawn / cancelled calls release their sleepers, so they were never really offered
+                                String pcStatus = pc.getStatus() != null ? pc.getStatus().trim() : "";
+                                if (pcStatus.equalsIgnoreCase(com.sarthi.constant.AppConstant.WITHDRAWN_TYPE)
+                                        || pcStatus.toUpperCase().startsWith("CANCEL")) continue;
                                 if (isPlantMatch(sleeperCall.getPlantId(), pc.getPlantId(), null)) {
                                     if (pc.getBatchesSelected() != null) {
                                         for (com.sarthi.Sleeper.entity.FinalInspection.SleeperInspectionCallBatch pb : pc.getBatchesSelected()) {
@@ -1546,6 +1550,10 @@ public class CallLetterServiceImpl implements CallLetterService {
                     String etNoStr = String.join(", ", etSleepersList);
                     int etCount = etSleepersList.size();
 
+                    // Prev-offered can never exceed what is left of the batch after this call's offer
+                    if (totalCasted > 0) {
+                        prevOffered = Math.min(prevOffered, Math.max(0, totalCasted - goodCount - badCount));
+                    }
                     int notOffered = Math.max(0, totalCasted - prevOffered - goodCount - badCount);
 
                     List<com.sarthi.Sleeper.entity.FinalInspection.InspectionTestResult> batchResults = java.util.Collections.emptyList();
