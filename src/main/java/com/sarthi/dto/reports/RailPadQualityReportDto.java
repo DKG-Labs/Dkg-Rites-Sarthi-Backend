@@ -44,6 +44,9 @@ public class RailPadQualityReportDto {
     private long totalFinalRejection = 0;
     private long icIssuedQty = 0;
     private String lastDateIcIssued = "";
+    // Number of ICs issued for the PO in the date range (distinct IC numbers)
+    private long processIcCount = 0;
+    private long finalIcCount = 0;
 
     // Process Defects
     private long rawMaterialCheck = 0;

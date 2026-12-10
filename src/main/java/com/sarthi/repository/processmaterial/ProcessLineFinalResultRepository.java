@@ -1279,7 +1279,8 @@ public interface ProcessLineFinalResultRepository extends JpaRepository<ProcessL
                OR p.inspection_call_no LIKE CONCAT('%', :requestId, '%')
                OR :requestId LIKE CONCAT('%', p.inspection_call_no, '%'))
           AND (REPLACE(p.lot_number, ' ', '') = REPLACE(:lotNumber, ' ', '') OR TRIM(p.lot_number) = TRIM(:lotNumber))
-          AND (:heatNo IS NULL OR :heatNo = '' OR TRIM(p.heat_number) = TRIM(:heatNo))
+          AND (:heatNo IS NULL OR :heatNo = '' OR TRIM(p.heat_number) = TRIM(:heatNo)
+               OR CONCAT('/', REPLACE(p.heat_number, ' ', ''), '/') LIKE CONCAT('%/', REPLACE(:heatNo, ' ', ''), '/%'))
         """, nativeQuery = true)
     Integer sumAcceptedQtyByCallNoAndLotNumberAndHeatNo(
             @Param("requestId") String requestId,
