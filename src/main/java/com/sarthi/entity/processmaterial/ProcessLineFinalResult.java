@@ -191,6 +191,19 @@ public class ProcessLineFinalResult {
     @Column(name = "annexure_remarks", length = 1000)
     private String annexureRemarks;
 
+    // ---- Sealing (IE, common for the call; printed on the Process IC) ----
+    /** NA / IE_PLIERS / RITES_HOLOGRAM */
+    @Column(name = "sealing_type", length = 30)
+    private String sealingType;
+
+    /** IE number impression through pliers, e.g. "R↑D 120" (when sealing_type = IE_PLIERS) */
+    @Column(name = "pliers_impression", length = 100)
+    private String pliersImpression;
+
+    /** Hologram entries as JSON [{type:range,from,to},{type:single,value}], same format as Raw Material */
+    @Column(name = "hologram_details", columnDefinition = "TEXT")
+    private String hologramDetails;
+
     // Audit fields
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

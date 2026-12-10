@@ -85,6 +85,11 @@ public class ProcessLineFinalResultDto {
     private String overallStatus; // ACCEPTED / PARTIALLY_ACCEPTED / REJECTED / PENDING
     private String remarks;
 
+    // Sealing (common for the call): NA / IE_PLIERS / RITES_HOLOGRAM, pliers text, hologram JSON
+    private String sealingType;
+    private String pliersImpression;
+    private String hologramDetails;
+
     // Audit fields
     private String createdBy;
     private String updatedBy;

@@ -54,8 +54,6 @@ public class ProcessIcEditService {
         }
         entity.setDesiredDate(dto.getDesiredDate());
         entity.setLotDetails(dto.getLotDetails());
-        entity.setSealingPatternType(dto.getSealingPatternType());
-        entity.setSealingPattern(dto.getSealingPattern());
 
         // Use provided user if available, fallback to SYSTEM_USER
         if (entity.getId() == null) {
@@ -92,8 +90,6 @@ public class ProcessIcEditService {
                 .dateOfCall(entity.getCallDate())
                 .desiredDate(entity.getDesiredDate())
                 .lotDetails(entity.getLotDetails())
-                .sealingPatternType(entity.getSealingPatternType())
-                .sealingPattern(entity.getSealingPattern())
                 .createdBy(entity.getCreatedBy())
                 .createdAt(entity.getCreatedAt())
                 .updatedBy(entity.getUpdatedBy())

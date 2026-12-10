@@ -177,14 +177,6 @@ ADD COLUMN sealing_pattern TEXT;
 ALTER TABLE final_ic_save_changes
 ADD COLUMN sealing_pattern TEXT;
 
-ALTER TABLE process_ic_edit
-ADD COLUMN sealing_pattern_type VARCHAR(50),
-ADD COLUMN sealing_pattern TEXT;
-
-ALTER TABLE process_ic_save_changes
-ADD COLUMN sealing_pattern_type VARCHAR(50),
-ADD COLUMN sealing_pattern TEXT;
-
 
 CREATE TABLE WORKFLOW_DELETE_HISTORY (
     ID BIGINT NOT NULL AUTO_INCREMENT,
