@@ -208,12 +208,13 @@ public interface RailFinalInspectionLotResultsRepository extends JpaRepository<R
     /**
      * Latest final IC date per PO = MAX(railpad_final_ic_edit.created_at) of the PO's calls.
      * IC → call match follows RailpadFinalIcEditRepository (ic_number = call_no, or its 1st/2nd '/' segment).
-     * Columns: [0] poNo, [1] lastIcDate (DATE)
+     * Columns: [0] poNo, [1] lastIcDate (DATE), [2] number of final ICs issued (distinct IC numbers)
      */
     @Query(value = """
         SELECT
             CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END AS po_no,
-            DATE(MAX(f.created_at)) AS lastIcDate
+            DATE(MAX(f.created_at)) AS lastIcDate,
+            COUNT(DISTINCT f.ic_number) AS finalIcCount
         FROM railpad_final_ic_edit f
         JOIN rail_inspection_call ic
           ON CONVERT(ic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(f.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci
@@ -223,6 +224,27 @@ public interface RailFinalInspectionLotResultsRepository extends JpaRepository<R
         GROUP BY CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END
     """, nativeQuery = true)
     List<Object[]> findLatestFinalIcDateGroupedByPo(
+        @org.springframework.data.repository.query.Param("startDate") LocalDate startDate,
+        @org.springframework.data.repository.query.Param("endDate") LocalDate endDate);
+
+    /**
+     * Number of process ICs issued per PO in the date range (distinct railpad_process_ic_edit.ic_number),
+     * matched to the call the same way as the final IC query above.
+     * Columns: [0] poNo, [1] processIcCount
+     */
+    @Query(value = """
+        SELECT
+            CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END AS po_no,
+            COUNT(DISTINCT p.ic_number) AS processIcCount
+        FROM railpad_process_ic_edit p
+        JOIN rail_inspection_call ic
+          ON CONVERT(ic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(p.ic_number USING utf8mb4) COLLATE utf8mb4_unicode_ci
+          OR CONVERT(ic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(SUBSTRING_INDEX(SUBSTRING_INDEX(p.ic_number, '/', 2), '/', -1) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+          OR CONVERT(ic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(SUBSTRING_INDEX(p.ic_number, '/', 1) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        WHERE DATE(p.created_at) BETWEEN :startDate AND :endDate
+        GROUP BY CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END
+    """, nativeQuery = true)
+    List<Object[]> findProcessIcCountGroupedByPo(
         @org.springframework.data.repository.query.Param("startDate") LocalDate startDate,
         @org.springframework.data.repository.query.Param("endDate") LocalDate endDate);
 

@@ -997,6 +997,10 @@ public interface RailWorkflowTransactionRepository extends JpaRepository<RailWor
                             (SELECT NULLIF(MAX(rpir_s.accepted_sets), 0) FROM rail_process_inspection_result rpir_s WHERE rpir_s.inspection_call_id = ic.id),
                             (SELECT NULLIF(MAX(rpir_s.total_accepted_qty), 0) FROM rail_process_inspection_result rpir_s WHERE rpir_s.inspection_call_id = ic.id),
                             ic.total_qty, 0), ' Set')
+                    WHEN (rwt.request_id LIKE 'RPP%' OR ic.call_no LIKE 'RPP%')
+                        THEN CONCAT(COALESCE(
+                            (SELECT NULLIF(SUM(rpir_n.total_accepted_qty), 0) FROM rail_process_inspection_result rpir_n WHERE rpir_n.inspection_call_id = ic.id),
+                            ic.total_qty, 0), ' Nos')
                     ELSE CONCAT(COALESCE(ic.total_qty, 0), ' Nos')
                 END AS callQty,
                 ic.rail_pad_type AS railpadType,

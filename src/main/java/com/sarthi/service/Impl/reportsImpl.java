@@ -6106,14 +6106,32 @@ public class reportsImpl implements reports {
 
                 }
 
-                // Latest final IC date per PO (railpad_final_ic_edit.created_at)
+                // Latest final IC date and number of final ICs per PO (railpad_final_ic_edit)
                 Map<String, String> lastIcDateMap = new HashMap<>();
+                Map<String, Long> finalIcCountMap = new HashMap<>();
 
                 for (Object[] row : railFinalInspectionLotResultsRepository
                                 .findLatestFinalIcDateGroupedByPo(start, end)) {
 
+                        if (row[0] == null) continue;
+                        String poKey = row[0].toString().trim();
+                        if (row[1] != null) {
+                                lastIcDateMap.put(poKey, row[1].toString());
+                        }
+                        if (row.length > 2 && row[2] != null) {
+                                finalIcCountMap.put(poKey, ((Number) row[2]).longValue());
+                        }
+
+                }
+
+                // Number of process ICs per PO (railpad_process_ic_edit)
+                Map<String, Long> processIcCountMap = new HashMap<>();
+
+                for (Object[] row : railFinalInspectionLotResultsRepository
+                                .findProcessIcCountGroupedByPo(start, end)) {
+
                         if (row[0] != null && row[1] != null) {
-                                lastIcDateMap.put(row[0].toString().trim(), row[1].toString());
+                                processIcCountMap.put(row[0].toString().trim(), ((Number) row[1]).longValue());
                         }
 
                 }
@@ -6281,6 +6299,8 @@ public class reportsImpl implements reports {
                                 dto.setIcIssuedQtySets(icSets);
                         }
                         dto.setLastDateIcIssued(icLastDate);
+                        dto.setProcessIcCount(processIcCountMap.getOrDefault(po.getPoNo(), 0L));
+                        dto.setFinalIcCount(finalIcCountMap.getOrDefault(po.getPoNo(), 0L));
 
                         // Map bulk rejections and defects
 
