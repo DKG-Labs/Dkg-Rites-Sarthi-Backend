@@ -421,7 +421,7 @@ ORDER BY ph.po_no, CASE pu.uom WHEN 'Nos.' THEN 0 ELSE 1 END
                       AND wa.assigned_to_user IS NOT NULL
                     ORDER BY wa.workflow_transition_id DESC
                     LIMIT 1) AS cm_names,
-                   COALESCE((SELECT MAX(CASE WHEN ieu.controlling_manager_id = :cmUserId THEN 1 ELSE 0 END)
+                   COALESCE((SELECT MAX(CASE WHEN ieu.controlling_manager_id = :cmUserId OR wa.assigned_to_user = :cmUserId THEN 1 ELSE 0 END)
                              FROM sleeper_workflow_transaction wa
                              JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
                              WHERE wa.request_id = sic.call_no COLLATE utf8mb4_0900_ai_ci), 0) AS mine
