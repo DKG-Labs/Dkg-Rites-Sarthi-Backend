@@ -2177,7 +2177,7 @@ ORDER BY month
 
         JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
 
-        WHERE ieu.controlling_manager_id = :cmUserId
+        WHERE (ieu.controlling_manager_id = :cmUserId OR wa.assigned_to_user = :cmUserId)
 
     ) cmc ON cmc.rid = ic.ic_number
 
@@ -2421,7 +2421,7 @@ ORDER BY month
 
         JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
 
-        WHERE ieu.controlling_manager_id = :cmUserId
+        WHERE (ieu.controlling_manager_id = :cmUserId OR wa.assigned_to_user = :cmUserId)
 
     ) cmc ON cmc.rid = ic.ic_number
 

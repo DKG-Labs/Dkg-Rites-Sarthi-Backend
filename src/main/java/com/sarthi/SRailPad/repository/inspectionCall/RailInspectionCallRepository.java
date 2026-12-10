@@ -106,7 +106,7 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
             SELECT DISTINCT wa.request_id COLLATE utf8mb4_unicode_ci AS rid
             FROM rail_workflow_transaction wa
             JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
-            WHERE ieu.controlling_manager_id = :cmUserId
+            WHERE (ieu.controlling_manager_id = :cmUserId OR wa.assigned_to_user = :cmUserId)
         ) cmc ON cmc.rid = rc.call_no COLLATE utf8mb4_unicode_ci
         WHERE rc.created_at BETWEEN :startDate AND :endDate
           AND (:cmUserId = 0 OR cmc.rid IS NOT NULL)

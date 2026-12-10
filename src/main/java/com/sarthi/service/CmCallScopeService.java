@@ -64,19 +64,24 @@ public class CmCallScopeService {
         String myCode = normalize(user.getEmployeeCode());
         if (myCode.isEmpty()) return List.of();
 
-        // cmName may list several CMs ("10723 - A, 11055 - B") when a process call's POI has IEs under different CMs
+        // cmName may list several CMs ("10723 - A, 11055 - B") when a process call's POI has IEs under different CMs.
+        // A CM who is also an IE also sees the calls assigned to themself (their code is in ieName).
         List<InspectionCallsReportDto> mine = rows.stream()
-                .filter(r -> cmCodesOf(r.getCmName()).contains(myCode))
+                .filter(r -> cmCodesOf(r.getCmName()).contains(myCode) || cmCodesOf(r.getIeName()).contains(myCode))
                 .collect(Collectors.toList());
 
-        // Hide other CMs' names: keep only my IEs (one lookup per request) and only my own CM entry
+        // Hide other CMs' names: keep only my IEs (one lookup per request, plus myself) and only my own CM entry
         Set<String> myIeCodes = userMasterRepository.findByControllingManagerId(user.getUserId()).stream()
                 .map(u -> normalize(u.getEmployeeCode()))
                 .filter(c -> !c.isEmpty())
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(java.util.HashSet::new));
+        myIeCodes.add(myCode);
+        String myCmEntry = user.getEmployeeCode().trim() + " - " + (user.getFullName() == null ? "" : user.getFullName().trim());
 
         for (InspectionCallsReportDto r : mine) {
-            r.setCmName(keepEntries(r.getCmName(), Set.of(myCode)));
+            String myCmName = keepEntries(r.getCmName(), Set.of(myCode));
+            // My own call as IE: show me as its CM when its CM column does not already name me
+            r.setCmName(myCmName == null || myCmName.isBlank() ? myCmEntry : myCmName);
             String myIes = keepEntries(r.getIeName(), myIeCodes);
             // Safety: never leave the IE column blank
             if (myIes != null && !myIes.isEmpty()) r.setIeName(myIes);
