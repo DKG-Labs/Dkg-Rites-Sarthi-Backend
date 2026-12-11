@@ -32,6 +32,14 @@ public class ScrapEntryServiceImpl implements ScrapEntryService {
     private static final String CONTAINER_SCRAP_IMAGES = "scrap-images";
     private static final String BLOB_FOLDER_ERC = "erc/";
     private static final int TARGET_KB_SCRAP_IMAGE = 1400; // ~1.4 MB — high quality for railway board display
+
+    /**
+     * Unique Azure name per photo: erc/<entryId>/<uuid>.jpg. The phone's own file name is not used, because
+     * uploads overwrite and two IEs' photos with the same name (IMG-..., image.jpg) replaced each other.
+     */
+    private static String uniqueImageBlobName(Integer entryId) {
+        return BLOB_FOLDER_ERC + entryId + "/" + java.util.UUID.randomUUID() + ".jpg";
+    }
     private static final int EDIT_WINDOW_MINUTES = 60;
     private static final String STATUS_ACTIVE = "ACTIVE";
     private static final String STATUS_DELETED = "DELETED";
@@ -303,7 +311,7 @@ public class ScrapEntryServiceImpl implements ScrapEntryService {
         List<String> imageUrls = new ArrayList<>();
         if (req.getImages() != null) {
             for (ScrapEntryRequestDto.ScrapImageDto img : req.getImages()) {
-                String blobName = BLOB_FOLDER_ERC + img.getFileName();
+                String blobName = uniqueImageBlobName(saved.getId());
                 String url = azureBlobStorageService.uploadBase64File(
                         img.getBase64Data(), blobName, CONTAINER_SCRAP_IMAGES, TARGET_KB_SCRAP_IMAGE);
 
@@ -343,7 +351,7 @@ public class ScrapEntryServiceImpl implements ScrapEntryService {
         if (req.getImages() != null && !req.getImages().isEmpty()) {
             imageRepo.deleteByScrapEntryId(id);
             for (ScrapEntryRequestDto.ScrapImageDto img : req.getImages()) {
-                String blobName = BLOB_FOLDER_ERC + img.getFileName();
+                String blobName = uniqueImageBlobName(id);
                 String url = azureBlobStorageService.uploadBase64File(
                         img.getBase64Data(), blobName, CONTAINER_SCRAP_IMAGES, TARGET_KB_SCRAP_IMAGE);
                 IeScrapEntryImage imageEntity = new IeScrapEntryImage();
