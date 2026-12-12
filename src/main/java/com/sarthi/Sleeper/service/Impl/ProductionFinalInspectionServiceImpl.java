@@ -1486,6 +1486,10 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
             if (b == null || b.isBlank()) continue;
             String clean = b.trim();
             expandedBatchNumbers.add(clean);
+            // Spacing variants of the same batch ("SG-98" / "SG - 98"), so its tests and sibling declarations are found
+            String noSpace = clean.replaceAll("\\s+", "");
+            expandedBatchNumbers.add(noSpace);
+            if (noSpace.contains("-")) expandedBatchNumbers.add(noSpace.replace("-", " - "));
             String stripped = clean.replaceAll("(?i)^[wb\\-_\\s]+", "").trim();
             if (!stripped.isEmpty()) {
                 expandedBatchNumbers.add(stripped);
@@ -1581,6 +1585,9 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
 
         // ── Bulk Upfront Fetch 7: MOR Tests and Declarations ─────────────────
         List<MomentOfResistanceTest> allMorTests = momentOfResistanceTestRepository.findByBatchNumbersIn(expandedBatchNumbers);
+        // Every declaration sharing these batch numbers (one per drawing), used to work out which casting day an MR
+        // test belongs to: the casting date typed on the MR form is often the test date or "N/A".
+        List<ProductionDeclaration> sameBatchDeclarations = productionDeclarationRepository.findAllByBatchNumbers(expandedBatchNumbers);
         Map<String, List<MomentOfResistanceTest>> morTestsByBatchNo = (allMorTests != null)
                 ? allMorTests.stream()
                 .filter(m -> m.getBatchNumber() != null)
@@ -1632,7 +1639,7 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
 
             // Lab test verification using in-memory pre-fetched sets & entity filters
             boolean passedWaterCube = isWaterCubeLabPassedForDeclaration(declaration, allWaterCubeTests, parsedUserId);
-            boolean passedMOR = isMorLabPassedForDeclaration(declaration, allMorTests, parsedUserId, targetSleeperType);
+            boolean passedMOR = isMorLabPassedForDeclaration(declaration, allMorTests, parsedUserId, targetSleeperType, sameBatchDeclarations);
 
             System.out.println("BATCH_CHECK: batchNo=" + currentBatchNo + ", passedWaterCube=" + passedWaterCube + ", passedMOR=" + passedMOR + ", isCallBatch=" + isCallBatch);
 
@@ -2255,7 +2262,11 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
         if (s1.equals(s2)) return true;
         String clean1 = s1.replaceAll("^[WB\\-_\\s]+", "").trim();
         String clean2 = s2.replaceAll("^[WB\\-_\\s]+", "").trim();
-        return !clean1.isEmpty() && clean1.equals(clean2);
+        if (!clean1.isEmpty() && clean1.equals(clean2)) return true;
+        // Same batch typed with different spacing, e.g. "SG - 98" and "SG-98"
+        String nospace1 = s1.replaceAll("\\s+", "");
+        String nospace2 = s2.replaceAll("\\s+", "");
+        return !nospace1.isEmpty() && nospace1.equals(nospace2);
     }
 
     // Batch numbers are reused for later lots: a MOR row entered before this lot was cast belongs to an older lot
@@ -2264,7 +2275,26 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
         return !enteredAt.toLocalDate().isBefore(declaration.getCastingDate());
     }
 
-    private boolean isMorLabPassedForDeclaration(ProductionDeclaration declaration, List<MomentOfResistanceTest> allMorTests, String parsedUserId, String targetSleeperType) {
+    /**
+     * Casting day an MR test belongs to: the latest casting date, on or before the day the test was entered, among the
+     * declarations of the same plant and batch number. A batch number declared for several drawings on one day is one
+     * concrete batch, so an MR test on any of those drawings covers all of them.
+     */
+    private LocalDate mrTestCastingDay(MomentOfResistanceTest m, List<ProductionDeclaration> sameBatchDeclarations) {
+        if (m == null || m.getCreatedDate() == null || sameBatchDeclarations == null) return null;
+        LocalDate entered = m.getCreatedDate().toLocalDate();
+        LocalDate best = null;
+        for (ProductionDeclaration d : sameBatchDeclarations) {
+            if (d == null || d.getCastingDate() == null || d.getBatchNumber() == null) continue;
+            if (!isBatchMatch(d.getBatchNumber(), m.getBatchNumber())) continue;
+            if (!isPlantMatch(d.getPlantId(), m.getPlantId())) continue;
+            if (d.getCastingDate().isAfter(entered)) continue;
+            if (best == null || d.getCastingDate().isAfter(best)) best = d.getCastingDate();
+        }
+        return best;
+    }
+
+    private boolean isMorLabPassedForDeclaration(ProductionDeclaration declaration, List<MomentOfResistanceTest> allMorTests, String parsedUserId, String targetSleeperType, List<ProductionDeclaration> sameBatchDeclarations) {
         if (declaration == null || declaration.getBatchNumber() == null) return false;
         String bNo = declaration.getBatchNumber().trim();
         String declPlant = declaration.getPlantId();
@@ -2280,7 +2310,9 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                     // reused across sleeper types. Accept the row if its type matches OR its casting date is this
                     // declaration's own casting date; a reused batch number on another date still does not match.
                     .filter(m -> isSleeperTypeMatch(targetSleeperType, m.getSleeperType())
-                            || isCastingDateKnownMatch(declaration.getCastingDate(), m.getCastingDate()))
+                            || isCastingDateKnownMatch(declaration.getCastingDate(), m.getCastingDate())
+                            || (declaration.getCastingDate() != null
+                                && declaration.getCastingDate().equals(mrTestCastingDay(m, sameBatchDeclarations))))
                     .collect(Collectors.toList());
 
             if (!matchingTests.isEmpty()) {
