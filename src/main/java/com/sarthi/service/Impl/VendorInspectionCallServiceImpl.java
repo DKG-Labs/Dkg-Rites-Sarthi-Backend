@@ -19,22 +19,32 @@ import com.sarthi.repository.UserMasterRepository;
 import com.sarthi.repository.rawmaterial.RmHeatQuantityRepository;
 import com.sarthi.repository.InventoryEntryRepository;
 import com.sarthi.service.AzureBlobStorageService;
+import com.sarthi.service.CaseLetterService;
 import com.sarthi.service.VendorInspectionCallService;
 import com.sarthi.exception.BusinessException;
 import com.sarthi.exception.ErrorDetails;
 import com.sarthi.constant.AppConstant;
-import com.lowagie.text.Document;
-import com.lowagie.text.pdf.PdfCopy;
-import com.lowagie.text.pdf.PdfReader;
-import java.io.ByteArrayOutputStream;
+import com.sarthi.entity.InspectionCompleteDetails;
+import com.sarthi.entity.InventoryEntry;
+import com.sarthi.entity.finalmaterial.FinalInspectionDetails;
+import com.sarthi.entity.finalmaterial.FinalInspectionLotDetails;
+import com.sarthi.entity.finalmaterial.FinalProcessIcMapping;
+import com.sarthi.entity.processmaterial.ProcessRmIcMapping;
+import com.sarthi.entity.rawmaterial.RmHeatQuantity;
+import com.sarthi.repository.finalmaterial.FinalProcessIcMappingRepository;
+import com.sarthi.repository.processmaterial.ProcessInspectionDetailsRepository;
+import com.sarthi.repository.processmaterial.ProcessRmIcMappingRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -545,6 +555,24 @@ public class VendorInspectionCallServiceImpl implements VendorInspectionCallServ
     @Autowired
     private com.sarthi.repository.rawmaterial.RmInspectionDetailsRepository rmInspectionDetailsRepository;
 
+    @Autowired
+    private com.sarthi.repository.finalmaterial.FinalInspectionDetailsRepository finalInspectionDetailsRepository;
+
+    @Autowired
+    private com.sarthi.repository.InspectionCompleteDetailsRepository inspectionCompleteDetailsRepository;
+
+    @Autowired
+    private FinalProcessIcMappingRepository finalProcessIcMappingRepository;
+
+    @Autowired
+    private ProcessInspectionDetailsRepository processInspectionDetailsRepository;
+
+    @Autowired
+    private ProcessRmIcMappingRepository processRmIcMappingRepository;
+
+    @Autowired
+    @Lazy
+    private CaseLetterService caseLetterService;
     @Override
     @Transactional(readOnly = true)
     public boolean hasTcDocs(String callNo) {
@@ -564,111 +592,113 @@ public class VendorInspectionCallServiceImpl implements VendorInspectionCallServ
         return downloadAndMergeTcDocs(trimmed, tcFilePaths);
     }
 
-    /** Steps 1-5: resolve the TC file paths for a call (DB only). Shared by hasTcDocs and getTcDocsByCallNo. */
+    private static final Pattern EMBEDDED_IC_PATTERN =
+            Pattern.compile("(?i)(?:^|[^A-Z0-9])(E[RPF]-[A-Z0-9-]+?)(?=/|\\s|$)");
+
+    /** Steps 1-5: resolve the TC file paths for a call across ER/EP/EF and diverted chains (DB only). Shared by hasTcDocs and getTcDocsByCallNo. */
     private Set<String> resolveTcFilePaths(String callNo) {
         if (callNo == null || callNo.isBlank()) {
             throw new BusinessException(new ErrorDetails(AppConstant.NO_RECORD_FOUND, AppConstant.ERROR_TYPE_CODE_VALIDATION, AppConstant.ERROR_TYPE_VALIDATION, "Call number cannot be empty"));
         }
+        return resolveTcFilePaths(callNo, new LinkedHashSet<>());
+    }
+
+    private Set<String> resolveTcFilePaths(String callNo, Set<String> visited) {
+        if (callNo == null || callNo.isBlank()) {
+            return Collections.emptySet();
+        }
         String trimmed = callNo.trim();
+        String visitKey = trimmed.toUpperCase(Locale.ROOT);
+        if (!visited.add(visitKey)) {
+            return Collections.emptySet();
+        }
         logger.info("Fetching TC docs for call number: {}", trimmed);
 
         Set<String> heatNumbers = new LinkedHashSet<>();
         Set<String> tcNumbers = new LinkedHashSet<>();
         Set<String> tcFilePaths = new LinkedHashSet<>();
+        Set<Long> parentRmIcIds = new LinkedHashSet<>();
+        Set<Long> parentProcessIcIds = new LinkedHashSet<>();
+        Set<String> parentCallRefs = new LinkedHashSet<>();
 
-        // Step 1: Find InspectionCall by IC number variants
-        List<String> callVariants = new ArrayList<>();
-        callVariants.add(trimmed);
-        if (trimmed.contains("-")) {
-            callVariants.add(trimmed.substring(trimmed.indexOf("-") + 1).trim());
-        }
-        if (!trimmed.startsWith("ER-")) {
-            callVariants.add("ER-" + trimmed);
-        }
+        // Step 1: Build IC lookup variants (handling raw ICs, prefixes, and certificate strings like N/ER-xxx/IE)
+        List<String> callVariants = buildCallVariants(trimmed);
+        InspectionCall matchedCall = findInspectionCallByVariants(trimmed, callVariants);
 
-        InspectionCall matchedCall = null;
-        for (String variant : callVariants) {
-            if (variant.isBlank()) continue;
-            Optional<InspectionCall> opt = inspectionCallRepository.findByIcNumber(variant);
-            if (opt.isPresent()) {
-                matchedCall = opt.get();
-                logger.info("Found InspectionCall with ID: {} for variant: {}", matchedCall.getId(), variant);
-                break;
-            }
-        }
-
-        // Step 2: From InspectionCall -> RmInspectionDetails -> RmHeatQuantity
         if (matchedCall != null) {
-            RmInspectionDetails rmDetails = matchedCall.getRmInspectionDetails();
-            if (rmDetails == null) {
-                rmDetails = rmInspectionDetailsRepository.findByIcId(matchedCall.getId()).orElse(null);
-            }
-
-            if (rmDetails != null) {
-                logger.info("Found RmInspectionDetails ID: {} for InspectionCall ID: {}", rmDetails.getId(), matchedCall.getId());
-                if (rmDetails.getTcNumber() != null && !rmDetails.getTcNumber().isBlank()) {
-                    tcNumbers.add(rmDetails.getTcNumber().trim());
-                }
-                if (rmDetails.getHeatNumbers() != null && !rmDetails.getHeatNumbers().isBlank()) {
-                    for (String hn : rmDetails.getHeatNumbers().split(",")) {
-                        if (!hn.trim().isBlank()) heatNumbers.add(hn.trim());
-                    }
-                }
-
-                List<com.sarthi.entity.rawmaterial.RmHeatQuantity> hqList = 
-                        rmHeatQuantityRepository.findByRmDetailId(Math.toIntExact(rmDetails.getId()));
-                if (hqList != null && !hqList.isEmpty()) {
-                    for (com.sarthi.entity.rawmaterial.RmHeatQuantity hq : hqList) {
-                        if (hq.getHeatNumber() != null && !hq.getHeatNumber().isBlank()) {
-                            heatNumbers.add(hq.getHeatNumber().trim());
-                        }
-                        if (hq.getTcNumber() != null && !hq.getTcNumber().isBlank()) {
-                            tcNumbers.add(hq.getTcNumber().trim());
-                        }
-                    }
+            if (matchedCall.getIcNumber() != null && !matchedCall.getIcNumber().isBlank()) {
+                String canonicalIc = matchedCall.getIcNumber().trim();
+                visited.add(canonicalIc.toUpperCase(Locale.ROOT));
+                if (!callVariants.contains(canonicalIc)) {
+                    callVariants.add(0, canonicalIc);
                 }
             }
+
+            // Diverted calls store parent IC / certificate references in sourceIcNo
+            addCsvTokens(parentCallRefs, matchedCall.getSourceIcNo());
+
+            // Step 2: Collect heats, TCs, and parent refs from RM, Process, and Final details
+            collectRmDetails(matchedCall, heatNumbers, tcNumbers);
+            collectProcessDetails(matchedCall.getId(), heatNumbers, parentRmIcIds, parentCallRefs);
+            collectFinalDetails(matchedCall.getId(), heatNumbers, parentRmIcIds, parentProcessIcIds, parentCallRefs);
         }
 
         // Step 3: Fallback query via RmHeatQuantityRepository
         if (heatNumbers.isEmpty() && tcNumbers.isEmpty()) {
             for (String variant : callVariants) {
-                List<com.sarthi.entity.rawmaterial.RmHeatQuantity> hqList = 
-                        rmHeatQuantityRepository.findByInspectionCallNo(variant);
+                List<RmHeatQuantity> hqList = rmHeatQuantityRepository.findByInspectionCallNo(variant);
                 if (hqList != null && !hqList.isEmpty()) {
-                    for (com.sarthi.entity.rawmaterial.RmHeatQuantity hq : hqList) {
-                        if (hq.getHeatNumber() != null && !hq.getHeatNumber().isBlank()) {
-                            heatNumbers.add(hq.getHeatNumber().trim());
-                        }
-                        if (hq.getTcNumber() != null && !hq.getTcNumber().isBlank()) {
-                            tcNumbers.add(hq.getTcNumber().trim());
-                        }
-                    }
+                    collectFromRmHeatQuantities(hqList, heatNumbers, tcNumbers);
                     break;
                 }
             }
         }
 
-        logger.info("Resolved Heat Numbers: {} and TC Numbers: {} for call: {}", heatNumbers, tcNumbers, trimmed);
+        // Step 3b: Walk parent Process ICs -> recurse & also harvest their direct RM refs/heats
+        for (Long processIcId : parentProcessIcIds) {
+            if (processIcId == null) continue;
+            inspectionCallRepository.findFirstById(processIcId)
+                    .map(InspectionCall::getIcNumber)
+                    .filter(ic -> ic != null && !ic.isBlank())
+                    .ifPresent(ic -> tcFilePaths.addAll(resolveTcFilePaths(ic, visited)));
+            collectProcessDetails(processIcId, heatNumbers, parentRmIcIds, parentCallRefs);
+        }
 
-        // Step 4: Find inventory entries by heat numbers
-        if (!heatNumbers.isEmpty()) {
-            List<com.sarthi.entity.InventoryEntry> entries = inventoryEntryRepository.findByHeatNumberIn(new ArrayList<>(heatNumbers));
-            if (entries != null) {
-                for (com.sarthi.entity.InventoryEntry ie : entries) {
-                    if (ie.getTcFilePath() != null && !ie.getTcFilePath().isBlank()) {
-                        tcFilePaths.add(ie.getTcFilePath().trim());
-                    }
-                }
+        // Step 3c: Walk parent RM ICs -> recurse & also harvest their RM heats/TCs directly
+        for (Long rmIcId : parentRmIcIds) {
+            if (rmIcId == null) continue;
+            inspectionCallRepository.findFirstById(rmIcId)
+                    .map(InspectionCall::getIcNumber)
+                    .filter(ic -> ic != null && !ic.isBlank())
+                    .ifPresent(ic -> tcFilePaths.addAll(resolveTcFilePaths(ic, visited)));
+            rmInspectionDetailsRepository.findByIcId(rmIcId)
+                    .ifPresent(rm -> collectFromRmDetailsEntity(rm, heatNumbers, tcNumbers));
+        }
+
+        // Step 3d: Walk parent IC / certificate references (e.g. E/ER-0925260011/ADITYA or EP-xxx)
+        for (String ref : parentCallRefs) {
+            String resolvedRef = resolveCallNoFromRef(ref);
+            if (resolvedRef != null && !resolvedRef.isBlank() && !resolvedRef.equalsIgnoreCase(trimmed)) {
+                tcFilePaths.addAll(resolveTcFilePaths(resolvedRef, visited));
             }
         }
 
-        // Step 5: Fallback to repository native query
+        logger.info("Resolved Heat Numbers: {} and TC Numbers: {} for call: {}", heatNumbers, tcNumbers, trimmed);
+
+        // Step 4: Find inventory entries by heat numbers and TC numbers (vendor-scoped first, fallback unscoped for unmatched)
+        List<String> vendorCodes = buildVendorCodeVariants(matchedCall != null ? matchedCall.getVendorId() : null);
+        collectInventoryTcPaths(heatNumbers, tcNumbers, vendorCodes, tcFilePaths);
+
+        // Step 5: Fallback to repository native query if still empty
         if (tcFilePaths.isEmpty()) {
             for (String variant : callVariants) {
                 List<String> paths = inventoryEntryRepository.findTcFilePathsByCallNo(variant);
                 if (paths != null && !paths.isEmpty()) {
-                    tcFilePaths.addAll(paths);
+                    for (String path : paths) {
+                        if (path != null && !path.isBlank()) {
+                            tcFilePaths.add(path.trim());
+                        }
+                    }
                     break;
                 }
             }
@@ -678,20 +708,257 @@ public class VendorInspectionCallServiceImpl implements VendorInspectionCallServ
         return tcFilePaths;
     }
 
-    /** Steps 6-7: download the TC PDFs from Azure and merge them (unchanged logic). */
+    private List<String> buildCallVariants(String trimmed) {
+        Set<String> variants = new LinkedHashSet<>();
+        variants.add(trimmed);
+        String extracted = extractEmbeddedIc(trimmed);
+        if (extracted != null) {
+            variants.add(extracted);
+        }
+        if (trimmed.contains("-") && !trimmed.contains("/")) {
+            String afterDash = trimmed.substring(trimmed.indexOf("-") + 1).trim();
+            if (!afterDash.isBlank()) {
+                variants.add(afterDash);
+            }
+        }
+        if (!trimmed.contains("/") && !trimmed.toUpperCase(Locale.ROOT).startsWith("ER-")
+                && !trimmed.toUpperCase(Locale.ROOT).startsWith("EP-")
+                && !trimmed.toUpperCase(Locale.ROOT).startsWith("EF-")) {
+            variants.add("ER-" + trimmed);
+            variants.add("EP-" + trimmed);
+            variants.add("EF-" + trimmed);
+        }
+        return new ArrayList<>(variants);
+    }
+
+    private InspectionCall findInspectionCallByVariants(String trimmed, List<String> callVariants) {
+        for (String variant : callVariants) {
+            if (variant == null || variant.isBlank()) continue;
+            Optional<InspectionCall> opt = inspectionCallRepository.findByIcNumber(variant);
+            if (opt.isPresent()) {
+                InspectionCall call = opt.get();
+                logger.info("Found InspectionCall with ID: {} for variant: {}", call.getId(), variant);
+                return call;
+            }
+        }
+        // Try certificate number lookup if raw string is an issued certificate (e.g. N/ER-0925260011/ADITYA)
+        Optional<String> certCallNo = inspectionCompleteDetailsRepository.findByCertificateNo(trimmed)
+                .map(InspectionCompleteDetails::getCallNo)
+                .filter(c -> c != null && !c.isBlank());
+        if (certCallNo.isPresent()) {
+            String resolved = certCallNo.get().trim();
+            callVariants.add(resolved);
+            Optional<InspectionCall> opt = inspectionCallRepository.findByIcNumber(resolved);
+            if (opt.isPresent()) {
+                logger.info("Found InspectionCall with ID: {} via certificate mapping: {}", opt.get().getId(), resolved);
+                return opt.get();
+            }
+        }
+        return null;
+    }
+
+    private void collectRmDetails(InspectionCall matchedCall, Set<String> heatNumbers, Set<String> tcNumbers) {
+        RmInspectionDetails rmDetails = matchedCall.getRmInspectionDetails();
+        if (rmDetails == null) {
+            rmDetails = rmInspectionDetailsRepository.findByIcId(matchedCall.getId()).orElse(null);
+        }
+        if (rmDetails != null) {
+            logger.info("Found RmInspectionDetails ID: {} for InspectionCall ID: {}", rmDetails.getId(), matchedCall.getId());
+            collectFromRmDetailsEntity(rmDetails, heatNumbers, tcNumbers);
+        }
+    }
+
+    private void collectFromRmDetailsEntity(RmInspectionDetails rmDetails, Set<String> heatNumbers, Set<String> tcNumbers) {
+        addCsvTokens(tcNumbers, rmDetails.getTcNumber());
+        addCsvTokens(heatNumbers, rmDetails.getHeatNumbers());
+        if (rmDetails.getId() != null) {
+            List<RmHeatQuantity> hqList = rmHeatQuantityRepository.findByRmDetailId(Math.toIntExact(rmDetails.getId()));
+            collectFromRmHeatQuantities(hqList, heatNumbers, tcNumbers);
+        }
+    }
+
+    private void collectFromRmHeatQuantities(List<RmHeatQuantity> hqList, Set<String> heatNumbers, Set<String> tcNumbers) {
+        if (hqList == null) return;
+        for (RmHeatQuantity hq : hqList) {
+            addCsvTokens(heatNumbers, hq.getHeatNumber());
+            addCsvTokens(tcNumbers, hq.getTcNumber());
+        }
+    }
+
+    private void collectProcessDetails(Long processIcId, Set<String> heatNumbers,
+                                       Set<Long> parentRmIcIds, Set<String> parentCallRefs) {
+        if (processIcId == null) return;
+        List<ProcessInspectionDetails> pidList = processInspectionDetailsRepository.findByIcId(processIcId);
+        if (pidList != null) {
+            for (ProcessInspectionDetails pid : pidList) {
+                addCsvTokens(heatNumbers, pid.getHeatNumber());
+                if (pid.getRmIcId() != null) parentRmIcIds.add(pid.getRmIcId());
+                addCsvTokens(parentCallRefs, pid.getRmIcNumber());
+            }
+        }
+        List<ProcessRmIcMapping> primList = processRmIcMappingRepository.findByProcessIcId(processIcId);
+        if (primList != null) {
+            for (ProcessRmIcMapping prim : primList) {
+                addCsvTokens(heatNumbers, prim.getHeatNumber());
+                if (prim.getRmIcId() != null) parentRmIcIds.add(prim.getRmIcId());
+                addCsvTokens(parentCallRefs, prim.getRmIcNumber());
+            }
+        }
+    }
+
+    private void collectFinalDetails(Long finalIcId, Set<String> heatNumbers, Set<Long> parentRmIcIds,
+                                     Set<Long> parentProcessIcIds, Set<String> parentCallRefs) {
+        if (finalIcId == null) return;
+        FinalInspectionDetails fd = finalInspectionDetailsRepository.findByIcId(finalIcId).orElse(null);
+        if (fd != null) {
+            if (fd.getRmIcId() != null) parentRmIcIds.add(fd.getRmIcId());
+            addCsvTokens(parentCallRefs, fd.getRmIcNumber());
+            if (fd.getProcessIcId() != null) parentProcessIcIds.add(fd.getProcessIcId());
+            addCsvTokens(parentCallRefs, fd.getProcessIcNumber());
+
+            if (fd.getId() != null) {
+                List<FinalInspectionLotDetails> lots = finalInspectionLotDetailsRepository.findByFinalDetailId(fd.getId());
+                if (lots != null) {
+                    for (FinalInspectionLotDetails lot : lots) {
+                        addCsvTokens(heatNumbers, lot.getHeatNumber());
+                        if (lot.getProcessIcId() != null) parentProcessIcIds.add(lot.getProcessIcId());
+                        addCsvTokens(parentCallRefs, lot.getProcessIcNumber());
+                    }
+                }
+            }
+        }
+        List<FinalProcessIcMapping> fpimList = finalProcessIcMappingRepository.findByFinalIcId(finalIcId);
+        if (fpimList != null) {
+            for (FinalProcessIcMapping fpim : fpimList) {
+                addCsvTokens(heatNumbers, fpim.getHeatNumber());
+                if (fpim.getProcessIcId() != null) parentProcessIcIds.add(fpim.getProcessIcId());
+                addCsvTokens(parentCallRefs, fpim.getProcessIcNumber());
+            }
+        }
+    }
+
+    private String resolveCallNoFromRef(String ref) {
+        if (ref == null || ref.isBlank()) return null;
+        String trimmed = ref.trim();
+        Optional<String> fromCert = inspectionCompleteDetailsRepository.findByCertificateNo(trimmed)
+                .map(InspectionCompleteDetails::getCallNo)
+                .filter(c -> c != null && !c.isBlank());
+        if (fromCert.isPresent()) {
+            return fromCert.get().trim();
+        }
+        String extracted = extractEmbeddedIc(trimmed);
+        return extracted != null ? extracted : trimmed;
+    }
+
+    private String extractEmbeddedIc(String value) {
+        if (value == null || value.isBlank()) return null;
+        Matcher m = EMBEDDED_IC_PATTERN.matcher(value.trim());
+        if (m.find()) {
+            return m.group(1).trim();
+        }
+        if (value.contains("/")) {
+            for (String part : value.split("/")) {
+                String p = part.trim();
+                if (p.matches("(?i)E[RPF]-.+")) {
+                    return p;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void addCsvTokens(Set<String> target, String raw) {
+        if (raw == null || raw.isBlank()) return;
+        for (String token : raw.split(",")) {
+            String t = token.trim();
+            if (!t.isBlank()) {
+                target.add(t);
+            }
+        }
+    }
+
+    private List<String> buildVendorCodeVariants(String vendorId) {
+        if (vendorId == null || vendorId.isBlank()) return Collections.emptyList();
+        String trimmed = vendorId.trim();
+        Set<String> variants = new LinkedHashSet<>();
+        variants.add(trimmed);
+        if (trimmed.startsWith(":")) {
+            String bare = trimmed.substring(1).trim();
+            if (!bare.isBlank()) variants.add(bare);
+        } else {
+            variants.add(":" + trimmed);
+        }
+        return new ArrayList<>(variants);
+    }
+
+    private void collectInventoryTcPaths(Set<String> heatNumbers, Set<String> tcNumbers,
+                                         List<String> vendorCodes, Set<String> tcFilePaths) {
+        if (heatNumbers.isEmpty() && tcNumbers.isEmpty()) {
+            return;
+        }
+        Set<String> matchedHeats = new LinkedHashSet<>();
+        Set<String> matchedTcs = new LinkedHashSet<>();
+
+        if (!vendorCodes.isEmpty()) {
+            if (!heatNumbers.isEmpty()) {
+                addMatchingInventoryEntries(
+                        inventoryEntryRepository.findByHeatNumberInAndVendorCodeIn(new ArrayList<>(heatNumbers), vendorCodes),
+                        tcFilePaths, matchedHeats, matchedTcs);
+            }
+            if (!tcNumbers.isEmpty()) {
+                addMatchingInventoryEntries(
+                        inventoryEntryRepository.findByTcNumberInAndVendorCodeIn(new ArrayList<>(tcNumbers), vendorCodes),
+                        tcFilePaths, matchedHeats, matchedTcs);
+            }
+        }
+
+        List<String> remainingHeats = heatNumbers.stream()
+                .filter(h -> !matchedHeats.contains(h.toUpperCase(Locale.ROOT)))
+                .collect(Collectors.toList());
+        List<String> remainingTcs = tcNumbers.stream()
+                .filter(t -> !matchedTcs.contains(t.toUpperCase(Locale.ROOT)))
+                .collect(Collectors.toList());
+
+        if (!remainingHeats.isEmpty()) {
+            addMatchingInventoryEntries(
+                    inventoryEntryRepository.findByHeatNumberIn(remainingHeats),
+                    tcFilePaths, matchedHeats, matchedTcs);
+        }
+        if (!remainingTcs.isEmpty()) {
+            addMatchingInventoryEntries(
+                    inventoryEntryRepository.findByTcNumberIn(remainingTcs),
+                    tcFilePaths, matchedHeats, matchedTcs);
+        }
+    }
+
+    private void addMatchingInventoryEntries(List<InventoryEntry> entries, Set<String> tcFilePaths,
+                                             Set<String> matchedHeats, Set<String> matchedTcs) {
+        if (entries == null) return;
+        for (InventoryEntry ie : entries) {
+            if (ie.getTcFilePath() != null && !ie.getTcFilePath().isBlank()) {
+                tcFilePaths.add(ie.getTcFilePath().trim());
+                if (ie.getHeatNumber() != null && !ie.getHeatNumber().isBlank()) {
+                    matchedHeats.add(ie.getHeatNumber().trim().toUpperCase(Locale.ROOT));
+                }
+                if (ie.getTcNumber() != null && !ie.getTcNumber().isBlank()) {
+                    matchedTcs.add(ie.getTcNumber().trim().toUpperCase(Locale.ROOT));
+                }
+            }
+        }
+    }
+
+    /** Steps 6-7: download the TC PDFs from Azure (across configured accounts) and merge them via PDFBox. */
     private byte[] downloadAndMergeTcDocs(String trimmed, Set<String> tcFilePaths) {
         if (tcFilePaths.isEmpty()) {
             throw new BusinessException(new ErrorDetails(AppConstant.NO_RECORD_FOUND, AppConstant.ERROR_TYPE_CODE_VALIDATION, AppConstant.ERROR_TYPE_VALIDATION, "No TC Documents found for this call number"));
         }
 
-        // Step 6: Download all TC PDF files from Azure Storage
+        // Step 6: Download all TC PDF files from Azure Storage (preserving URL host/container)
         List<byte[]> pdfBytesList = new ArrayList<>();
         for (String path : tcFilePaths) {
+            if (path == null || path.isBlank()) continue;
             try {
-                if (path == null || path.isBlank()) continue;
-                String blobName = path.substring(path.lastIndexOf('/') + 1);
-                blobName = java.net.URLDecoder.decode(blobName, java.nio.charset.StandardCharsets.UTF_8);
-                byte[] pdfBytes = azureBlobStorageService.downloadFile(blobName);
+                byte[] pdfBytes = azureBlobStorageService.downloadFileByPath(path);
                 if (pdfBytes != null && pdfBytes.length > 0) {
                     pdfBytesList.add(pdfBytes);
                 }
@@ -703,25 +970,14 @@ public class VendorInspectionCallServiceImpl implements VendorInspectionCallServ
         if (pdfBytesList.isEmpty()) {
             throw new BusinessException(new ErrorDetails(AppConstant.NO_RECORD_FOUND, AppConstant.ERROR_TYPE_CODE_VALIDATION, AppConstant.ERROR_TYPE_VALIDATION, "Failed to download any TC Documents"));
         }
-        
+
         if (pdfBytesList.size() == 1) {
             return pdfBytesList.get(0);
         }
 
         // Step 7: Merge multiple TC files into a single PDF
-        try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
-            Document document = new Document();
-            PdfCopy copy = new PdfCopy(document, baos);
-            document.open();
-            for (byte[] pdf : pdfBytesList) {
-                PdfReader reader = new PdfReader(pdf);
-                for (int i = 1; i <= reader.getNumberOfPages(); i++) {
-                    copy.addPage(copy.getImportedPage(reader, i));
-                }
-                reader.close();
-            }
-            document.close();
-            return baos.toByteArray();
+        try {
+            return caseLetterService.mergePdfs(pdfBytesList);
         } catch (Exception e) {
             logger.error("Error merging PDF documents for call: {}", trimmed, e);
             throw new BusinessException(new ErrorDetails(AppConstant.INTERNAL_SERVER_ERROR, AppConstant.ERROR_TYPE_CODE_INTERNAL, AppConstant.ERROR_TYPE_INTERNAL, "Error merging TC documents"));

@@ -2676,15 +2676,21 @@ public class DashboardServiceImpl implements DashboardService {
     }
 
     /**
-     * Monthly Analysis of Units – Process Inspection, entirely from demoulding inspection, by inspection date.
-     * Inspected = declared sleepers on the benches / gangs the IE ticked (same matching as the demoulding form),
-     * each bench counted once per window; Rejection = demoulding defective sleepers with a reason;
-     * Acceptance = Inspected - Rejection. FY window: 1 April of the period's financial year -> end of the period.
+     * Monthly Analysis of Units – Process Inspection, by casting date of the verified production:
+     * Inspected = total_casted_sleepers of the production declarations the IE verified (Production Verification),
+     * each declaration counted on its own, rejected lots excluded;
+     * Rejection = demoulding defective sleepers (visual / dimensional reason) of those batches, matched by
+     * batch + plant + casting date (+ sleeper type when one batch number has several declarations);
+     * Acceptance = Inspected - Rejection. A batch falls in the month / FY of its casting date.
+     * FY window: 1 April of the period's financial year -> end of the period.
      */
     @Override
     public List<java.util.Map<String, Object>> getProcessInspectionAnalysis(String startDate, String endDate) {
         return cachedReport("mau-process", startDate, endDate, () -> computeProcessInspectionAnalysis(startDate, endDate));
     }
+
+    /** Demoulding is done after casting: inspections up to this many days after the period end still belong to it. */
+    private static final int DEMOULDING_LAG_DAYS = 30;
 
     private List<java.util.Map<String, Object>> computeProcessInspectionAnalysis(String startDate, String endDate) {
         LocalDate today = LocalDate.now();
@@ -2692,93 +2698,94 @@ public class DashboardServiceImpl implements DashboardService {
         LocalDate periodEnd = CommonUtils.parseDateFlexible(endDate, today);
         LocalDate fyStart = LocalDate.of(periodEnd.getMonthValue() >= 4 ? periodEnd.getYear() : periodEnd.getYear() - 1, 4, 1);
         LocalDate from = fyStart.isBefore(periodStart) ? fyStart : periodStart;
+        LocalDate inspTo = periodEnd.plusDays(DEMOULDING_LAG_DAYS);
 
-        List<Object[]> inspections = timedAnalysisQuery("process: demoulding inspections",
-                () -> inspectionTestHeaderRepository.getDemouldingInspectionsInRange(
-                        from, periodEnd, from.atStartOfDay(), periodEnd.plusDays(1).atStartOfDay()));
-        if (inspections.isEmpty()) return new ArrayList<>();
-
-        // Declarations cast in the window: from the earliest casting date of these inspections (or 45 days before the
-        // window when unknown) up to the window end. Matched to the inspections below by batch + plant (+ casting date).
-        LocalDate castFrom = from.minusDays(45);
-        for (Object[] r : inspections) {
-            if (r[4] == null) continue;
-            try {
-                LocalDate c = LocalDate.parse(String.valueOf(r[4]).trim().substring(0, 10));
-                if (c.isBefore(castFrom)) castFrom = c;
-            } catch (RuntimeException ignored) {
-                // unparsable casting date: the 45-day margin covers it
-            }
-        }
-        LocalDate castFromFinal = castFrom;
-        java.util.concurrent.CompletableFuture<List<Object[]>> cfUnits = java.util.concurrent.CompletableFuture.supplyAsync(
-                () -> timedAnalysisQuery("process: declared benches",
-                        () -> inspectionTestHeaderRepository.getDeclaredSleepersByBenchForBatches(castFromFinal, periodEnd)));
+        java.util.concurrent.CompletableFuture<List<Object[]>> cfInspections = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> timedAnalysisQuery("process: demoulding inspections",
+                        () -> inspectionTestHeaderRepository.getDemouldingInspectionsInRange(
+                                from, inspTo, from.atStartOfDay(), inspTo.plusDays(1).atStartOfDay())));
         java.util.concurrent.CompletableFuture<List<Object[]>> cfMaster = java.util.concurrent.CompletableFuture
                 .supplyAsync(() -> timedAnalysisQuery("process: plant master",
                         () -> productionDeclarationRepository.getPlantMasterData()));
+        List<Object[]> decls = timedAnalysisQuery("process: verified declarations",
+                () -> inspectionTestHeaderRepository.getVerifiedDeclarationsCastInRange(from, periodEnd));
+        if (decls.isEmpty()) return new ArrayList<>();
 
-        // Declared benches / gangs, by batch + plant + casting date and by batch + plant
         java.util.function.Function<Object, String> day = o -> {
             String s = o == null ? "" : String.valueOf(o).trim();
             return s.length() > 10 ? s.substring(0, 10) : s;
         };
         java.util.function.Function<Object, String> pk = o -> o == null ? "" : analysisPlantKey(o.toString());
-        java.util.Map<String, java.util.Set<Long>> declsByExact = new java.util.HashMap<>();
-        java.util.Map<String, java.util.Set<Long>> declsByLoose = new java.util.HashMap<>();
-        java.util.Map<Long, List<Object[]>> unitsByDecl = new java.util.HashMap<>();
-        for (Object[] u : cfUnits.join()) {
-            long declId = qNum(u[0]);
-            String loose = String.valueOf(u[1]).trim().toLowerCase() + "|" + pk.apply(u[2]);
-            declsByLoose.computeIfAbsent(loose, k -> new java.util.LinkedHashSet<>()).add(declId);
-            declsByExact.computeIfAbsent(loose + "|" + day.apply(u[3]), k -> new java.util.LinkedHashSet<>()).add(declId);
-            unitsByDecl.computeIfAbsent(declId, k -> new ArrayList<>()).add(u);
-        }
 
-        // plant key -> {fyInspected, fyRejected, periodInspected, periodRejected}; benches counted once per window
+        // plant key -> {fyInspected, fyRejected, periodInspected, periodRejected}
         java.util.Map<String, long[]> totals = new java.util.HashMap<>();
         java.util.Map<String, String> rawPlantId = new java.util.HashMap<>();
-        java.util.Set<String> countedFy = new java.util.HashSet<>();
-        java.util.Set<String> countedPeriod = new java.util.HashSet<>();
-        for (Object[] r : inspections) {
-            if (r[3] == null) continue;
-            String plant = pk.apply(r[3]);
-            rawPlantId.putIfAbsent(plant, r[3].toString().trim());
-            LocalDate inspDay = LocalDate.parse(day.apply(r[6]));
-            boolean inFy = !inspDay.isBefore(fyStart) && !inspDay.isAfter(periodEnd);
-            boolean inPeriod = !inspDay.isBefore(periodStart) && !inspDay.isAfter(periodEnd);
+        // Verified declarations, by batch + plant + casting day and by batch + plant
+        java.util.Map<String, List<Object[]>> declsByExact = new java.util.HashMap<>();
+        java.util.Map<String, List<Object[]>> declsByLoose = new java.util.HashMap<>();
+        for (Object[] d : decls) {
+            if (d[2] == null || d[3] == null) continue;
+            String plant = pk.apply(d[2]);
+            LocalDate cast = LocalDate.parse(day.apply(d[3]));
+            boolean inFy = !cast.isBefore(fyStart) && !cast.isAfter(periodEnd);
+            boolean inPeriod = !cast.isBefore(periodStart) && !cast.isAfter(periodEnd);
             if (!inFy && !inPeriod) continue;
+            rawPlantId.putIfAbsent(plant, d[2].toString().trim());
             long[] t = totals.computeIfAbsent(plant, k -> new long[4]);
-            long rejected = qNum(r[7]);
-            if (inFy) t[1] += rejected;
-            if (inPeriod) t[3] += rejected;
+            long n = qNum(d[4]);
+            if (inFy) t[0] += n;
+            if (inPeriod) t[2] += n;
+            String loose = (d[1] == null ? "" : d[1].toString().trim().toLowerCase()) + "|" + plant;
+            declsByLoose.computeIfAbsent(loose, k -> new ArrayList<>()).add(d);
+            declsByExact.computeIfAbsent(loose + "|" + cast, k -> new ArrayList<>()).add(d);
+        }
 
-            String batch = r[1] == null ? "" : r[1].toString().trim().toLowerCase();
-            String loose = batch + "|" + plant;
-            java.util.Set<Long> decls = declsByExact.get(loose + "|" + day.apply(r[4]));
-            if (decls == null) decls = declsByLoose.getOrDefault(loose, java.util.Collections.emptySet());
-            java.util.List<String> ticked = new ArrayList<>();
-            if (r[2] != null) {
-                for (String b : r[2].toString().split(",")) if (!b.trim().isEmpty()) ticked.add(b.trim());
+        // Demoulding rejections of those batches, counted in the month / FY of the batch's casting date
+        for (Object[] r : cfInspections.join()) {
+            long rejected = qNum(r[7]);
+            if (rejected == 0 || r[3] == null) continue;
+            String loose = (r[1] == null ? "" : r[1].toString().trim().toLowerCase()) + "|" + pk.apply(r[3]);
+            List<Object[]> cands = declsByExact.get(loose + "|" + day.apply(r[4]));
+            if (cands == null) {
+                // Casting date missing / mistyped on the inspection: the latest declaration cast on or before the inspection
+                List<Object[]> all = declsByLoose.get(loose);
+                if (all == null) continue;
+                String inspDay = day.apply(r[6]);
+                Object[] best = null;
+                for (Object[] d : all) {
+                    String c = day.apply(d[3]);
+                    if (c.compareTo(inspDay) <= 0 && (best == null || c.compareTo(day.apply(best[3])) > 0)) best = d;
+                }
+                if (best == null) continue;
+                String bestDay = day.apply(best[3]);
+                cands = all.stream().filter(d -> day.apply(d[3]).equals(bestDay)).toList();
             }
+            Object[] match = cands.get(0);
             String type = r[5] == null ? "" : r[5].toString().trim();
-            for (Long declId : decls) {
-                for (Object[] u : unitsByDecl.getOrDefault(declId, java.util.Collections.emptyList())) {
-                    String unitType = u[10] == null ? "" : u[10].toString().trim();
-                    if (!type.isEmpty() && !unitType.isEmpty() && !type.equalsIgnoreCase(unitType)) continue;
-                    if (!ticked.isEmpty() && ticked.stream().noneMatch(b -> benchMatches(u, b))) continue;
-                    String unitKey = u[4] + ":" + qNum(u[5]);
-                    long n = qNum(u[11]);
-                    if (inFy && countedFy.add(unitKey)) t[0] += n;
-                    if (inPeriod && countedPeriod.add(unitKey)) t[2] += n;
+            if (cands.size() > 1 && !type.isEmpty()) {
+                for (Object[] d : cands) {
+                    String types = d[5] == null ? "" : d[5].toString();
+                    if (java.util.Arrays.stream(types.split(",")).anyMatch(x -> x.trim().equalsIgnoreCase(type))) {
+                        match = d;
+                        break;
+                    }
                 }
             }
+            LocalDate cast = LocalDate.parse(day.apply(match[3]));
+            long[] t = totals.get(pk.apply(match[2]));
+            if (!cast.isBefore(fyStart)) t[1] += rejected;
+            if (!cast.isBefore(periodStart)) t[3] += rejected;
         }
 
         java.util.Map<String, String[]> master = new java.util.HashMap<>();   // plant key -> {name, zone}
         for (Object[] o : cfMaster.join()) {
             if (o[0] == null) continue;
-            master.putIfAbsent(pk.apply(o[0]), new String[] { (String) o[1], (String) o[3] });
+            // A plant can have several vendor_plant rows: keep the one that has a zone
+            String[] cur = master.get(pk.apply(o[0]));
+            String zone = o[3] == null || o[3].toString().isBlank() ? null : o[3].toString().trim();
+            if (cur == null || (cur[1] == null && zone != null)) {
+                master.put(pk.apply(o[0]), new String[] { (String) o[1], zone });
+            }
         }
 
         List<java.util.Map<String, Object>> result = new ArrayList<>();
@@ -2804,25 +2811,5 @@ public class DashboardServiceImpl implements DashboardService {
         result.sort(Comparator.comparing((java.util.Map<String, Object> r) -> (String) r.get("zonalRailway"), nullsLastCi)
                 .thenComparing(r -> (String) r.get("plantName"), nullsLastCi));
         return result;
-    }
-
-    /** Same bench / gang matching as the demoulding form (ProductionDeclarationServiceImpl.getSleepers). */
-    private static boolean benchMatches(Object[] unit, String bench) {
-        if ("B".equals(String.valueOf(unit[4]))) {
-            return unit[6] != null && unit[6].toString().trim().equalsIgnoreCase(bench);
-        }
-        String gFrom = unit[7] == null ? null : unit[7].toString().trim();
-        String gTo = unit[8] == null ? null : unit[8].toString().trim();
-        String gNo = unit[9] == null ? null : unit[9].toString().trim();
-        if (gFrom != null && gTo != null) {
-            if (gFrom.equalsIgnoreCase(bench) || gTo.equalsIgnoreCase(bench)) return true;
-            try {
-                int b = Integer.parseInt(bench), f = Integer.parseInt(gFrom), t = Integer.parseInt(gTo);
-                return f >= 0 && t >= f && b >= f && b <= t;
-            } catch (NumberFormatException ex) {
-                return false;
-            }
-        }
-        return gNo != null && gNo.equalsIgnoreCase(bench);
     }
 }

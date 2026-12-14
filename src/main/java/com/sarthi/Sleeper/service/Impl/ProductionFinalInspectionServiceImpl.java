@@ -934,8 +934,10 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 }
             }
 
-            // Completed = testing rule met, or the batch's IC is already issued (inspection over)
-            if (icIssuedBatchIds.contains(dto.getBatchId())) {
+            // Completed = testing rule met, or the batch's IC is already issued (inspection over).
+            // The IC is matched by plant + batch no + cast date, which several castings can share,
+            // so only trust it for castings that have testing in this module.
+            if (icIssuedBatchIds.contains(dto.getBatchId()) && testedCount > 0) {
                 completed = true;
             }
 

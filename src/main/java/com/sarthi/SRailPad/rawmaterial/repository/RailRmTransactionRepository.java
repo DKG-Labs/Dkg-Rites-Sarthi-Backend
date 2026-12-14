@@ -11,6 +11,12 @@ public interface RailRmTransactionRepository extends JpaRepository<RailRmTransac
 
     List<RailRmTransaction> findByDeletedFalseOrderByTxnDateDescIdDesc();
 
+    List<RailRmTransaction> findByDeletedFalseAndVendorCodeIgnoreCaseOrderByTxnDateDescIdDesc(String vendorCode);
+
+    List<RailRmTransaction> findByDeletedFalseAndMaterialCategoryOrderByTxnDateDescIdDesc(String materialCategory);
+
+    List<RailRmTransaction> findByDeletedFalseAndVendorCodeIgnoreCaseAndMaterialCategoryOrderByTxnDateDescIdDesc(String vendorCode, String materialCategory);
+
     boolean existsByDeletedFalseAndTxnTypeAndInvoiceNumberIgnoreCaseAndIdNot(String txnType, String invoiceNumber, Long id);
 
     boolean existsByDeletedFalseAndTxnTypeAndEwayBillNumberIgnoreCaseAndIdNot(String txnType, String ewayBillNumber, Long id);

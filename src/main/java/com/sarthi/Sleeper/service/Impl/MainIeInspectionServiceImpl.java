@@ -204,6 +204,11 @@ public class MainIeInspectionServiceImpl implements MainIeInspectionService {
                                 if (!isPlantMatch(call.getPlantId(), t.getPlantId(), t.getVendorCode())) {
                                     continue;
                                 }
+                                // Batch nos. repeat across drawings on the same day: skip samples of another drawing
+                                if (!isMfDrawingOfCall(call.getSleeperType(),
+                                        t.getModulusOfFailure() != null ? t.getModulusOfFailure().getSleeperType() : null)) {
+                                    continue;
+                                }
                                 String bNo = t.getBatchNo().trim();
                                 String sNo = cleanMfSleeperNo(t.getSampleIdentification());
                                 if (!sNo.isBlank()) {
@@ -223,6 +228,10 @@ public class MainIeInspectionServiceImpl implements MainIeInspectionService {
                         for (com.sarthi.Sleeper.entity.ModulusOfFailure m : mfs) {
                             if (m != null && m.getBatchNo() != null && m.getSampleIdentification() != null && !m.getSampleIdentification().isBlank()) {
                                 if (!isPlantMatch(call.getPlantId(), m.getPlantId(), m.getVendorCode())) {
+                                    continue;
+                                }
+                                // Batch nos. repeat across drawings on the same day: skip samples of another drawing
+                                if (!isMfDrawingOfCall(call.getSleeperType(), m.getSleeperType())) {
                                     continue;
                                 }
                                 String bNo = m.getBatchNo().trim();
@@ -523,6 +532,44 @@ public class MainIeInspectionServiceImpl implements MainIeInspectionService {
             if (!bench.isEmpty() || !mould.isEmpty()) return bench + mould;
         }
         return trimmed;
+    }
+
+    // A drawing number, or a range such as "RT-8971 to 8978" / "RT-8971 TO RT-8978"
+    private static final java.util.regex.Pattern DRAWING_NO_RANGE =
+            java.util.regex.Pattern.compile("(?<!\\d)(\\d{3,9})(?!\\d)(?:\\s*TO\\s*[A-Z]*[\\s/\\-]*(\\d{3,9})(?!\\d))?");
+
+    /**
+     * Drawing numbers named in a sleeper type, as [from, to] ranges:
+     * "BG: RT-2496" -> [2496, 2496], "RT-8971 to 8978 (Set)" -> [8971, 8978].
+     * Empty when the text names no drawing number.
+     */
+    private List<long[]> drawingNoRanges(String sleeperType) {
+        List<long[]> ranges = new ArrayList<>();
+        if (sleeperType == null || sleeperType.isBlank()) return ranges;
+        java.util.regex.Matcher m = DRAWING_NO_RANGE.matcher(sleeperType.toUpperCase());
+        while (m.find()) {
+            long from = Long.parseLong(m.group(1));
+            long to = m.group(2) != null ? Long.parseLong(m.group(2)) : from;
+            ranges.add(new long[]{from, Math.max(from, to)});
+        }
+        return ranges;
+    }
+
+    /**
+     * True when an MF sample's drawing is the call's drawing (or one of the call's set).
+     * When either side names no drawing number (e.g. older MF records), there is nothing to
+     * compare, so the sample is kept and the batch / sleeper checks decide as before.
+     */
+    private boolean isMfDrawingOfCall(String callSleeperType, String mfSleeperType) {
+        List<long[]> callRanges = drawingNoRanges(callSleeperType);
+        List<long[]> mfRanges = drawingNoRanges(mfSleeperType);
+        if (callRanges.isEmpty() || mfRanges.isEmpty()) return true;
+        for (long[] c : callRanges) {
+            for (long[] s : mfRanges) {
+                if (s[0] <= c[1] && c[0] <= s[1]) return true;
+            }
+        }
+        return false;
     }
 
     private boolean isPlantMatch(String callPlantId, String targetPlantId, String targetVendorCode) {

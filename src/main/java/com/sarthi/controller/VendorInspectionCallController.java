@@ -113,6 +113,10 @@ public class VendorInspectionCallController {
                     .contentLength(pdfBytes.length)
                     .body(pdfBytes);
         } catch (com.sarthi.exception.BusinessException e) {
+            if (e.getErrorDetails() != null && e.getErrorDetails().getErrorCode() == com.sarthi.constant.AppConstant.INTERNAL_SERVER_ERROR) {
+                logger.error("Internal error while fetching TC docs for call {}: {}", effectiveCallNo, e.getMessage());
+                return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(null);
+            }
             logger.warn("Business exception while fetching TC docs for call {}: {}", effectiveCallNo, e.getMessage());
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(null);
         } catch (Exception e) {

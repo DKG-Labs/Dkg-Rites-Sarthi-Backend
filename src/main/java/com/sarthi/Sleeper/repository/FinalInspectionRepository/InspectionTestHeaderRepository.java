@@ -1785,6 +1785,35 @@ ORDER BY defect_count DESC
                                                         @Param("castTo") LocalDate castTo);
 
     /**
+     * Process inspection report: production declarations cast in the range that the IE has verified
+     * (Production Verification = workflow module 11, action VERIFY, status Completed), rejected lots excluded.
+     * Each declaration counts on its own (one batch number can be declared again for another sleeper type).
+     * Columns: declaration id, batch_number, plant_id, casting_date, total_casted_sleepers,
+     * sleeper types of its bench groups / gangs (comma separated).
+     */
+    @Query(value = """
+            SELECT pd.id, TRIM(pd.batch_number), pd.plant_id, pd.casting_date, COALESCE(pd.total_casted_sleepers, 0),
+                   CONCAT_WS(',',
+                       (SELECT GROUP_CONCAT(DISTINCT TRIM(bg.sleeper_type))
+                          FROM production_stress_chamber ch
+                          JOIN production_bench_group bg ON bg.chamber_id = ch.id
+                         WHERE ch.declaration_id = pd.id),
+                       (SELECT GROUP_CONCAT(DISTINCT TRIM(g.sleeper_type))
+                          FROM production_longline_gang g
+                         WHERE g.declaration_id = pd.id))
+            FROM production_declaration pd
+            WHERE pd.casting_date BETWEEN :castFrom AND :castTo
+              AND COALESCE(pd.lot_status, 'ACTIVE') <> 'REJECTED'
+              AND EXISTS (SELECT 1 FROM sleeper_workflow_transaction wt
+                           WHERE wt.module_id = 11
+                             AND wt.request_id = CAST(pd.id AS CHAR)
+                             AND wt.action = 'VERIFY'
+                             AND wt.status = 'Completed')
+            """, nativeQuery = true)
+    List<Object[]> getVerifiedDeclarationsCastInRange(@Param("castFrom") LocalDate castFrom,
+                                                      @Param("castTo") LocalDate castTo);
+
+    /**
      * Production declarations (batch ids) of a plant whose final IC is issued: the batch is on a call whose latest
      * status is SEND_CALL_TO_IBS. The IC's batch (ie_batch_summary: plant_id + batch_no + date_casted) is matched to
      * its declaration by plant + batch number + casting date, so a reused batch number does not match the wrong cast.

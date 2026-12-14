@@ -49,34 +49,69 @@ public class InventoryEntryController {
             @RequestParam String vendorCode) {
         logger.info("Request to view TC file for tcNumber={}, vendor={}", tcNumber, vendorCode);
         try {
-            // Find any inventory entry for this TC number to get the stored blob URL
-            var entries = inventoryEntryRepository.findByTcNumberAndVendorCode(tcNumber, vendorCode);
+            String trimmedTc = tcNumber != null ? tcNumber.trim() : "";
+            String trimmedVendor = vendorCode != null ? vendorCode.trim() : "";
+
+            // Find inventory entries for this TC + vendor, tolerating with/without ':' vendor prefix
+            var entries = inventoryEntryRepository.findByTcNumberAndVendorCode(trimmedTc, trimmedVendor);
+            if ((entries == null || entries.isEmpty()) && !trimmedVendor.isEmpty()) {
+                String altVendor = trimmedVendor.startsWith(":")
+                        ? trimmedVendor.substring(1)
+                        : ":" + trimmedVendor;
+                entries = inventoryEntryRepository.findByTcNumberAndVendorCode(trimmedTc, altVendor);
+            }
             if (entries == null || entries.isEmpty()) {
                 return ResponseEntity.status(404).body("No inventory entry found for TC: " + tcNumber);
             }
-            String tcFilePath = entries.get(0).getTcFilePath();
-            if (tcFilePath == null || tcFilePath.isBlank()) {
+
+            java.util.List<String> tcFilePaths = entries.stream()
+                    .map(com.sarthi.entity.InventoryEntry::getTcFilePath)
+                    .filter(path -> path != null && !path.isBlank())
+                    .distinct()
+                    .toList();
+            if (tcFilePaths.isEmpty()) {
                 return ResponseEntity.status(404).body("No TC file uploaded for TC: " + tcNumber);
             }
 
-            // Extract blob name from the Azure URL (last path segment)
-            String blobName = tcFilePath.substring(tcFilePath.lastIndexOf('/') + 1);
-            
-            // URL decode the blob name to handle URL encoded characters like %3A (for :)
-            blobName = java.net.URLDecoder.decode(blobName, java.nio.charset.StandardCharsets.UTF_8);
+            String blobName = extractDecodedBlobName(tcFilePaths.get(0));
+            byte[] pdfBytes = null;
+            RuntimeException lastError = null;
+            for (String candidatePath : tcFilePaths) {
+                try {
+                    pdfBytes = azureBlobStorageService.downloadFileByPath(candidatePath);
+                    if (pdfBytes != null && pdfBytes.length > 0) {
+                        blobName = extractDecodedBlobName(candidatePath);
+                        break;
+                    }
+                } catch (RuntimeException ex) {
+                    lastError = ex;
+                }
+            }
+            if (pdfBytes == null || pdfBytes.length == 0) {
+                throw lastError != null ? lastError : new RuntimeException("File not found in storage: " + blobName);
+            }
 
-            byte[] pdfBytes = azureBlobStorageService.downloadFile(blobName);
+            String safeHeaderFileName = blobName.replaceAll("[^a-zA-Z0-9._-]", "_");
 
             return ResponseEntity.ok()
-                    .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + blobName + "\"")
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + safeHeaderFileName + "\"")
                     .contentType(MediaType.APPLICATION_PDF)
                     .contentLength(pdfBytes.length)
                     .body(pdfBytes);
 
         } catch (Exception e) {
             logger.error("Error fetching TC file: {}", e.getMessage(), e);
-            return ResponseEntity.status(500).body("Failed to fetch TC file: " + e.getMessage());
+            HttpStatus status = (e.getMessage() != null && e.getMessage().contains("File not found in storage"))
+                    ? HttpStatus.NOT_FOUND
+                    : HttpStatus.INTERNAL_SERVER_ERROR;
+            return ResponseEntity.status(status).body("Failed to fetch TC file: " + e.getMessage());
         }
+    }
+
+    private String extractDecodedBlobName(String path) {
+        String withoutQuery = path.contains("?") ? path.substring(0, path.indexOf('?')) : path;
+        String raw = withoutQuery.substring(withoutQuery.lastIndexOf('/') + 1);
+        return java.net.URLDecoder.decode(raw.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /**

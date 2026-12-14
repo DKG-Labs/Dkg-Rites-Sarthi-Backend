@@ -475,7 +475,7 @@ public class RailRejectionBasketService {
         if (!Boolean.TRUE.equals(req.getDeclarationAccepted())) {
             throw error("Please accept the declaration that the rejected rail pads have been cut into pieces.");
         }
-        requirePhotos(req.getBeforePhotos(), "before scrapping");
+        // Before-scrapping photos are optional (only after-disposal photos are required)
         requirePhotos(req.getAfterPhotos(), "after scrapping");
         LocalDate date = req.getScrappingDate() != null ? req.getScrappingDate() : LocalDate.now();
         if (date.isAfter(LocalDate.now())) throw error("Scrapping date cannot be in the future.");
@@ -509,7 +509,7 @@ public class RailRejectionBasketService {
         s.setCreatedBy(String.valueOf(scope.userId));
         s = scrapRepo.save(s);
 
-        savePhotos(s, req.getBeforePhotos(), RailScrapVerificationImage.BEFORE);
+        if (req.getBeforePhotos() != null) savePhotos(s, req.getBeforePhotos(), RailScrapVerificationImage.BEFORE);
         savePhotos(s, req.getAfterPhotos(), RailScrapVerificationImage.AFTER);
         log.info("Rail Pad scrap verification {} recorded: plant {}, {} x {} by user {}",
                 s.getVerificationNo(), pid, qty, s.getProductType(), scope.userId);
