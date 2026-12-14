@@ -168,6 +168,15 @@ public class MfTestDetailsServiceImpl implements MfTestDetailsService {
        dto.setVendorCode(entity.getVendorCode());
        dto.setShift(entity.getShift());
 
+        // Batch nos. repeat across drawings, so carry the tested sample's own drawing and declaration
+        dto.setSleeperType(entity.getModulusOfFailure().getSleeperType());
+        dto.setDeclarationId(entity.getModulusOfFailure().getDeclarationId());
+
+        // Tested samples are left out of the sample list, so the test record must carry their declaration details
+        dto.setPlantType(entity.getModulusOfFailure().getPlantType());
+        dto.setMrResult(entity.getModulusOfFailure().getMrResult());
+        dto.setSampleType(entity.getModulusOfFailure().getSampleType());
+
         return dto;
     }
 }

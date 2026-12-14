@@ -40,5 +40,13 @@ public class MfTestDetailsResponseDto {
 
     private String concreteGrade;
 
+    /** Drawing No. and production_declaration.id of the sample tested (from its modulus_of_failure record) */
+    private String sleeperType;
+    private Long declarationId;
+
+    /** Declaration details of the sample tested (from its modulus_of_failure record) */
+    private String plantType;
+    private String mrResult;
+    private String sampleType;
 
 }
