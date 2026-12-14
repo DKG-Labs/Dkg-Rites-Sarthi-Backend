@@ -882,7 +882,7 @@ public class SleeperRejectionBasketService {
         if (!Boolean.TRUE.equals(req.getDeclarationAccepted())) {
             throw error("Please accept the declaration that the selected sleepers have been permanently damaged.");
         }
-        requirePhotos(req.getBeforePhotos(), "before scrapping");
+        // Before-scrapping photos are optional (only after-disposal photos are required)
         requirePhotos(req.getAfterPhotos(), "after scrapping");
         LocalDate date = req.getScrappingDate() != null ? req.getScrappingDate() : LocalDate.now();
         if (date.isAfter(LocalDate.now())) throw error("Scrapping date cannot be in the future.");
@@ -914,7 +914,7 @@ public class SleeperRejectionBasketService {
         s = scrapRepo.save(s);
 
         insertItems(s.getId(), selected);
-        savePhotos(s, req.getBeforePhotos(), SleeperScrapVerificationImage.BEFORE);
+        if (req.getBeforePhotos() != null) savePhotos(s, req.getBeforePhotos(), SleeperScrapVerificationImage.BEFORE);
         savePhotos(s, req.getAfterPhotos(), SleeperScrapVerificationImage.AFTER);
         log.info("Sleeper scrap verification {} recorded: plant {}, {} sleepers by user {}",
                 s.getVerificationNo(), pid, selected.size(), scope.userId);

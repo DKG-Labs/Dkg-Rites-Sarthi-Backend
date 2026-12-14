@@ -589,112 +589,380 @@ public class AzureBlobStorageService {
     }
 
     /**
-     * Downloads a file from Azure Blob Storage as byte array
+     * Downloads a file from Azure Blob Storage (or local fallback) by blob name, relative path, or full Azure URL.
      */
     public byte[] downloadFile(String fileName) {
-        if (fileName == null || fileName.trim().isEmpty()) {
+        return downloadFileByPath(fileName);
+    }
+
+    /**
+     * Resolves and downloads a file from configured Azure storage accounts/containers or local disk.
+     * Supports plain blob names, relative paths (e.g. /api/images/...), and full Azure Blob URLs.
+     */
+    public byte[] downloadFileByPath(String pathOrFileName) {
+        if (pathOrFileName == null || pathOrFileName.trim().isEmpty()) {
             throw new IllegalArgumentException("File name cannot be empty");
         }
 
+        String trimmed = pathOrFileName.trim();
+        String urlAccount = null;
+        String urlContainer = null;
+        String urlBlobPath = null;
+        String rawName = trimmed;
+
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            try {
+                java.net.URI uri = new java.net.URI(trimmed);
+                String host = uri.getHost();
+                if (host != null && host.contains(".blob.core.windows.net")) {
+                    urlAccount = host.substring(0, host.indexOf(".blob.core.windows.net"));
+                }
+                String path = uri.getRawPath();
+                if (path != null) {
+                    if (path.startsWith("/")) path = path.substring(1);
+                    int firstSlash = path.indexOf('/');
+                    if (firstSlash > 0) {
+                        urlContainer = path.substring(0, firstSlash);
+                        urlBlobPath = path.substring(firstSlash + 1);
+                        rawName = urlBlobPath.contains("/")
+                                ? urlBlobPath.substring(urlBlobPath.lastIndexOf('/') + 1)
+                                : urlBlobPath;
+                    }
+                }
+            } catch (Exception e) {
+                log.debug("Could not parse storage URL '{}': {}", trimmed, e.getMessage());
+            }
+        } else {
+            String withoutQuery = trimmed.contains("?") ? trimmed.substring(0, trimmed.indexOf('?')) : trimmed;
+            rawName = withoutQuery.contains("/")
+                    ? withoutQuery.substring(withoutQuery.lastIndexOf('/') + 1)
+                    : withoutQuery;
+        }
+
+        String decodedName = decodeBlobSegment(rawName);
+        String decodedBlobPath = urlBlobPath != null ? decodeBlobSegment(urlBlobPath) : null;
+
+        java.util.Set<String> candidates = buildCandidateBlobNames(rawName, decodedName, urlBlobPath, decodedBlobPath);
+        boolean allowTokenFuzzySearch = !decodedName.toLowerCase().startsWith("tc_");
+
+        java.util.List<String> connStrings = resolveOrderedConnectionStrings(urlAccount);
+        java.util.List<String> primaryContainers = new java.util.ArrayList<>();
+        if (urlContainer != null && !urlContainer.isBlank()) {
+            primaryContainers.add(urlContainer.trim());
+        }
+        if (containerName != null && !containerName.isBlank() && !primaryContainers.contains(containerName.trim())) {
+            primaryContainers.add(containerName.trim());
+        }
+
+        java.util.List<String> secondaryContainers = new java.util.ArrayList<>();
+        for (String extra : java.util.List.of("certificates", "sarthi-uploads", "ercinspectionimages-uat")) {
+            if (!primaryContainers.contains(extra)) {
+                secondaryContainers.add(extra);
+            }
+        }
+
         try {
-            BlobContainerClient container = getContainerClient();
-            BlobClient blobClient = container.getBlobClient(fileName);
+            log.debug("Resolving file '{}' (urlAccount={}, urlContainer={}, accounts={}, primaryContainers={})",
+                    decodedName, urlAccount, urlContainer, connStrings.size(), primaryContainers);
 
-            // If direct file doesn't exist, check candidate name variations (whitespace trimming, delimiters, slashes vs underscores)
-            if (!blobClient.exists()) {
-                String cleanName = fileName.trim();
-                java.util.List<String> candidates = new java.util.ArrayList<>();
-                candidates.add(cleanName);
+            // 1. Try primary containers (URL container + configured default container) across all storage accounts
+            byte[] found = downloadFromAccountsAndContainers(
+                    connStrings, primaryContainers, candidates, allowTokenFuzzySearch, decodedName);
+            if (found != null) {
+                return found;
+            }
 
-                // 1. Remove space after/before delimiters (e.g. "SWR_RPP-082126003_ Suryaprakash.pdf" -> "SWR_RPP-082126003_Suryaprakash.pdf")
-                String noDelimSpaces = cleanName.replaceAll("([/_\\-])\\s+", "$1").replaceAll("\\s+([/_\\-])", "$1");
-                candidates.add(noDelimSpaces);
-                candidates.add(noDelimSpaces.replaceAll("[/\\\\]", "_"));
-                candidates.add(noDelimSpaces.replace("_", "/"));
-                candidates.add(noDelimSpaces.replace("_", "-"));
-                candidates.add(noDelimSpaces.replace("-", "_"));
+            // 2. Try secondary containers across all storage accounts
+            found = downloadFromAccountsAndContainers(
+                    connStrings, secondaryContainers, candidates, false, decodedName);
+            if (found != null) {
+                return found;
+            }
 
-                // 2. Remove all spaces entirely
-                String noSpaces = cleanName.replaceAll("\\s+", "");
-                candidates.add(noSpaces);
-                candidates.add(noSpaces.replaceAll("[/\\\\]", "_"));
-                candidates.add(noSpaces.replace("_", "/"));
-
-                // 3. Standard delimiter replacements
-                candidates.add(cleanName.replaceAll("[/\\\\]", "_"));
-                candidates.add(cleanName.replace("_", "/"));
-                candidates.add(cleanName.replace("_", "-"));
-                candidates.add(cleanName.replace("-", "_"));
-
-                for (String cand : candidates) {
-                    if (cand != null && !cand.isEmpty()) {
-                        BlobClient altClient = container.getBlobClient(cand);
-                        if (altClient.exists()) {
-                            blobClient = altClient;
-                            log.info("Resolved Azure blob for '{}' using candidate '{}'", fileName, cand);
-                            break;
-                        }
-                    }
+            // 3. For tc_<vendor>_<tc>_<ts>.pdf, check exact tc prefix across accounts/primary containers
+            if (decodedName.toLowerCase().startsWith("tc_")) {
+                found = tryTcPrefixLookup(connStrings, primaryContainers, decodedName);
+                if (found != null) {
+                    return found;
                 }
             }
 
-            // 4. Fuzzy search in container by call token if candidates still not found
-            if (!blobClient.exists()) {
-                try {
-                    String cleanName = fileName.trim();
-                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("([A-Za-z0-9]+-[0-9]+)").matcher(cleanName);
-                    String callToken = m.find() ? m.group(1).toLowerCase() : null;
-                    if (callToken == null) {
-                        java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("([0-9]{7,12})").matcher(cleanName);
-                        if (m2.find()) callToken = m2.group(1);
-                    }
+            // 4. Check local disk fallback
+            found = tryReadFromLocalStorage(candidates);
+            if (found != null) {
+                return found;
+            }
 
-                    if (callToken != null) {
-                        for (com.azure.storage.blob.models.BlobItem blobItem : container.listBlobs()) {
-                            String bName = blobItem.getName();
-                            if (bName != null && bName.toLowerCase().endsWith(".pdf")) {
-                                String normalizedBlobName = bName.toLowerCase().replaceAll("\\s+", "");
-                                if (normalizedBlobName.contains(callToken)) {
-                                    BlobClient altClient = container.getBlobClient(bName);
-                                    if (altClient.exists()) {
-                                        blobClient = altClient;
-                                        log.info("Found Azure blob '{}' matching token '{}' for requested '{}'", bName, callToken, fileName);
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } catch (Exception ex) {
-                    log.warn("Fuzzy search in Azure container for '{}' failed: {}", fileName, ex.getMessage());
+            // 5. Direct HTTP stream fallback (covers public/SAS URLs or external storage endpoints)
+            if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                found = tryDirectHttpDownload(trimmed);
+                if (found != null) {
+                    return found;
                 }
             }
 
-            if (!blobClient.exists()) {
-                // Check local disk fallback
-                java.util.List<java.io.File> localCandidates = java.util.List.of(
-                        new java.io.File("uploads/certificates", fileName),
-                        new java.io.File("uploads", fileName),
-                        new java.io.File("uploads/inspection_images", fileName)
-                );
-                for (java.io.File localF : localCandidates) {
-                    if (localF.exists() && localF.isFile()) {
-                        log.info("Serving certificate from local storage: {}", localF.getAbsolutePath());
-                        return java.nio.file.Files.readAllBytes(localF.toPath());
-                    }
-                }
-
-                throw new RuntimeException("File not found in storage: " + fileName);
-            }
-
-            ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-            blobClient.download(outputStream);
-            return outputStream.toByteArray();
-
+            log.warn("File not found in storage: '{}' (urlAccount={}, urlContainer={}, checkedAccounts={}, primaryContainers={})",
+                    decodedName, urlAccount, urlContainer, connStrings.size(), primaryContainers);
+            throw new RuntimeException("File not found in storage: " + decodedName);
         } catch (Exception e) {
             log.error("Error downloading file from Azure: {}", e.getMessage(), e);
             throw new RuntimeException("Failed to download file from Azure: " + e.getMessage(), e);
         }
+    }
+
+    private String decodeBlobSegment(String value) {
+        if (value == null) return "";
+        try {
+            return java.net.URLDecoder.decode(value.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return value;
+        }
+    }
+
+    private boolean isValidAzureConnectionString(String conn) {
+        if (conn == null || conn.trim().isEmpty()) return false;
+        String trimmed = conn.trim().replace("\"", "").replace("'", "");
+        return !trimmed.equals("sdfghjk") && trimmed.length() >= 25 && trimmed.contains("DefaultEndpointsProtocol=");
+    }
+
+    private java.util.List<String> resolveOrderedConnectionStrings(String preferredAccount) {
+        java.util.List<String> available = new java.util.ArrayList<>();
+        for (String candidate : java.util.List.of(
+                connectionString != null ? connectionString : "",
+                uatConnectionString != null ? uatConnectionString : "",
+                prodConnectionString != null ? prodConnectionString : "")) {
+            String trimmed = candidate.trim();
+            if (isValidAzureConnectionString(trimmed) && !available.contains(trimmed)) {
+                available.add(trimmed);
+            }
+        }
+
+        if (preferredAccount == null || preferredAccount.isBlank()) {
+            return available;
+        }
+
+        String accountToken = "accountname=" + preferredAccount.trim().toLowerCase();
+        java.util.List<String> ordered = new java.util.ArrayList<>();
+        for (String conn : available) {
+            if (conn.toLowerCase().contains(accountToken)) {
+                ordered.add(conn);
+            }
+        }
+        for (String conn : available) {
+            if (!ordered.contains(conn)) {
+                ordered.add(conn);
+            }
+        }
+        return ordered;
+    }
+
+    private java.util.Set<String> buildCandidateBlobNames(
+            String rawName, String decodedName, String urlBlobPath, String decodedBlobPath) {
+        java.util.Set<String> candidates = new java.util.LinkedHashSet<>();
+        if (decodedBlobPath != null && !decodedBlobPath.isBlank()) candidates.add(decodedBlobPath.trim());
+        if (urlBlobPath != null && !urlBlobPath.isBlank()) candidates.add(urlBlobPath.trim());
+        if (decodedName != null && !decodedName.isBlank()) candidates.add(decodedName.trim());
+        if (rawName != null && !rawName.isBlank()) candidates.add(rawName.trim());
+
+        String cleanName = decodedName != null ? decodedName.trim() : "";
+        if (!cleanName.isEmpty()) {
+            if (cleanName.contains(":")) {
+                candidates.add(cleanName.replace(":", "_"));
+                candidates.add(cleanName.replace(":", ""));
+                candidates.add(cleanName.replace(":", "%3A"));
+            }
+
+            String noDelimSpaces = cleanName.replaceAll("([/_\\-])\\s+", "$1").replaceAll("\\s+([/_\\-])", "$1");
+            candidates.add(noDelimSpaces);
+            candidates.add(noDelimSpaces.replaceAll("[/\\\\]", "_"));
+            candidates.add(noDelimSpaces.replace("_", "/"));
+            candidates.add(noDelimSpaces.replace("_", "-"));
+            candidates.add(noDelimSpaces.replace("-", "_"));
+
+            String noSpaces = cleanName.replaceAll("\\s+", "");
+            candidates.add(noSpaces);
+            candidates.add(noSpaces.replaceAll("[/\\\\]", "_"));
+            candidates.add(noSpaces.replace("_", "/"));
+
+            candidates.add(cleanName.replaceAll("[/\\\\]", "_"));
+            candidates.add(cleanName.replace("_", "/"));
+            candidates.add(cleanName.replace("_", "-"));
+            candidates.add(cleanName.replace("-", "_"));
+        }
+        return candidates;
+    }
+
+    private byte[] downloadFromAccountsAndContainers(
+            java.util.List<String> connStrings,
+            java.util.List<String> containers,
+            java.util.Collection<String> candidates,
+            boolean allowTokenFuzzySearch,
+            String originalName) {
+        for (String conn : connStrings) {
+            try {
+                BlobServiceClient serviceClient = new BlobServiceClientBuilder()
+                        .connectionString(conn)
+                        .buildClient();
+                for (String cName : containers) {
+                    try {
+                        BlobContainerClient container = serviceClient.getBlobContainerClient(cName);
+                        if (container == null || !container.exists()) continue;
+
+                        for (String cand : candidates) {
+                            if (cand == null || cand.isBlank()) continue;
+                            try {
+                                BlobClient client = container.getBlobClient(cand);
+                                if (client.exists()) {
+                                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                                    client.download(out);
+                                    byte[] bytes = out.toByteArray();
+                                    if (bytes.length > 0) {
+                                        log.info("Resolved Azure blob '{}' from container '{}' ({} bytes)", cand, cName, bytes.length);
+                                        return bytes;
+                                    }
+                                }
+                            } catch (Exception candEx) {
+                                log.debug("Candidate '{}' check failed in '{}': {}", cand, cName, candEx.getMessage());
+                            }
+                        }
+
+                        if (allowTokenFuzzySearch) {
+                            byte[] fuzzyBytes = tryTokenFuzzySearch(container, originalName);
+                            if (fuzzyBytes != null) {
+                                return fuzzyBytes;
+                            }
+                        }
+                    } catch (Exception containerEx) {
+                        log.debug("Lookup failed in container '{}' for '{}': {}", cName, originalName, containerEx.getMessage());
+                    }
+                }
+            } catch (Exception connEx) {
+                log.debug("Could not access Azure account for '{}': {}", originalName, connEx.getMessage());
+            }
+        }
+        return null;
+    }
+
+    private byte[] tryTcPrefixLookup(
+            java.util.List<String> connStrings,
+            java.util.List<String> containers,
+            String decodedName) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^(tc_[^_]*_.+)_\\d+\\.[a-zA-Z0-9]+$")
+                .matcher(decodedName.trim());
+        if (!m.find()) {
+            return null;
+        }
+        String basePrefix = m.group(1) + "_";
+        java.util.Set<String> prefixes = new java.util.LinkedHashSet<>();
+        prefixes.add(basePrefix);
+        if (basePrefix.contains(":")) {
+            prefixes.add(basePrefix.replace(":", "_"));
+            prefixes.add(basePrefix.replace(":", ""));
+            prefixes.add(basePrefix.replace(":", "%3A"));
+        }
+
+        for (String conn : connStrings) {
+            try {
+                BlobServiceClient serviceClient = new BlobServiceClientBuilder().connectionString(conn).buildClient();
+                for (String cName : containers) {
+                    try {
+                        BlobContainerClient container = serviceClient.getBlobContainerClient(cName);
+                        if (container == null || !container.exists()) continue;
+                        for (String prefix : prefixes) {
+                            for (com.azure.storage.blob.models.BlobItem item : container.listBlobs(
+                                    new com.azure.storage.blob.models.ListBlobsOptions().setPrefix(prefix), null)) {
+                                String bName = item.getName();
+                                if (bName != null) {
+                                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                                    container.getBlobClient(bName).download(out);
+                                    byte[] bytes = out.toByteArray();
+                                    if (bytes.length > 0) {
+                                        log.info("Resolved TC blob '{}' via prefix '{}' in container '{}'", bName, prefix, cName);
+                                        return bytes;
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                }
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    private byte[] tryTokenFuzzySearch(BlobContainerClient container, String fileName) {
+        try {
+            String cleanName = fileName.trim();
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("([A-Za-z0-9]+-[0-9]+)").matcher(cleanName);
+            String callToken = m.find() ? m.group(1).toLowerCase() : null;
+            if (callToken == null) {
+                java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("([0-9]{7,12})").matcher(cleanName);
+                if (m2.find()) callToken = m2.group(1);
+            }
+            if (callToken == null) return null;
+
+            for (com.azure.storage.blob.models.BlobItem blobItem : container.listBlobs()) {
+                String bName = blobItem.getName();
+                if (bName != null && bName.toLowerCase().endsWith(".pdf")) {
+                    String normalizedBlobName = bName.toLowerCase().replaceAll("\\s+", "");
+                    if (normalizedBlobName.contains(callToken)) {
+                        BlobClient altClient = container.getBlobClient(bName);
+                        if (altClient.exists()) {
+                            ByteArrayOutputStream out = new ByteArrayOutputStream();
+                            altClient.download(out);
+                            log.info("Found Azure blob '{}' matching token '{}' for requested '{}'", bName, callToken, fileName);
+                            return out.toByteArray();
+                        }
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Fuzzy search in Azure container for '{}' failed: {}", fileName, ex.getMessage());
+        }
+        return null;
+    }
+
+    private byte[] tryReadFromLocalStorage(java.util.Collection<String> candidates) {
+        java.util.List<String> dirs = java.util.List.of("uploads/certificates", "uploads", "uploads/inspection_images");
+        for (String cand : candidates) {
+            if (cand == null || cand.isBlank()) continue;
+            String leaf = new java.io.File(cand).getName();
+            if (leaf.isBlank()) continue;
+            for (String dir : dirs) {
+                try {
+                    java.io.File localF = new java.io.File(dir, leaf);
+                    if (localF.exists() && localF.isFile()) {
+                        log.info("Serving file from local storage: {}", localF.getAbsolutePath());
+                        return java.nio.file.Files.readAllBytes(localF.toPath());
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+        return null;
+    }
+
+    private byte[] tryDirectHttpDownload(String rawUrl) {
+        try {
+            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URI(rawUrl).toURL().openConnection();
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(15000);
+            if (conn.getResponseCode() == 200) {
+                try (java.io.InputStream in = conn.getInputStream()) {
+                    byte[] bytes = in.readAllBytes();
+                    if (bytes.length > 0) {
+                        String head = new String(bytes, 0, Math.min(bytes.length, 64), java.nio.charset.StandardCharsets.UTF_8);
+                        if (!head.contains("<Error>") && !head.contains("<?xml")) {
+                            log.info("Downloaded file directly from blob URL ({} bytes)", bytes.length);
+                            return bytes;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("Direct HTTP stream from '{}' failed: {}", rawUrl, e.getMessage());
+        }
+        return null;
     }
 
     /**

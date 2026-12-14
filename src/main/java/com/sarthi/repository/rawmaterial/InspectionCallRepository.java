@@ -30,6 +30,8 @@ public interface InspectionCallRepository extends JpaRepository<InspectionCall, 
 
     Optional<InspectionCall> findFirstByIcNumber(String icNumber);
 
+    Optional<InspectionCall> findFirstById(Long id);
+
     List<InspectionCall> findByIcNumberContaining(String icNumber);
 
     /**

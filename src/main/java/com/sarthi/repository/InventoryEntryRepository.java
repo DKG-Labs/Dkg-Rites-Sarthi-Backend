@@ -138,6 +138,12 @@ public interface InventoryEntryRepository extends JpaRepository<InventoryEntry, 
      */
     List<InventoryEntry> findByHeatNumberIn(List<String> heatNumbers);
 
+    List<InventoryEntry> findByTcNumberIn(List<String> tcNumbers);
+
+    List<InventoryEntry> findByHeatNumberInAndVendorCodeIn(List<String> heatNumbers, List<String> vendorCodes);
+
+    List<InventoryEntry> findByTcNumberInAndVendorCodeIn(List<String> tcNumbers, List<String> vendorCodes);
+
     /**
      * Find all inventory entries by TC number and vendor code
      * Used to retrieve the tc_file_path (Azure blob URL) for viewing
@@ -158,10 +164,23 @@ public interface InventoryEntryRepository extends JpaRepository<InventoryEntry, 
             "        JOIN rm_heat_quantities rhq ON rhq.rm_detail_id = rid.id " +
             "        WHERE ic.ic_number = :callNo OR ic.ic_number LIKE CONCAT('%', :callNo, '%') " +
             "        UNION " +
+            "        SELECT pid.heat_number " +
+            "        FROM inspection_calls ic " +
+            "        JOIN process_inspection_details pid ON pid.ic_id = ic.id " +
+            "        WHERE (ic.ic_number = :callNo OR ic.ic_number LIKE CONCAT('%', :callNo, '%')) " +
+            "          AND pid.heat_number IS NOT NULL AND TRIM(pid.heat_number) != '' " +
+            "        UNION " +
             "        SELECT prim.heat_number " +
             "        FROM inspection_calls ic " +
             "        JOIN process_rm_ic_mapping prim ON prim.process_ic_id = ic.id " +
             "        WHERE ic.ic_number = :callNo OR ic.ic_number LIKE CONCAT('%', :callNo, '%') " +
+            "        UNION " +
+            "        SELECT fild.heat_number " +
+            "        FROM inspection_calls ic " +
+            "        JOIN final_inspection_details fid ON fid.ic_id = ic.id " +
+            "        JOIN final_inspection_lot_details fild ON fild.final_detail_id = fid.id " +
+            "        WHERE (ic.ic_number = :callNo OR ic.ic_number LIKE CONCAT('%', :callNo, '%')) " +
+            "          AND fild.heat_number IS NOT NULL AND TRIM(fild.heat_number) != '' " +
             "        UNION " +
             "        SELECT fpim.heat_number " +
             "        FROM inspection_calls ic " +

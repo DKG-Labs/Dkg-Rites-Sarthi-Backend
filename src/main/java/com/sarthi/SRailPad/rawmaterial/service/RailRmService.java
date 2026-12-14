@@ -31,7 +31,16 @@ public class RailRmService {
     private final RailRmTransactionRepository repo;
 
     public List<RailRmTransaction> list(String txnType, String category, String vendorCode, String plantId, String status) {
-        return repo.findByDeletedFalseOrderByTxnDateDescIdDesc().stream()
+        String cat = blank(category) ? null : category.trim().toLowerCase();
+        List<RailRmTransaction> base;
+        if (blank(vendorCode)) {
+            base = cat == null ? repo.findByDeletedFalseOrderByTxnDateDescIdDesc()
+                    : repo.findByDeletedFalseAndMaterialCategoryOrderByTxnDateDescIdDesc(cat);
+        } else {
+            base = cat == null ? repo.findByDeletedFalseAndVendorCodeIgnoreCaseOrderByTxnDateDescIdDesc(vendorCode.trim())
+                    : repo.findByDeletedFalseAndVendorCodeIgnoreCaseAndMaterialCategoryOrderByTxnDateDescIdDesc(vendorCode.trim(), cat);
+        }
+        return base.stream()
                 .filter(t -> txnType == null || txnType.equalsIgnoreCase(t.getTxnType()))
                 .filter(t -> category == null || category.equalsIgnoreCase(t.getMaterialCategory()))
                 .filter(t -> blank(vendorCode) || vendorCode.equalsIgnoreCase(t.getVendorCode()))
