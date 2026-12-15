@@ -76,18 +76,7 @@ public class InspectionCallServiceImpl implements InspectionCallService {
         logger.info("IC Request: {}", icRequest);
         logger.info("RM Details: {}", rmRequest);
 
-        // Block vendor if chargeable cancellation payment is pending
-        if (icRequest.getVendorId() != null && !icRequest.getVendorId().isBlank()
-                && workflowService.isPlantBlockedForCallRaising(
-                        icRequest.getPlaceOfInspection(), icRequest.getVendorId())) {
-            throw new BusinessException(new ErrorDetails(
-                    AppConstant.INTER_SERVER_ERROR,
-                    AppConstant.ERROR_TYPE_CODE_INTERNAL,
-                    AppConstant.ERROR_TYPE_ERROR,
-                    "Call raising is blocked for Place of Inspection ("
-                    + icRequest.getPlaceOfInspection() + ") due to pending cancellation charges. "
-                    + "Please clear outstanding payment in Payment Details module."));
-        }
+        // Pending cancellation / rejection charges block only Final calls (FinalInspectionCallServiceImpl), not Raw Material calls
 
         if (ercCallDuplicateValidator != null) {
             ercCallDuplicateValidator.validateNoDuplicateActiveCall(icRequest);

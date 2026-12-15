@@ -153,8 +153,8 @@ public class RailInspectionCallServiceImpl implements RailInspectionCallService 
             }
         }
 
-        // Validate if plant is blocked due to pending cancellation charges
-        if (call.getPlantId() != null
+        // Pending cancellation / rejection charges block only Final (RPF) calls; Process (RPP) calls stay allowed
+        if (call.getPlantId() != null && !"PROCESS".equalsIgnoreCase(call.getCallType())
                 && railWorkflowService.isPlantBlockedForCallRaising(call.getPlantId(), call.getVendorCode())) {
             throw new BusinessException(new ErrorDetails(
                     AppConstant.INTER_SERVER_ERROR,

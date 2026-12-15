@@ -11,6 +11,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * Super Admin – "Cancel Last Transaction" of an ERC / Sleeper / Rail Pad call.
@@ -327,6 +328,45 @@ public class SuperAdminTxnService {
         out.put("status", status);
         out.put("removed", summary);
         return out;
+    }
+
+    // ───────────────────────────── call dropdown ─────────────────────────────
+
+    /** Call prefixes of each product's workflow table shown in the dropdown. */
+    private static final List<Object[]> CALL_SOURCES = List.of(
+            new Object[]{ERC_WF, List.of("ER%", "EP%", "EF%")},
+            new Object[]{SLEEPER_WF, List.of("SF-%")},
+            new Object[]{RAIL_WF, List.of("RPP-%", "RPF-%")});
+
+    /**
+     * Calls that have workflow steps (ER / EP / EF, SF, RPP / RPF), latest activity first.
+     * Optional search on the call number; paged for the scrolling dropdown.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> listCalls(String q, int page, int size) {
+        int s = Math.min(Math.max(size, 10), 100);
+        int pg = Math.max(page, 0);
+        String like = (q == null || q.isBlank()) ? null : "%" + q.trim().toUpperCase() + "%";
+        List<String> parts = new ArrayList<>();
+        List<Object> args = new ArrayList<>();
+        for (Object[] src : CALL_SOURCES) {
+            WfTable t = (WfTable) src[0];
+            List<String> prefixes = (List<String>) src[1];
+            // tables differ in collation: normalise so UNION / GROUP BY work
+            String col = "CONVERT(UPPER(" + t.req() + ") USING utf8mb4) COLLATE utf8mb4_unicode_ci";
+            String where = prefixes.stream().map(x -> "UPPER(" + t.req() + ") LIKE ?").collect(Collectors.joining(" OR ", "(", ")"));
+            args.addAll(prefixes);
+            if (like != null) { where += " AND UPPER(" + t.req() + ") LIKE ?"; args.add(like); }
+            parts.add("SELECT " + col + " AS callNo, MAX(" + t.createdDate() + ") AS lastAt, COUNT(*) AS steps FROM "
+                    + t.table() + " WHERE " + where + " GROUP BY " + col);
+        }
+        String union = String.join(" UNION ALL ", parts);
+        Long total = jdbc.queryForObject("SELECT COUNT(DISTINCT callNo) FROM (" + union + ") x", Long.class, args.toArray());
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(s); pageArgs.add(pg * s);
+        List<Map<String, Object>> items = jdbc.queryForList("SELECT callNo, MAX(lastAt) AS lastAt, SUM(steps) AS steps FROM ("
+                + union + ") x GROUP BY callNo ORDER BY MAX(lastAt) DESC, callNo LIMIT ? OFFSET ?", pageArgs.toArray());
+        return Map.of("items", items, "total", total == null ? 0 : total, "page", pg, "size", s);
     }
 
     // ───────────────────────────── history ─────────────────────────────
