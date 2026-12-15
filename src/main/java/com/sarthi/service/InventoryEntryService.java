@@ -129,6 +129,9 @@ public interface InventoryEntryService {
      */
     boolean isTcNumberTaken(String tcNumber, Long excludeId);
 
+    /** Checks a TC document (real PDF, max 5 MB), uploads it and returns its path; throws on any failure. */
+    String uploadTcDocument(String base64, String vendorCode, String tcNumber);
+
     /**
      * Get consumption history for an inventory entry
      */

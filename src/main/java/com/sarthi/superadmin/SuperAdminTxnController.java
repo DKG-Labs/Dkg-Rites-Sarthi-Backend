@@ -30,6 +30,14 @@ public class SuperAdminTxnController {
         return guarded(() -> service.listTransactions(callNo));
     }
 
+    /** Calls for the dropdown (ER/EP/EF, SF, RPP/RPF), latest activity first; optional search, paged. */
+    @GetMapping("/calls")
+    public ResponseEntity<Object> calls(@RequestParam(required = false) String q,
+                                        @RequestParam(defaultValue = "0") int page,
+                                        @RequestParam(defaultValue = "30") int size) {
+        return guarded(() -> service.listCalls(q, page, size));
+    }
+
     /** Delete the latest transaction of the call. Body: { "callNo": "...", "remarks": "..." } */
     @DeleteMapping("/{transitionId}")
     public ResponseEntity<Object> deleteLatest(@PathVariable long transitionId, @RequestBody Map<String, String> body) {

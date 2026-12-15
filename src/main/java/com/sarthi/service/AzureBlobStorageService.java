@@ -725,6 +725,23 @@ public class AzureBlobStorageService {
         return !trimmed.equals("sdfghjk") && trimmed.length() >= 25 && trimmed.contains("DefaultEndpointsProtocol=");
     }
 
+    /** True when the URL is https on one of the storage accounts configured for this server (local / UAT / prod). */
+    public boolean isOwnStorageUrl(String url) {
+        if (url == null || url.isBlank()) return false;
+        try {
+            java.net.URI uri = new java.net.URI(url.trim());
+            String host = uri.getHost();
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null
+                    || !host.toLowerCase().endsWith(".blob.core.windows.net")) {
+                return false;
+            }
+            String token = "accountname=" + host.substring(0, host.toLowerCase().indexOf(".blob.core.windows.net")).toLowerCase();
+            return resolveOrderedConnectionStrings(null).stream().anyMatch(c -> c.toLowerCase().contains(token));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private java.util.List<String> resolveOrderedConnectionStrings(String preferredAccount) {
         java.util.List<String> available = new java.util.ArrayList<>();
         for (String candidate : java.util.List.of(
@@ -1064,8 +1081,14 @@ public class AzureBlobStorageService {
                     new RuntimeException("Certificate not found for: " + callNumber)
             );
 
-            byte[] pdfBytes =
-                    downloadFile(storage.getFileName());
+            byte[] pdfBytes;
+            try {
+                pdfBytes = downloadFile(storage.getFileName());
+            } catch (Exception byName) {
+                // stored file name may not match the blob: read through the stored blob URL with the server key
+                if (storage.getBlobUrl() == null || storage.getBlobUrl().isBlank()) throw byName;
+                pdfBytes = downloadFile(storage.getBlobUrl().trim());
+            }
 
             return ResponseEntity.ok()
                     .header(

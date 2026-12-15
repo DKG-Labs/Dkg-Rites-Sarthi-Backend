@@ -700,6 +700,15 @@ public class CertificateStorageController {
                         }
                     }
                 }
+                // Read through the stored blob URL with the server's Azure key: the raw URL cannot be opened
+                // by the browser since public access on the storage account is off.
+                if (base64Data == null && storage.getBlobUrl() != null && !storage.getBlobUrl().trim().isEmpty()) {
+                    try {
+                        base64Data = azureBlobStorageService.downloadAsBase64(storage.getBlobUrl().trim());
+                    } catch (Exception urlEx) {
+                        log.warn("Download by blobUrl also failed for {}: {}", icNumber, urlEx.getMessage());
+                    }
+                }
                 if (base64Data == null) {
                     if (storage.getBlobUrl() != null && !storage.getBlobUrl().trim().isEmpty()) {
                         log.warn("Could not download base64 for {} ({}), but blobUrl exists: {}",

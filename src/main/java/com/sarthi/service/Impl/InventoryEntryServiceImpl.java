@@ -61,26 +61,9 @@ public class InventoryEntryServiceImpl implements InventoryEntryService {
             InventoryEntry entry = new InventoryEntry();
             mapRequestToEntity(requestDto, entry);
 
-            // Upload TC file if present
-            if (requestDto.getTcFileBase64() != null && !requestDto.getTcFileBase64().isEmpty()) {
-                try {
-                    String blobName = String.format("tc_%s_%s_%d.pdf",
-                            requestDto.getVendorCode(),
-                            requestDto.getTcNumber().replaceAll("[^a-zA-Z0-9_-]", "_"),
-                            System.currentTimeMillis());
-                    if (requestDto.getTcFileName() != null && !requestDto.getTcFileName().isEmpty()) {
-                        String ext = requestDto.getTcFileName().contains(".") ? requestDto.getTcFileName().substring(requestDto.getTcFileName().lastIndexOf(".")) : ".pdf";
-                        blobName = String.format("tc_%s_%s_%d%s",
-                                requestDto.getVendorCode(),
-                                requestDto.getTcNumber().replaceAll("[^a-zA-Z0-9_-]", "_"),
-                                System.currentTimeMillis(), ext);
-                    }
-                    String tcFilePath = azureBlobStorageService.uploadBase64File(requestDto.getTcFileBase64(), blobName);
-                    entry.setTcFilePath(tcFilePath);
-                } catch (Exception e) {
-                    logger.error("Error uploading TC file to Azure during single create: {}", e.getMessage());
-                }
-            }
+            // TC document is mandatory: a failed upload stops the save
+            if (isBlank(requestDto.getTcFileBase64())) throw tcFileError(TC_FILE_REQUIRED);
+            entry.setTcFilePath(uploadTcFile(requestDto.getTcFileBase64(), requestDto.getVendorCode(), requestDto.getTcNumber()));
 
             // Set default status
             entry.setStatus(InventoryEntry.InventoryStatus.FRESH_PO);
@@ -128,34 +111,12 @@ public class InventoryEntryServiceImpl implements InventoryEntryService {
             }
         }
 
-        String finalTcFilePath = tcFilePath;
+        // TC document is mandatory: a failed upload stops the save (no entries without their TC)
         String tcFileBase64 = bulkRequestDto.getTcFileBase64();
-        String tcFileName = bulkRequestDto.getTcFileName();
-
-        if (tcFileBase64 != null && !tcFileBase64.isEmpty()) {
-            try {
-                // Build a unique blob name: tc_{vendorCode}_{tcNumber}_{timestamp}.pdf
-                String blobName = String.format("tc_%s_%s_%d.pdf",
-                        bulkRequestDto.getVendorCode(),
-                        bulkRequestDto.getTcNumber().replaceAll("[^a-zA-Z0-9_-]", "_"),
-                        System.currentTimeMillis());
-                if (tcFileName != null && !tcFileName.isEmpty()) {
-                    // Use the original filename suffix if provided
-                    String ext = tcFileName.contains(".") ? tcFileName.substring(tcFileName.lastIndexOf(".")) : ".pdf";
-                    blobName = String.format("tc_%s_%s_%d%s",
-                            bulkRequestDto.getVendorCode(),
-                            bulkRequestDto.getTcNumber().replaceAll("[^a-zA-Z0-9_-]", "_"),
-                            System.currentTimeMillis(), ext);
-                }
-                finalTcFilePath = azureBlobStorageService.uploadBase64File(tcFileBase64, blobName);
-                logger.info("TC file uploaded to Azure. Blob name: {}, URL: {}", blobName, finalTcFilePath);
-            } catch (Exception e) {
-                logger.error("Error uploading TC file to Azure: {}", e.getMessage());
-                // Do not fail the entire request — inventory entries are still saved
-            }
-        }
-
-        final String effectivelyFinalTcFilePath = finalTcFilePath;
+        if (isBlank(tcFileBase64) && isBlank(tcFilePath)) throw tcFileError(TC_FILE_REQUIRED);
+        final String effectivelyFinalTcFilePath = isBlank(tcFileBase64)
+                ? tcFilePath
+                : uploadTcFile(tcFileBase64, bulkRequestDto.getVendorCode(), bulkRequestDto.getTcNumber());
 
         List<InventoryEntry> entriesToSave = bulkRequestDto.getHeatEntries().stream().map(heatDto -> {
             InventoryEntry entry = new InventoryEntry();
@@ -341,33 +302,38 @@ public class InventoryEntryServiceImpl implements InventoryEntryService {
                                     ". Only FRESH_PO entries can be modified."));
         }
 
+        // Other heats of the same TC (same vendor), found by the TC number before this edit
+        String oldTcNumber = existingEntry.getTcNumber();
+        List<InventoryEntry> siblingHeats = inventoryEntryRepository
+                .findByTcNumberAndVendorCode(oldTcNumber, existingEntry.getVendorCode()).stream()
+                .filter(e -> !e.getId().equals(id))
+                .collect(Collectors.toList());
+        boolean tcNumberChanged = oldTcNumber != null && requestDto.getTcNumber() != null
+                && !oldTcNumber.trim().equalsIgnoreCase(requestDto.getTcNumber().trim());
+        if (tcNumberChanged && siblingHeats.stream().anyMatch(e -> e.getStatus() != InventoryEntry.InventoryStatus.FRESH_PO)) {
+            throw new BusinessException(new ErrorDetails(AppConstant.ERROR_CODE_INVALID,
+                    AppConstant.ERROR_TYPE_CODE_VALIDATION, AppConstant.ERROR_TYPE_VALIDATION,
+                    "TC Number cannot be changed: another heat of this TC is already used in a call."));
+        }
+
         // Update entity with new data
         mapRequestToEntity(requestDto, existingEntry);
 
-        // Upload TC file if a new one is uploaded during edit
-        if (requestDto.getTcFileBase64() != null && !requestDto.getTcFileBase64().isEmpty()) {
-            try {
-                String blobName = String.format("tc_%s_%s_%d.pdf",
-                        requestDto.getVendorCode(),
-                        requestDto.getTcNumber().replaceAll("[^a-zA-Z0-9_-]", "_"),
-                        System.currentTimeMillis());
-                if (requestDto.getTcFileName() != null && !requestDto.getTcFileName().isEmpty()) {
-                    String ext = requestDto.getTcFileName().contains(".") ? requestDto.getTcFileName().substring(requestDto.getTcFileName().lastIndexOf(".")) : ".pdf";
-                    blobName = String.format("tc_%s_%s_%d%s",
-                            requestDto.getVendorCode(),
-                            requestDto.getTcNumber().replaceAll("[^a-zA-Z0-9_-]", "_"),
-                            System.currentTimeMillis(), ext);
-                }
-                String tcFilePath = azureBlobStorageService.uploadBase64File(requestDto.getTcFileBase64(), blobName);
-                existingEntry.setTcFilePath(tcFilePath);
-            } catch (Exception e) {
-                logger.error("Error uploading TC file to Azure during update: {}", e.getMessage());
-            }
+        // New TC document on edit replaces the old one; a failed upload stops the save
+        if (!isBlank(requestDto.getTcFileBase64())) {
+            existingEntry.setTcFilePath(uploadTcFile(requestDto.getTcFileBase64(), requestDto.getVendorCode(), requestDto.getTcNumber()));
+        } else if (isBlank(existingEntry.getTcFilePath())) {
+            throw tcFileError(TC_FILE_REQUIRED);
         }
 
-        // Save updated entry
+        // TC-level details are shared by every heat of the TC: copy them to the other heats
+        siblingHeats.forEach(s -> copyTcDetails(existingEntry, s));
+
+        // Save updated entry (and its sibling heats)
         InventoryEntry updatedEntry = inventoryEntryRepository.save(existingEntry);
-        logger.info("Inventory entry updated successfully with ID: {}", updatedEntry.getId());
+        if (!siblingHeats.isEmpty()) inventoryEntryRepository.saveAll(siblingHeats);
+        logger.info("Inventory entry updated successfully with ID: {} ({} other heats of the TC updated)",
+                updatedEntry.getId(), siblingHeats.size());
 
         return mapEntityToResponse(updatedEntry);
     }
@@ -618,6 +584,69 @@ public class InventoryEntryServiceImpl implements InventoryEntryService {
             }
         }
         return inventoryEntryRepository.existsByNormalizedTcNumber(tc);
+    }
+
+    private static final long TC_FILE_MAX_BYTES = 5L * 1024 * 1024;
+    private static final String TC_FILE_REQUIRED = "TC Document PDF is required.";
+
+    private static boolean isBlank(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+
+    private BusinessException tcFileError(String message) {
+        return new BusinessException(new ErrorDetails(AppConstant.ERROR_CODE_INVALID,
+                AppConstant.ERROR_TYPE_CODE_VALIDATION, AppConstant.ERROR_TYPE_VALIDATION, message));
+    }
+
+    /**
+     * Checks the TC document (real PDF, max 5 MB) and uploads it as tc_{vendor}_{tc}_{time}.pdf.
+     * The vendor's own file name / extension is never used. Any failure stops the save.
+     */
+    @Override
+    public String uploadTcDocument(String base64, String vendorCode, String tcNumber) {
+        if (isBlank(base64)) throw tcFileError(TC_FILE_REQUIRED);
+        return uploadTcFile(base64, vendorCode, tcNumber);
+    }
+
+    private String uploadTcFile(String base64, String vendorCode, String tcNumber) {
+        byte[] bytes;
+        try {
+            bytes = azureBlobStorageService.decodeBase64(base64.trim());
+        } catch (IllegalArgumentException e) {
+            throw tcFileError("TC Document could not be read. Please select the PDF again.");
+        }
+        if (bytes.length == 0) throw tcFileError(TC_FILE_REQUIRED);
+        if (bytes.length > TC_FILE_MAX_BYTES) throw tcFileError("TC Document is larger than 5 MB.");
+        if (bytes.length < 5 || bytes[0] != '%' || bytes[1] != 'P' || bytes[2] != 'D' || bytes[3] != 'F' || bytes[4] != '-') {
+            throw tcFileError("TC Document must be a PDF file.");
+        }
+        String blobName = String.format("tc_%s_%s_%d.pdf",
+                String.valueOf(vendorCode).replaceAll("[^a-zA-Z0-9_-]", "_"),
+                String.valueOf(tcNumber).trim().replaceAll("[^a-zA-Z0-9_-]", "_"),
+                System.currentTimeMillis());
+        String path;
+        try {
+            path = azureBlobStorageService.uploadBase64File(base64, blobName);
+        } catch (Exception e) {
+            logger.error("TC file upload failed for vendor {} TC {}: {}", vendorCode, tcNumber, e.getMessage());
+            throw tcFileError("TC Document upload failed. Please try again.");
+        }
+        if (isBlank(path)) throw tcFileError("TC Document upload failed. Please try again.");
+        return path;
+    }
+
+    /** TC-level fields (same for every heat of one TC); heat, quantity, sub-PO and invoice stay per heat. */
+    private void copyTcDetails(InventoryEntry from, InventoryEntry to) {
+        to.setTcNumber(from.getTcNumber());
+        to.setTcDate(from.getTcDate());
+        to.setTcFilePath(from.getTcFilePath());
+        to.setSupplierName(from.getSupplierName());
+        to.setUnitName(from.getUnitName());
+        to.setSupplierAddress(from.getSupplierAddress());
+        to.setRawMaterial(from.getRawMaterial());
+        to.setGradeSpecification(from.getGradeSpecification());
+        to.setLengthOfBars(from.getLengthOfBars());
+        to.setUnitOfMeasurement(from.getUnitOfMeasurement());
     }
 
     private BusinessException tcDuplicateException(String tcNumber) {
