@@ -34,8 +34,9 @@ public class SuperAdminTxnController {
     @GetMapping("/calls")
     public ResponseEntity<Object> calls(@RequestParam(required = false) String q,
                                         @RequestParam(defaultValue = "0") int page,
-                                        @RequestParam(defaultValue = "30") int size) {
-        return guarded(() -> service.listCalls(q, page, size));
+                                        @RequestParam(defaultValue = "30") int size,
+                                        @RequestParam(defaultValue = "false") boolean ibsOnly) {
+        return guarded(() -> service.listCalls(q, page, size, ibsOnly));
     }
 
     /** Delete the latest transaction of the call. Body: { "callNo": "...", "remarks": "..." } */

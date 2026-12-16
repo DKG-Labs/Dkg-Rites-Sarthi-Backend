@@ -307,16 +307,48 @@ public class CallMonitorService {
 
     // ------------------------------------------------------------------ loading
 
+    /**
+     * Rows served from memory. The full load runs ~25 table scans (all workflow history), so it is kept warm in the
+     * background (warmCache) and a stale copy is served while it rebuilds; only the very first call after a start
+     * (or after Refresh) waits for a load.
+     */
     private List<Map<String, Object>> allCalls() {
         List<Map<String, Object>> c = cache;
-        if (c != null && System.currentTimeMillis() - cacheAt < CACHE_MS) return c;
+        if (c != null) {
+            if (System.currentTimeMillis() - cacheAt >= CACHE_MS) rebuildAsync();
+            return c;
+        }
         synchronized (this) {
-            if (cache != null && System.currentTimeMillis() - cacheAt < CACHE_MS) return cache;
-            List<Map<String, Object>> fresh = load();
-            cache = Collections.unmodifiableList(fresh);
-            cacheAt = System.currentTimeMillis();
+            if (cache == null) rebuild();
             return cache;
         }
+    }
+
+    private final java.util.concurrent.atomic.AtomicBoolean rebuilding = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** Rebuilds the rows; concurrent callers wait on the lock instead of loading twice. */
+    private synchronized void rebuild() {
+        long t0 = System.currentTimeMillis();
+        List<Map<String, Object>> fresh = load();
+        cache = Collections.unmodifiableList(fresh);
+        cacheAt = System.currentTimeMillis();
+        log.info("Call monitor rows rebuilt: {} calls in {} ms", fresh.size(), cacheAt - t0);
+    }
+
+    private void rebuildAsync() {
+        if (!rebuilding.compareAndSet(false, true)) return;
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try { rebuild(); } catch (Exception e) { log.warn("Call monitor background rebuild failed: {}", e.getMessage()); }
+            finally { rebuilding.set(false); }
+        });
+    }
+
+    /** Keeps the rows warm so users never wait for the full load (first run shortly after start-up). */
+    @org.springframework.scheduling.annotation.Scheduled(initialDelay = 30_000, fixedDelay = CACHE_MS)
+    public void warmCache() {
+        if (!rebuilding.compareAndSet(false, true)) return;
+        try { rebuild(); } catch (Exception e) { log.warn("Call monitor warm-up failed: {}", e.getMessage()); }
+        finally { rebuilding.set(false); }
     }
 
     private List<Map<String, Object>> load() {
@@ -417,7 +449,9 @@ public class CallMonitorService {
         boolean cancelled = has(text, "CANCEL", "WITHDRAW", "DELETED");
         boolean rejected = has(text, "REJECT");
         boolean partial = has(text, "PARTIAL");
-        boolean ibs = fin != null || (wf != null && wf.sentToIbs);
+        // Sent to IBS = the workflow reached Send Call to IBS (or IBS already has bills / payments for it).
+        // A row in ibs_call_registration alone is not enough: IBS registers the call when it is raised (Call Registered).
+        boolean ibs = (wf != null && wf.sentToIbs) || (fin != null && (fin.billCount > 0 || fin.paymentCount > 0 || fin.paid.signum() > 0));
         boolean icDone = wf != null && wf.icIssued;
         boolean completed = wf != null && wf.completedAt != null || actualDate != null && icDone;
         boolean inInspection = wf != null && wf.started;
@@ -500,16 +534,20 @@ public class CallMonitorService {
             if (ie != null) w.ieUser = ie;
             if (has(t, "INITIATE_INSPECTION", "START_INSPECTION", "VERIFY_MATERIAL", "PAUSE", "RESUME", "ENTRY_INSPECTION", "INSPECTION_STARTED"))
                 w.started = true;
-            if (has(t, "INSPECTION_COMPLETE", "COMPLETE_INSPECTION", "SUBMIT_INSPECTION_RESULTS", "INSPECTION_COMPLETED")
+            // IC_ISSUE (Sleeper / Rail Pad): inspection done, IC sent for issue
+            if (has(t, "INSPECTION_COMPLETE", "COMPLETE_INSPECTION", "SUBMIT_INSPECTION_RESULTS", "INSPECTION_COMPLETED", "IC_ISSUE")
                     || act.equals("FINISH")) {
                 w.started = true;
                 if (w.completedAt == null) w.completedAt = at;
             }
-            if (has(t, "GENERATE_IC", "DSC_SIGN", "IC_ISSUED", "IC_GENERATED", "UPLOAD_SIGNED_IC")) {
+            // ERC: GENERATE_IC / DSC_SIGN_IC; Sleeper / Rail Pad: IC_GENERATION / DSC_SIGN_IC
+            if (has(t, "GENERATE_IC", "DSC_SIGN", "IC_ISSUED", "IC_GENERATED", "IC_GENERATION", "UPLOAD_SIGNED_IC")) {
                 w.icIssued = true;
                 if (w.completedAt == null) w.completedAt = at;
             }
-            if (has(t, "SEND_CALL_TO_IBS", "SENT_TO_IBS")) w.sentToIbs = true;
+            // Sleeper treats a CLOSED / CLOSE_CALL action as the same step as Send Call to IBS (exact action only)
+            if (has(t, "SEND_CALL_TO_IBS", "SENT_TO_IBS", "SEND CALL TO IBS") || act.equals("CLOSED") || act.equals("CLOSE_CALL"))
+                w.sentToIbs = true;
         }
         return map;
     }
