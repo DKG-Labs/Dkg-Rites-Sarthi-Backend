@@ -2072,6 +2072,14 @@ ORDER BY month
 
         COALESCE(
             (
+                SELECT NULLIF(TRIM(um_ie0.Region), '')
+                FROM workflow_transition wt_ie0
+                JOIN user_master um_ie0 ON um_ie0.userid = wt_ie0.assigned_to_user
+                WHERE wt_ie0.requestid = ic.ic_number AND um_ie0.Region IS NOT NULL AND TRIM(um_ie0.Region) <> ''
+                ORDER BY wt_ie0.workflowtransitionid DESC
+                LIMIT 1
+            ),
+            (
                 SELECT ifm.rio
                 FROM pincode_poi_mapping ppm
                 JOIN ie_fields_mapping ifm
@@ -2315,6 +2323,14 @@ ORDER BY month
              END)) AS cmName,
 
         COALESCE(
+            (
+                SELECT NULLIF(TRIM(um_ie0.Region), '')
+                FROM workflow_transition wt_ie0
+                JOIN user_master um_ie0 ON um_ie0.userid = wt_ie0.assigned_to_user
+                WHERE wt_ie0.requestid = ic.ic_number AND um_ie0.Region IS NOT NULL AND TRIM(um_ie0.Region) <> ''
+                ORDER BY wt_ie0.workflowtransitionid DESC
+                LIMIT 1
+            ),
             (
                 SELECT ifm.rio
                 FROM pincode_poi_mapping ppm

@@ -438,7 +438,7 @@ ORDER BY ph.po_no, CASE pu.uom WHEN 'Nos.' THEN 0 ELSE 1 END
                 WHEN lw.action IN ('CANCELLED', 'CANCEL') OR lw.status IN ('CANCELLED', 'CANCEL') THEN 'Completed (Cancelled)'
                 WHEN lw.action IN ('WITHDRAW', 'WITHDRAWN') OR lw.status IN ('WITHDRAW', 'WITHDRAWN') THEN 'Completed (Withdrawn)'
                 WHEN lw.action IN ('REJECTED', 'REJECT') OR lw.status IN ('REJECTED', 'REJECT') THEN 'Completed (Rejected)'
-                WHEN (lw.action = 'FINISH' AND lw.status = 'COMPLETED') OR lw.action IN ('GENERATE_IC', 'DSC_SIGN_IC')
+                WHEN (lw.action = 'FINISH' AND lw.status = 'COMPLETED') OR lw.action IN ('GENERATE_IC', 'IC_GENERATION', 'DSC_SIGN_IC')
                     THEN 'Pending for IC Issue'
                 WHEN lw.action IS NULL THEN NULL
                 ELSE 'Under Inspection'
@@ -476,11 +476,19 @@ ORDER BY ph.po_no, CASE pu.uom WHEN 'Nos.' THEN 0 ELSE 1 END
                    END
                  LIMIT 1)) AS ieName,
             asg.cm_names AS cmName,
-            (SELECT ifm.rio
-             FROM sleeper_pincode_poi_mapping sppm
-             JOIN ie_fields_mapping ifm ON ifm.pin_code COLLATE utf8mb4_unicode_ci = sppm.pin_code AND ifm.product = 'Sleeper'
-             WHERE CAST(sppm.vendor_code AS UNSIGNED) = sic.created_by
-             LIMIT 1) AS ritesRio,
+            COALESCE(
+                (SELECT NULLIF(TRIM(ieu.Region), '')
+                 FROM sleeper_workflow_transaction wa
+                 JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
+                 WHERE wa.request_id = sic.call_no COLLATE utf8mb4_0900_ai_ci
+                   AND wa.assigned_to_user IS NOT NULL
+                 ORDER BY wa.workflow_transition_id DESC
+                 LIMIT 1),
+                (SELECT ifm.rio
+                 FROM sleeper_pincode_poi_mapping sppm
+                 JOIN ie_fields_mapping ifm ON ifm.pin_code COLLATE utf8mb4_unicode_ci = sppm.pin_code AND ifm.product = 'Sleeper'
+                 WHERE CAST(sppm.vendor_code AS UNSIGNED) = sic.created_by
+                 LIMIT 1)) AS ritesRio,
         """ + SLEEPER_CM_STATUS + """
         FROM sleeper_inspection_call sic
         """ + SLEEPER_CM_LATEST_WF + """
@@ -525,11 +533,19 @@ ORDER BY ph.po_no, CASE pu.uom WHEN 'Nos.' THEN 0 ELSE 1 END
                    END
                  LIMIT 1)) AS ieName,
             asg.cm_names AS cmName,
-            (SELECT ifm.rio
-             FROM sleeper_pincode_poi_mapping sppm
-             JOIN ie_fields_mapping ifm ON ifm.pin_code COLLATE utf8mb4_unicode_ci = sppm.pin_code AND ifm.product = 'Sleeper'
-             WHERE sppm.vendor_code COLLATE utf8mb4_unicode_ci = sic.created_by
-             LIMIT 1) AS ritesRio,
+            COALESCE(
+                (SELECT NULLIF(TRIM(ieu.Region), '')
+                 FROM sleeper_workflow_transaction wa
+                 JOIN user_master ieu ON ieu.userid = wa.assigned_to_user
+                 WHERE wa.request_id = sic.call_no COLLATE utf8mb4_0900_ai_ci
+                   AND wa.assigned_to_user IS NOT NULL
+                 ORDER BY wa.workflow_transition_id DESC
+                 LIMIT 1),
+                (SELECT ifm.rio
+                 FROM sleeper_pincode_poi_mapping sppm
+                 JOIN ie_fields_mapping ifm ON ifm.pin_code COLLATE utf8mb4_unicode_ci = sppm.pin_code AND ifm.product = 'Sleeper'
+                 WHERE sppm.vendor_code COLLATE utf8mb4_unicode_ci = sic.created_by
+                 LIMIT 1)) AS ritesRio,
         """ + SLEEPER_CM_STATUS + """
         FROM sleeper_inspection_call sic
         """ + SLEEPER_CM_LATEST_WF + """

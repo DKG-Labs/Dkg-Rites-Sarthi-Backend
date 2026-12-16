@@ -25,6 +25,41 @@ public class VendorPoServiceImpl implements VendorPoService {
     @Autowired
     private PoHeaderRepository poHeaderRepository;
 
+    @Autowired
+    private com.sarthi.Sleeper.repository.RailwayMasterRepository railwayMasterRepository;
+
+    /** railway_master code -> short name (e.g. "06" -> "SR"), refreshed every 10 minutes. */
+    private volatile java.util.Map<String, String> rlyShortNameByCode = java.util.Map.of();
+    private volatile long rlyShortNameLoadedAt = 0L;
+
+    /** Railway short name for the PO prefix: railway_master first, then the PO's own short name, else the code. */
+    private String resolveRailwayShortName(String rlyCode, String poShortName) {
+        if (rlyCode != null && !rlyCode.isEmpty()) {
+            long now = System.currentTimeMillis();
+            if (now - rlyShortNameLoadedAt > 600_000L) {
+                try {
+                    java.util.Map<String, String> m = new java.util.HashMap<>();
+                    for (com.sarthi.Sleeper.dto.RlyProjection r : railwayMasterRepository.getUniqueRlyList()) {
+                        if (r.getRlyCd() != null && r.getRlyShortName() != null && !r.getRlyShortName().trim().isEmpty()) {
+                            String code = r.getRlyCd().trim();
+                            m.put(code, r.getRlyShortName().trim());
+                            m.put(code.replaceFirst("^0+(?=.)", ""), r.getRlyShortName().trim());
+                        }
+                    }
+                    rlyShortNameByCode = m;
+                    rlyShortNameLoadedAt = now;
+                } catch (Exception ignored) {
+                    // keep the last loaded map
+                }
+            }
+            String name = rlyShortNameByCode.get(rlyCode);
+            if (name == null) name = rlyShortNameByCode.get(rlyCode.replaceFirst("^0+(?=.)", ""));
+            if (name != null) return name;
+        }
+        if (poShortName != null && !poShortName.trim().isEmpty()) return poShortName.trim();
+        return rlyCode;
+    }
+
     /** Rail Pad material diversion: Final qty diverted away from a PO serial. */
     @Autowired
     private com.sarthi.SRailPad.diversion.repository.RailDiversionRequestRepository railDiversionRequestRepository;
@@ -322,12 +357,18 @@ public class VendorPoServiceImpl implements VendorPoService {
         }
 
         dto.setPoKey(poHeader.getPoKey());
-        String railwayPrefix = poHeader.getRlyCd();
+        String rlyCode = poHeader.getRlyCd() == null ? "" : poHeader.getRlyCd().trim();
+        String railwayPrefix = resolveRailwayShortName(rlyCode, poHeader.getRlyShortName());
         String rawPoNo = poHeader.getPoNo();
         if (railwayPrefix != null && !railwayPrefix.trim().isEmpty()
                 && rawPoNo != null && !rawPoNo.trim().isEmpty()) {
             String prefix = railwayPrefix.trim();
             String poNumber = rawPoNo.trim();
+            // PO numbers stored with the railway code prefix (e.g. "06-123") show the short name instead
+            if (!rlyCode.isEmpty() && !rlyCode.equalsIgnoreCase(prefix)
+                    && poNumber.toUpperCase().startsWith(rlyCode.toUpperCase() + "-")) {
+                poNumber = poNumber.substring(rlyCode.length() + 1);
+            }
             String upperPoNumber = poNumber.toUpperCase();
             dto.setPoNoWithPrefix(upperPoNumber.startsWith(prefix.toUpperCase() + "-")
                     ? poNumber

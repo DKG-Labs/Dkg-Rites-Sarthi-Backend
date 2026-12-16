@@ -54,6 +54,7 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
             CONCAT(ie.full_name, ' - ', ie.employee_code) AS ieName,
             CONCAT(cm.employee_code, ' - ', cm.full_name) AS cmName,
             COALESCE(
+                NULLIF(TRIM(ie.Region), ''),
                 NULLIF(TRIM(lw.rio), ''),
                 (SELECT NULLIF(TRIM(w_rio.rio), '')
                  FROM rail_workflow_transaction w_rio
@@ -71,7 +72,7 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
                 WHEN lw.action IN ('CANCELLED', 'CANCEL') OR lw.status IN ('CANCELLED', 'CANCEL') THEN 'Completed (Cancelled)'
                 WHEN lw.action IN ('WITHDRAW', 'WITHDRAWN') OR lw.status IN ('WITHDRAW', 'WITHDRAWN') THEN 'Completed (Withdrawn)'
                 WHEN lw.action IN ('REJECTED', 'REJECT') OR lw.status IN ('REJECTED', 'REJECT') THEN 'Completed (Rejected)'
-                WHEN (lw.action = 'FINISH' AND lw.status = 'COMPLETED') OR lw.action IN ('GENERATE_IC', 'DSC_SIGN_IC') THEN 'Pending for IC Issue'
+                WHEN (lw.action = 'FINISH' AND lw.status = 'COMPLETED') OR lw.action IN ('GENERATE_IC', 'IC_GENERATION', 'DSC_SIGN_IC') THEN 'Pending for IC Issue'
                 WHEN lw.action = 'RETURNED' THEN 'Returned'
                 ELSE 'Under Inspection'
             END AS status

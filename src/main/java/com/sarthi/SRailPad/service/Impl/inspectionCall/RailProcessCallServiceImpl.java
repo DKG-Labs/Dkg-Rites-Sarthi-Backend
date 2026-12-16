@@ -720,8 +720,12 @@ public class RailProcessCallServiceImpl implements RailProcessCallService {
                 .distinct()
                 .collect(java.util.stream.Collectors.toList());
 
-        // Build total offered quantity per batch/drawing key
+        // Build total offered quantity per batch/drawing(/production day) key
         java.util.Map<String, Integer> remainingOfferedMap = new java.util.HashMap<>();
+        java.util.Set<String> processDays = dto.getBatches().stream()
+                .map(ProcessInspectionSaveDto.ProcessBatchSaveDto::getProductionDate)
+                .filter(java.util.Objects::nonNull).map(Object::toString)
+                .collect(java.util.stream.Collectors.toSet());
         if (!batchNos.isEmpty()) {
             String processIc = callNo != null ? callNo.trim() : "";
             List<Object[]> summaryList = (excludeCallNo != null && !excludeCallNo.trim().isEmpty())
@@ -732,26 +736,14 @@ public class RailProcessCallServiceImpl implements RailProcessCallService {
                 String dNo = row[1] != null ? row[1].toString().trim() : "";
                 Long qtyLong = row[2] != null ? ((Number) row[2]).longValue() : 0L;
                 int sumQty = qtyLong.intValue();
+                // Batch numbers repeat across production days: pool per batch + drawing + day. A day no process batch
+                // has (old rows saved without / with a wrong date) goes to the undated pool, matched as before.
+                String day = row.length > 3 && row[3] != null ? row[3].toString() : "";
+                if (!processDays.contains(day)) day = "";
 
                 if (bNo != null && !bNo.isEmpty()) {
-                    String cleanExactD = dNo.trim().toUpperCase();
-                    String normD = normalizeDrawingNo(dNo);
-                    String normB = normalizeBatchKey(bNo);
-
-                    // Exact Drawing mappings
-                    if (!cleanExactD.isEmpty()) {
-                        remainingOfferedMap.put(bNo + "|" + cleanExactD, remainingOfferedMap.getOrDefault(bNo + "|" + cleanExactD, 0) + sumQty);
-                        if (!normB.isEmpty() && !normB.equals(bNo)) {
-                            remainingOfferedMap.put(normB + "|" + cleanExactD, remainingOfferedMap.getOrDefault(normB + "|" + cleanExactD, 0) + sumQty);
-                        }
-                    }
-
-                    // Normalized Drawing mappings
-                    if (!normD.isEmpty()) {
-                        remainingOfferedMap.put(bNo + "|" + normD, remainingOfferedMap.getOrDefault(bNo + "|" + normD, 0) + sumQty);
-                        if (!normB.isEmpty() && !normB.equals(bNo)) {
-                            remainingOfferedMap.put(normB + "|" + normD, remainingOfferedMap.getOrDefault(normB + "|" + normD, 0) + sumQty);
-                        }
+                    for (String k : offeredPoolKeys(bNo, dNo)) {
+                        remainingOfferedMap.merge(k + "@" + day, sumQty, Integer::sum);
                     }
                 }
             }
@@ -770,27 +762,20 @@ public class RailProcessCallServiceImpl implements RailProcessCallService {
                 netAccepted = maxAcc;
             }
 
-            String cleanExactD = dNo.trim().toUpperCase();
-            String normD = normalizeDrawingNo(dNo);
-            String normB = normalizeBatchKey(bNo);
-
-            // Determine matching key for available offered pool (strictly batch + drawing)
-            String matchedKey = null;
-            if (!normD.isEmpty() && remainingOfferedMap.containsKey(bNo + "|" + normD)) {
-                matchedKey = bNo + "|" + normD;
-            } else if (!cleanExactD.isEmpty() && remainingOfferedMap.containsKey(bNo + "|" + cleanExactD)) {
-                matchedKey = bNo + "|" + cleanExactD;
-            } else if (!normB.isEmpty() && !normD.isEmpty() && remainingOfferedMap.containsKey(normB + "|" + normD)) {
-                matchedKey = normB + "|" + normD;
-            } else if (!normB.isEmpty() && !cleanExactD.isEmpty() && remainingOfferedMap.containsKey(normB + "|" + cleanExactD)) {
-                matchedKey = normB + "|" + cleanExactD;
-            }
-
+            // Offered pool of this batch (strictly batch + drawing): its own production day first, then undated old rows
+            String day = b.getProductionDate() != null ? b.getProductionDate().toString() : "";
             int alreadyOfferedForThisBatch = 0;
-            if (matchedKey != null && remainingOfferedMap.containsKey(matchedKey)) {
+            for (String suffix : day.isEmpty() ? List.of("@") : List.of("@" + day, "@")) {
+                if (alreadyOfferedForThisBatch >= netAccepted) break;
+                String matchedKey = null;
+                for (String k : offeredPoolKeys(bNo, dNo)) {
+                    if (remainingOfferedMap.containsKey(k + suffix)) { matchedKey = k + suffix; break; }
+                }
+                if (matchedKey == null) continue;
                 int poolAvail = remainingOfferedMap.get(matchedKey);
-                alreadyOfferedForThisBatch = Math.min(netAccepted, poolAvail);
-                remainingOfferedMap.put(matchedKey, Math.max(0, poolAvail - alreadyOfferedForThisBatch));
+                int take = Math.min(netAccepted - alreadyOfferedForThisBatch, poolAvail);
+                alreadyOfferedForThisBatch += take;
+                remainingOfferedMap.put(matchedKey, Math.max(0, poolAvail - take));
             }
 
             b.setQtyAccepted(netAccepted);
@@ -818,6 +803,19 @@ public class RailProcessCallServiceImpl implements RailProcessCallService {
         }
         dto.setBatches(availableBatches);
         return dto;
+    }
+
+    /** Batch + drawing keys of an offered pool, most exact first (same match order as before). */
+    private List<String> offeredPoolKeys(String bNo, String dNo) {
+        String exactD = dNo == null ? "" : dNo.trim().toUpperCase();
+        String normD = normalizeDrawingNo(dNo);
+        String normB = normalizeBatchKey(bNo);
+        java.util.LinkedHashSet<String> keys = new java.util.LinkedHashSet<>();
+        if (!normD.isEmpty()) keys.add(bNo + "|" + normD);
+        if (!exactD.isEmpty()) keys.add(bNo + "|" + exactD);
+        if (!normB.isEmpty() && !normD.isEmpty()) keys.add(normB + "|" + normD);
+        if (!normB.isEmpty() && !exactD.isEmpty()) keys.add(normB + "|" + exactD);
+        return new ArrayList<>(keys);
     }
 
     private String normalizeBatchKey(String bNo) {

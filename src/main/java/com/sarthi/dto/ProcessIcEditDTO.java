@@ -30,6 +30,7 @@ public class ProcessIcEditDTO {
     private String chpClause;
     private String inspectionDate;
     private String manDays;
+    private String reference;
     private String callDate;
     private String dateOfCall;
     private String desiredDate;
