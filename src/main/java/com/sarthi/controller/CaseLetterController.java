@@ -25,6 +25,9 @@ public class CaseLetterController {
     @Autowired
     private CaseLetterService caseLetterService;
 
+    @Autowired
+    private com.sarthi.caseletter.LinkedCaseLetterService linkedCaseLetterService;
+
     /**
      * Serves the latest saved case letter with an ETag (doc id + save time). When the browser already holds
      * this version it gets a 304 with no body, and the blob is not even downloaded from Azure — so each device
@@ -150,6 +153,12 @@ public class CaseLetterController {
             log.warn("Error downloading Case Letter for {}: {}", callNo, e.getMessage());
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(null);
         }
+    }
+
+    @GetMapping("/linked/{callNo}")
+    @Operation(summary = "Case letters of the RM / Process calls this call was raised against")
+    public ResponseEntity<List<com.sarthi.caseletter.LinkedCaseLetterDto>> getLinkedCaseLetters(@PathVariable String callNo) {
+        return ResponseEntity.ok(linkedCaseLetterService.findLinked(callNo));
     }
 
     @GetMapping("/info/{callNo}")

@@ -257,6 +257,8 @@ public class RailInspectionCallServiceImpl implements RailInspectionCallService 
             }
         }
 
+        validateLotBatchTotals(call.getCallType(), call.getRailPadType(), call.getLots());
+
         // Material diversion: a DIVERTED call is raised on a diverted IC and must stay within its balance
         boolean divertedCall = "DIVERTED".equalsIgnoreCase(call.getCallNature());
         if (divertedCall) {
@@ -368,6 +370,26 @@ public class RailInspectionCallServiceImpl implements RailInspectionCallService 
         Page<RailInspectionCall> page = repository.findCompletedCallsForPlantNative(plantId, completedStatuses, pageable);
         page.forEach(this::enrichCallData);
         return page;
+    }
+
+    /**
+     * Final calls (non-NCRGRSP, where lot size and batch qty are both in Nos.): each lot's batches must add up to the
+     * lot size, so a lot is never saved with part of its batches missing (RPF-26121402 / RPF-26121602, 16-Dec-2026).
+     */
+    private void validateLotBatchTotals(String callType, String railPadType, List<RailInspectionLot> lots) {
+        if ("PROCESS".equalsIgnoreCase(callType) || lots == null) return;
+        if (railPadType != null && railPadType.toUpperCase().contains("NCRGRSP")) return;
+        for (RailInspectionLot lot : lots) {
+            if (lot.getLotSize() == null || lot.getBatches() == null || lot.getBatches().isEmpty()) continue;
+            int batchSum = lot.getBatches().stream()
+                    .mapToInt(b -> b.getQtyToUse() != null ? b.getQtyToUse() : (b.getQuantity() != null ? b.getQuantity() : 0))
+                    .sum();
+            if (batchSum != lot.getLotSize()) {
+                throw new BusinessException(new ErrorDetails(AppConstant.INVALID_INPUT, AppConstant.ERROR_TYPE_CODE_VALIDATION,
+                        AppConstant.ERROR_TYPE_VALIDATION, "Lot " + lot.getLotNo() + ": batch quantities add up to " + batchSum
+                        + " but lot size is " + lot.getLotSize() + ". Please re-select the batches for this lot."));
+            }
+        }
     }
 
     private void syncMissingWithdrawnCalls() {
@@ -1786,6 +1808,7 @@ public class RailInspectionCallServiceImpl implements RailInspectionCallService 
 
         // 5. Update Lots and Batches if provided in modification
         if (dto.getLots() != null && !dto.getLots().isEmpty()) {
+            validateLotBatchTotals(call.getCallType(), call.getRailPadType(), dto.getLots());
             if (call.getLots() != null) {
                 call.getLots().clear();
             } else {

@@ -33,7 +33,8 @@ public interface RailInspectionBatchRepository extends JpaRepository<RailInspect
     @Query("SELECT COALESCE(SUM(COALESCE(b.qtyToUse, b.quantity)), 0) FROM RailInspectionBatch b WHERE b.batchNo = :batchNo")
     Integer findTotalOfferedByBatchNo(@Param("batchNo") String batchNo);
 
-    @Query("SELECT b.batchNo, b.drawingNo, COALESCE(SUM(COALESCE(b.qtyToUse, b.quantity)), 0) " +
+    // [3] = production date: batch numbers repeat across days, so offered qty is tracked per batch + day
+    @Query("SELECT b.batchNo, b.drawingNo, COALESCE(SUM(COALESCE(b.qtyToUse, b.quantity)), 0), b.productionDate " +
            "FROM RailInspectionBatch b " +
            "JOIN b.lot l " +
            "JOIN l.inspectionCall c " +
@@ -47,13 +48,13 @@ public interface RailInspectionBatchRepository extends JpaRepository<RailInspect
            "AND (:processIcNo IS NULL OR :processIcNo = '' OR UPPER(c.processIcNo) LIKE CONCAT('%', UPPER(:processIcNo), '%') OR UPPER(REPLACE(COALESCE(c.processIcNo, ''), '-', '')) LIKE CONCAT('%', UPPER(REPLACE(:processIcNo, '-', '')), '%')) " +
            "AND (UPPER(COALESCE(c.status, '')) NOT IN ('WITHDRAW', 'WITHDRAWN', 'CANCEL', 'CANCELLED')) " +
            "AND (:excludeCallNo IS NULL OR :excludeCallNo = '' OR c.callNo != :excludeCallNo) " +
-           "GROUP BY b.batchNo, b.drawingNo")
+           "GROUP BY b.batchNo, b.drawingNo, b.productionDate")
     java.util.List<Object[]> findOfferedSummaryByBatchNosExcludingCall(
             @Param("batchNos") java.util.List<String> batchNos,
             @Param("processIcNo") String processIcNo,
             @Param("excludeCallNo") String excludeCallNo);
 
-    @Query("SELECT b.batchNo, b.drawingNo, COALESCE(SUM(COALESCE(b.qtyToUse, b.quantity)), 0) " +
+    @Query("SELECT b.batchNo, b.drawingNo, COALESCE(SUM(COALESCE(b.qtyToUse, b.quantity)), 0), b.productionDate " +
            "FROM RailInspectionBatch b " +
            "JOIN b.lot l " +
            "JOIN l.inspectionCall c " +
@@ -66,7 +67,7 @@ public interface RailInspectionBatchRepository extends JpaRepository<RailInspect
            ") " +
            "AND (:processIcNo IS NULL OR :processIcNo = '' OR UPPER(c.processIcNo) LIKE CONCAT('%', UPPER(:processIcNo), '%') OR UPPER(REPLACE(COALESCE(c.processIcNo, ''), '-', '')) LIKE CONCAT('%', UPPER(REPLACE(:processIcNo, '-', '')), '%')) " +
            "AND (UPPER(COALESCE(c.status, '')) NOT IN ('WITHDRAW', 'WITHDRAWN', 'CANCEL', 'CANCELLED')) " +
-           "GROUP BY b.batchNo, b.drawingNo")
+           "GROUP BY b.batchNo, b.drawingNo, b.productionDate")
     java.util.List<Object[]> findOfferedSummaryByBatchNos(
             @Param("batchNos") java.util.List<String> batchNos,
             @Param("processIcNo") String processIcNo);

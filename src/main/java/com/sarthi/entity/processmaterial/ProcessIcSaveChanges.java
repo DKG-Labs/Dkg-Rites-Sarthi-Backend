@@ -77,6 +77,9 @@ public class ProcessIcSaveChanges {
     @Column(name = "MAN_DAYS")
     private String manDays;
 
+    @Column(name = "REFERENCE_TEXT", length = 2000)
+    private String reference;
+
     @Column(name = "CALL_DATE")
     private String callDate;
 

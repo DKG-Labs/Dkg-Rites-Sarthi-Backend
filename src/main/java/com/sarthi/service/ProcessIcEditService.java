@@ -48,6 +48,7 @@ public class ProcessIcEditService {
         entity.setChpClause(dto.getChpClause());
         entity.setInspectionDate(dto.getInspectionDate());
         entity.setManDays(dto.getManDays());
+        if (dto.getReference() != null) entity.setReference(dto.getReference()); // older callers don't send it: keep saved text
         String effectiveCallDate = dto.getCallDate() != null ? dto.getCallDate() : dto.getDateOfCall();
         if (entity.getId() == null || entity.getCallDate() == null || entity.getCallDate().isBlank()) {
             entity.setCallDate(effectiveCallDate);
@@ -86,6 +87,7 @@ public class ProcessIcEditService {
                 .chpClause(entity.getChpClause())
                 .inspectionDate(entity.getInspectionDate())
                 .manDays(entity.getManDays())
+                .reference(entity.getReference())
                 .callDate(entity.getCallDate())
                 .dateOfCall(entity.getCallDate())
                 .desiredDate(entity.getDesiredDate())
