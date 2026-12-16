@@ -5836,9 +5836,10 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
             throw new RuntimeException("New employee code is required");
         }
 
-        // Resolve POI code if not supplied in DTO
-        if (poiCode == null || poiCode.isBlank()) {
-            poiCode = inspectionCallRepository.findPoiByCallNo(callNo);
+        // The call's own POI code wins: the UI may send a display name (place of inspection) instead of the code
+        String callPoi = (callNo == null || callNo.isBlank()) ? null : inspectionCallRepository.findPoiByCallNo(callNo);
+        if (callPoi != null && !callPoi.isBlank()) {
+            poiCode = callPoi.trim();
         }
 
         // 1. Look up new user by employeeCode or by userId fallback
