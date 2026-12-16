@@ -355,32 +355,63 @@ public class SuperAdminTxnService {
         int s = Math.min(Math.max(size, 10), 100);
         int pg = Math.max(page, 0);
         String like = (q == null || q.isBlank()) ? null : "%" + q.trim().toUpperCase() + "%";
-        List<String> parts = new ArrayList<>();
-        List<Object> args = new ArrayList<>();
+        // the full list is built once and kept for a minute; pages and scrolling are served from memory
+        List<Map<String, Object>> all = callListCached(like, ibsOnly);
+        int from = Math.min(pg * s, all.size());
+        int to = Math.min(from + s, all.size());
+        return Map.of("items", all.subList(from, to), "total", all.size(), "page", pg, "size", s);
+    }
+
+    private static final long CALL_LIST_TTL_MS = 60_000;
+    private final java.util.concurrent.ConcurrentHashMap<String, Object[]> callListCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private List<Map<String, Object>> callListCached(String like, boolean ibsOnly) {
+        String key = ibsOnly + "|" + (like == null ? "" : like);
+        Object[] hit = callListCache.get(key);
+        if (hit != null && System.currentTimeMillis() - (Long) hit[0] < CALL_LIST_TTL_MS) {
+            @SuppressWarnings("unchecked") List<Map<String, Object>> rows = (List<Map<String, Object>>) hit[1];
+            return rows;
+        }
+        if (callListCache.size() > 200) callListCache.clear();   // searches are short-lived; keep memory bounded
+        List<Map<String, Object>> rows = loadCallList(like, ibsOnly);
+        callListCache.put(key, new Object[]{System.currentTimeMillis(), rows});
+        return rows;
+    }
+
+    /**
+     * One query per product's workflow table, merged and sorted (latest activity first) in Java.
+     * ibsOnly: only calls that ever reached Send Call to IBS are looked at, and kept when that is still their latest step
+     * (latest = highest transition id). This avoids sorting the whole workflow history of every call.
+     */
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> loadCallList(String like, boolean ibsOnly) {
+        String ibsIn = SENT_TO_IBS.stream().map(st -> "'" + st + "'").collect(Collectors.joining(","));
+        List<Map<String, Object>> all = new ArrayList<>();
         for (Object[] src : CALL_SOURCES) {
             WfTable t = (WfTable) src[0];
             List<String> prefixes = (List<String>) src[1];
-            // tables differ in collation: normalise so UNION / GROUP BY work
-            String col = "CONVERT(UPPER(" + t.req() + ") USING utf8mb4) COLLATE utf8mb4_unicode_ci";
+            List<Object> args = new ArrayList<>();
             String where = prefixes.stream().map(x -> "UPPER(" + t.req() + ") LIKE ?").collect(Collectors.joining(" OR ", "(", ")"));
             args.addAll(prefixes);
             if (like != null) { where += " AND UPPER(" + t.req() + ") LIKE ?"; args.add(like); }
-            // latest step's status = first item of the statuses ordered newest first
-            String lastStatus = "SUBSTRING_INDEX(GROUP_CONCAT(UPPER(COALESCE(" + t.status() + ",'')) ORDER BY " + t.id()
-                    + " DESC SEPARATOR '|'), '|', 1)";
-            String having = ibsOnly
-                    ? " HAVING " + lastStatus + " IN (" + SENT_TO_IBS.stream().map(st -> "'" + st + "'").collect(Collectors.joining(",")) + ")"
-                    : "";
-            parts.add("SELECT " + col + " AS callNo, MAX(" + t.createdDate() + ") AS lastAt, COUNT(*) AS steps FROM "
-                    + t.table() + " WHERE " + where + " GROUP BY " + col + having);
+            String sql;
+            if (ibsOnly) {
+                sql = "SELECT UPPER(w." + t.req() + ") AS callNo, w." + t.createdDate() + " AS lastAt, m.steps AS steps "
+                        + "FROM " + t.table() + " w JOIN ("
+                        + "  SELECT a." + t.req() + " AS r, MAX(a." + t.id() + ") AS mid, COUNT(*) AS steps FROM " + t.table() + " a "
+                        + "  WHERE a." + t.req() + " IN (SELECT DISTINCT c." + t.req() + " FROM " + t.table() + " c "
+                        + "      WHERE UPPER(COALESCE(c." + t.status() + ",'')) IN (" + ibsIn + ") AND " + where.replace(t.req(), "c." + t.req()) + ")"
+                        + "  GROUP BY a." + t.req() + ") m ON w." + t.id() + " = m.mid "
+                        + "WHERE UPPER(COALESCE(w." + t.status() + ",'')) IN (" + ibsIn + ")";
+            } else {
+                sql = "SELECT UPPER(" + t.req() + ") AS callNo, MAX(" + t.createdDate() + ") AS lastAt, COUNT(*) AS steps FROM "
+                        + t.table() + " WHERE " + where + " GROUP BY UPPER(" + t.req() + ")";
+            }
+            all.addAll(jdbc.queryForList(sql, args.toArray()));
         }
-        String union = String.join(" UNION ALL ", parts);
-        Long total = jdbc.queryForObject("SELECT COUNT(DISTINCT callNo) FROM (" + union + ") x", Long.class, args.toArray());
-        List<Object> pageArgs = new ArrayList<>(args);
-        pageArgs.add(s); pageArgs.add(pg * s);
-        List<Map<String, Object>> items = jdbc.queryForList("SELECT callNo, MAX(lastAt) AS lastAt, SUM(steps) AS steps FROM ("
-                + union + ") x GROUP BY callNo ORDER BY MAX(lastAt) DESC, callNo LIMIT ? OFFSET ?", pageArgs.toArray());
-        return Map.of("items", items, "total", total == null ? 0 : total, "page", pg, "size", s);
+        all.sort(Comparator.comparing((Map<String, Object> r) -> r.get("lastAt") == null ? "" : String.valueOf(r.get("lastAt"))).reversed()
+                .thenComparing(r -> String.valueOf(r.get("callNo"))));
+        return Collections.unmodifiableList(all);
     }
 
     /** True when the call's latest workflow step has status Send Call to IBS. */
