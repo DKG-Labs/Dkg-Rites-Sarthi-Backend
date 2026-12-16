@@ -342,8 +342,16 @@ public class SuperAdminTxnService {
      * Calls that have workflow steps (ER / EP / EF, SF, RPP / RPF), latest activity first.
      * Optional search on the call number; paged for the scrolling dropdown.
      */
-    @SuppressWarnings("unchecked")
     public Map<String, Object> listCalls(String q, int page, int size) {
+        return listCalls(q, page, size, false);
+    }
+
+    /** Latest workflow statuses that mean the call has been sent to IBS. */
+    static final List<String> SENT_TO_IBS = List.of("SEND_CALL_TO_IBS", "SENT_TO_IBS");
+
+    /** ibsOnly: only calls whose latest workflow step has status Send Call to IBS. */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> listCalls(String q, int page, int size, boolean ibsOnly) {
         int s = Math.min(Math.max(size, 10), 100);
         int pg = Math.max(page, 0);
         String like = (q == null || q.isBlank()) ? null : "%" + q.trim().toUpperCase() + "%";
@@ -357,8 +365,14 @@ public class SuperAdminTxnService {
             String where = prefixes.stream().map(x -> "UPPER(" + t.req() + ") LIKE ?").collect(Collectors.joining(" OR ", "(", ")"));
             args.addAll(prefixes);
             if (like != null) { where += " AND UPPER(" + t.req() + ") LIKE ?"; args.add(like); }
+            // latest step's status = first item of the statuses ordered newest first
+            String lastStatus = "SUBSTRING_INDEX(GROUP_CONCAT(UPPER(COALESCE(" + t.status() + ",'')) ORDER BY " + t.id()
+                    + " DESC SEPARATOR '|'), '|', 1)";
+            String having = ibsOnly
+                    ? " HAVING " + lastStatus + " IN (" + SENT_TO_IBS.stream().map(st -> "'" + st + "'").collect(Collectors.joining(",")) + ")"
+                    : "";
             parts.add("SELECT " + col + " AS callNo, MAX(" + t.createdDate() + ") AS lastAt, COUNT(*) AS steps FROM "
-                    + t.table() + " WHERE " + where + " GROUP BY " + col);
+                    + t.table() + " WHERE " + where + " GROUP BY " + col + having);
         }
         String union = String.join(" UNION ALL ", parts);
         Long total = jdbc.queryForObject("SELECT COUNT(DISTINCT callNo) FROM (" + union + ") x", Long.class, args.toArray());
@@ -367,6 +381,15 @@ public class SuperAdminTxnService {
         List<Map<String, Object>> items = jdbc.queryForList("SELECT callNo, MAX(lastAt) AS lastAt, SUM(steps) AS steps FROM ("
                 + union + ") x GROUP BY callNo ORDER BY MAX(lastAt) DESC, callNo LIMIT ? OFFSET ?", pageArgs.toArray());
         return Map.of("items", items, "total", total == null ? 0 : total, "page", pg, "size", s);
+    }
+
+    /** True when the call's latest workflow step has status Send Call to IBS. */
+    public boolean isSentToIbs(String callNoRaw) {
+        String callNo = normCall(callNoRaw);
+        WfTable t = wf(productOf(callNo));
+        List<String> latest = jdbc.queryForList("SELECT UPPER(COALESCE(" + t.status() + ",'')) FROM " + t.table()
+                + " WHERE UPPER(" + t.req() + ") = ? ORDER BY " + t.id() + " DESC LIMIT 1", String.class, callNo);
+        return !latest.isEmpty() && SENT_TO_IBS.contains(latest.get(0));
     }
 
     // ───────────────────────────── history ─────────────────────────────

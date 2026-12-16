@@ -29,6 +29,7 @@ public class CaseLetterAdminService {
     private final CaseLetterService caseLetterService;
     private final CaseLetterDocumentRepository caseLetterRepo;
     private final JdbcTemplate jdbc;
+    private final com.sarthi.superadmin.SuperAdminTxnService superAdminTxnService;   // latest workflow status check
 
     private static final long MAX_FILE_BYTES = 20L * 1024 * 1024;
     private static final int MAX_FILES = 10;
@@ -72,6 +73,9 @@ public class CaseLetterAdminService {
         if (pdfs.isEmpty()) throw new IllegalArgumentException("Upload the case letter PDF.");
         if (pdfs.size() > MAX_FILES) throw new IllegalArgumentException("Upload at most " + MAX_FILES + " PDFs at a time.");
         for (MultipartFile f : pdfs) checkPdf(f);
+        if (!superAdminTxnService.isSentToIbs(callNo)) {
+            throw new IllegalArgumentException("Case letter can be updated only for calls with status Send Call to IBS.");
+        }
 
         // lock the call's case letter rows so two Super Admins cannot replace at the same time
         jdbc.queryForList("SELECT ID FROM case_letter_document WHERE CALL_NO = ? FOR UPDATE", callNo);
