@@ -54,6 +54,7 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
             CONCAT(ie.full_name, ' - ', ie.employee_code) AS ieName,
             CONCAT(cm.employee_code, ' - ', cm.full_name) AS cmName,
             COALESCE(
+                NULLIF(TRIM(ie.Region), ''),
                 NULLIF(TRIM(lw.rio), ''),
                 (SELECT NULLIF(TRIM(w_rio.rio), '')
                  FROM rail_workflow_transaction w_rio
