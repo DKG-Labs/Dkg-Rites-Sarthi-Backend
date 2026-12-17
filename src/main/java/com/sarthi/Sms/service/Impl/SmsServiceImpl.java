@@ -27,7 +27,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -162,6 +165,70 @@ public class SmsServiceImpl implements SmsService {
                 : dhs3r.countByDutyHeatRelationIdDutyId(sde.getDutyId());
     }
 
+    /** First editable shift date: today or yesterday (IST); older shifts are read-only. */
+    private static LocalDate editableFrom() {
+        return LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).minusDays(1);
+    }
+
+    private static boolean isShiftEditable(SmsDutyEntity sde) {
+        return sde.getDate() == null || !sde.getDate().isBefore(editableFrom());
+    }
+
+    private static void assertShiftEditable(SmsDutyEntity sde) {
+        if (!isShiftEditable(sde)) {
+            throw new SmsInvalidArgumentException(new SmsErrorDetails(
+                    AppConstant.ERROR_CODE_VALIDATION,
+                    AppConstant.ERROR_TYPE_CODE_VALIDATION,
+                    AppConstant.ERROR_TYPE_VALIDATION,
+                    "This shift is more than 1 day old and is read-only."));
+        }
+    }
+
+    /** Heats (of the list) worked by an IE other than this duty's IE – their filled fields are locked. */
+    private Set<String> heatsWorkedByOtherIe(SmsDutyEntity sde, Collection<String> heatNos) {
+        if (heatNos.isEmpty()) return Set.of();
+        return new HashSet<>(AppConstant.SMS_2.equalsIgnoreCase(sde.getSms())
+                ? dhs2r.findHeatsWorkedByOtherIe(heatNos, sde.getUserId())
+                : dhs3r.findHeatsWorkedByOtherIe(heatNos, sde.getUserId()));
+    }
+
+    /**
+     * Stages (index 1–5) this IE may not change: filled first by another IE. Heats saved before the
+     * stageN_filled_by columns have no owner: such a filled stage is locked if another IE worked the heat.
+     */
+    private static boolean[] lockedStages(SmsHeatStageData h, Integer userId, boolean workedByOtherIe) {
+        boolean[] locked = new boolean[SmsHeatStageData.STAGE_COUNT + 1];
+        for (int s = 1; s <= SmsHeatStageData.STAGE_COUNT; s++) {
+            Integer by = h.getStageFilledBy(s);
+            locked[s] = by != null ? !by.equals(userId) : workedByOtherIe && h.hasStageData(s);
+        }
+        return locked;
+    }
+
+    private static boolean[] stagesWithData(SmsHeatStageData h) {
+        boolean[] had = new boolean[SmsHeatStageData.STAGE_COUNT + 1];
+        for (int s = 1; s <= SmsHeatStageData.STAGE_COUNT; s++) had[s] = h.hasStageData(s);
+        return had;
+    }
+
+    /** A stage that was empty and now has data is owned by the IE who filled it. */
+    private static void claimNewStages(SmsHeatStageData h, boolean[] hadData, Integer userId) {
+        for (int s = 1; s <= SmsHeatStageData.STAGE_COUNT; s++) {
+            if (h.getStageFilledBy(s) == null && !hadData[s] && h.hasStageData(s)) h.setStageFilledBy(s, userId);
+        }
+    }
+
+    /** Locked stage keeps its saved value; otherwise the request value is taken. */
+    private static <T> T keepIfLocked(boolean locked, T current, T incoming) {
+        return locked ? current : incoming;
+    }
+
+    private static List<Integer> toStageList(boolean[] locked) {
+        List<Integer> stages = new ArrayList<>();
+        for (int s = 1; s < locked.length; s++) if (locked[s]) stages.add(s);
+        return stages;
+    }
+
     @Override
     public StartDutyResDto getOngoingDutyDtls(String ah) {
         Integer userId = SmsCommonUtils.getUserIdFromAuthHeader(ah);
@@ -203,9 +270,11 @@ public class SmsServiceImpl implements SmsService {
                                 "No duties found for the provided duty id.")));
 
         List<ShiftSummaryHeatDtlDto> hdl = new ArrayList<>();
+        // Shift dated today / yesterday (IST): all IEs' heats of that shift; older: only this IE's own heats
+        LocalDate recentFrom = editableFrom();
 
         if (sde.getSms().equalsIgnoreCase("SMS 2")) {
-            List<HeatDtlSms2Entity> hds2eList = hds2r.findShiftSummaryHeats(dutyId, sde.getSms(), sde.getOrganisation());
+            List<HeatDtlSms2Entity> hds2eList = hds2r.findShiftSummaryHeats(dutyId, sde.getSms(), sde.getOrganisation(), recentFrom);
             hdl = hds2eList.stream().map(record -> {
                 ShiftSummaryHeatDtlDto sshdd = new ShiftSummaryHeatDtlDto(record);
                 return sshdd;
@@ -213,7 +282,7 @@ public class SmsServiceImpl implements SmsService {
 
 
         } else {
-            List<HeatDtlSms3Entity> hds3eList = hds3r.findShiftSummaryHeats(dutyId, sde.getSms(), sde.getOrganisation());
+            List<HeatDtlSms3Entity> hds3eList = hds3r.findShiftSummaryHeats(dutyId, sde.getSms(), sde.getOrganisation(), recentFrom);
             hdl = hds3eList.stream().map(record -> {
                 ShiftSummaryHeatDtlDto sshdd = new ShiftSummaryHeatDtlDto(record);
                 return sshdd;
@@ -248,8 +317,13 @@ public class SmsServiceImpl implements SmsService {
         // return sshdd;
         // }).collect((Collectors.toList()));
 
+        Set<String> lockedHeats = heatsWorkedByOtherIe(sde,
+                hdl.stream().map(ShiftSummaryHeatDtlDto::getHeatNo).collect(Collectors.toList()));
+        hdl.forEach(h -> h.setFilledByOtherIe(lockedHeats.contains(h.getHeatNo())));
+
         // step 3: make a response and send
         ShiftSummaryResDto ssrd = new ShiftSummaryResDto();
+        ssrd.setEditable(isShiftEditable(sde));
         ssrd.setAmlcFunctioning(sde.isAmlcFunctioning());
         ssrd.setDutyId(sde.getDutyId());
         ssrd.setEmsFunctioning(sde.isEmsFunctioning());
@@ -290,6 +364,7 @@ public class SmsServiceImpl implements SmsService {
                                 AppConstant.ERROR_TYPE_CODE_RESOURCE,
                                 AppConstant.ERROR_TYPE_RESOURCE,
                                 "No duties found for the provided duty id.")));
+        assertShiftEditable(sde);
 
         sde.setEmsFunctioning(req.getEmsFunctioning());
         sde.setSlagDetectorFunctioning(req.getSlagDetectorFunctioning());
@@ -324,6 +399,7 @@ public class SmsServiceImpl implements SmsService {
                                 AppConstant.ERROR_TYPE_CODE_RESOURCE,
                                 AppConstant.ERROR_TYPE_RESOURCE,
                                 "Duty ID not present in the record.")));
+        assertShiftEditable(sde);
 
         if (sde.getSms().equalsIgnoreCase(AppConstant.SMS_2)) {
             Optional<HeatDtlSms2Entity> hds2eOpt = hds2r.findByHeatNo(req.getHeatNo());
@@ -348,6 +424,7 @@ public class SmsServiceImpl implements SmsService {
             hds2e.setTurnDownTemp(req.getTurnDownTemp());
             hds2e.setTurnDownTempWv(req.getTurnDownTempWv());
             hds2e.setHeatStage(SmsHeatStageEnum.CONVERTER.getDescription());
+            claimNewStages(hds2e, new boolean[SmsHeatStageData.STAGE_COUNT + 1], sde.getUserId());
             hds2e.setCreatedAt((LocalDateTime.now()));
 
             hds2r.save(hds2e);
@@ -376,6 +453,7 @@ public class SmsServiceImpl implements SmsService {
             hds3e.setTurnDownTemp(req.getTurnDownTemp());
             hds3e.setTurnDownTempWv(req.getTurnDownTempWv());
             hds3e.setHeatStage(SmsHeatStageEnum.CONVERTER.getDescription());
+            claimNewStages(hds3e, new boolean[SmsHeatStageData.STAGE_COUNT + 1], sde.getUserId());
             hds3e.setCreatedAt((LocalDateTime.now()));
 
             hds3r.save(hds3e);
@@ -420,6 +498,7 @@ public class SmsServiceImpl implements SmsService {
     public HeatDtlsResDto getHeatDtls(String heatNo, String dutyId) {
         ModelMapper modelMapper = new ModelMapper();
         HeatDtlsResDto hdrd = new HeatDtlsResDto();
+        SmsHeatStageData stageData = null;
 
         SmsDutyEntity sde = sdr.findByDutyId(dutyId)
                 .orElseThrow(() -> new SmsResourceNotFoundException(
@@ -437,6 +516,7 @@ public class SmsServiceImpl implements SmsService {
                                     "No heat detail found for the provided heat number in SMS 2. Add turn down temp and save the heat to start new heat in SMS 2.")));
 
             hdrd = modelMapper.map(hds2e, HeatDtlsResDto.class);
+            stageData = hds2e;
         } else if (sde.getSms().equalsIgnoreCase(AppConstant.SMS_3)) {
             HeatDtlSms3Entity hds3e = hds3r.findByHeatNo(heatNo)
                     .orElseThrow(() -> new SmsResourceNotFoundException(
@@ -446,8 +526,15 @@ public class SmsServiceImpl implements SmsService {
                                     "No heat detail found for the provided heat number in SMS 2. Add turn down temp and save the heat to start new heat in SMS 2.")));
 
             hdrd = modelMapper.map(hds3e, HeatDtlsResDto.class);
+            stageData = hds3e;
         }
 
+        boolean workedByOtherIe = !heatsWorkedByOtherIe(sde, List.of(heatNo)).isEmpty();
+        hdrd.setEditable(isShiftEditable(sde));
+        hdrd.setFilledByOtherIe(workedByOtherIe);
+        if (stageData != null) {
+            hdrd.setLockedStages(toStageList(lockedStages(stageData, sde.getUserId(), workedByOtherIe)));
+        }
         return hdrd;
 
         // HeatDtlEntity hde = hdr.findByHeatNo(heatNo)
@@ -508,6 +595,10 @@ public class SmsServiceImpl implements SmsService {
                                 AppConstant.ERROR_TYPE_RESOURCE,
                                 "No duties found for the provided duty id.")));
 
+        assertShiftEditable(sde);
+        // Stages filled by another IE keep their values; this IE fills only the remaining stages
+        boolean workedByOtherIe = !heatsWorkedByOtherIe(sde, List.of(req.getHeatNo())).isEmpty();
+
         // DIVERTED HEAT INFO - Allow editing diverted heats in same shift to change status
         // Users can edit diverted heats to make them non-diverted if needed
 
@@ -533,40 +624,43 @@ public class SmsServiceImpl implements SmsService {
             }
 
             String newHeatStage = getNewHeatStage(req, AppConstant.SMS_2);
+            boolean[] lock = lockedStages(hds2e, sde.getUserId(), workedByOtherIe);
+            boolean[] hadData = stagesWithData(hds2e);
 
             hds2e.setHeatStage(newHeatStage);
-            hds2e.setTurnDownTemp(req.getTurnDownTemp());
+            hds2e.setTurnDownTemp(keepIfLocked(lock[1], hds2e.getTurnDownTemp(), req.getTurnDownTemp()));
             hds2e.setOtherRemark(req.getOtherRemark());
-            hds2e.setDegassingVacuum(req.getDegassingVacuum());
-            hds2e.setDegassingDuration(req.getDegassingDuration());
-            hds2e.setCastingTemp(req.getCastingTemp());
-            hds2e.setCastingTemp2(req.getCastingTemp2());
-            hds2e.setCasterNo(req.getCasterNo());
-            hds2e.setSequenceNo(req.getSequenceNo());
-            hds2e.setHydris(req.getHydris());
-            hds2e.setIsProbeDipped(req.getIsProbeDipped());
-            hds2e.setIsHydrogenBw80And100(req.getIsHydrogenBw80And100());
-            hds2e.setNitrogen(req.getNitrogen());
-            hds2e.setOxygen(req.getOxygen());
-            hds2e.setSentToLadle(req.getSentToLadle());
-            hds2e.setNoOfPrimeBlooms(req.getNoOfPrimeBlooms());
-            hds2e.setPrimeBloomsLength(req.getPrimeBloomsLength());
-            hds2e.setPrimeBloomsTotalLength(req.getPrimeBloomsTotalLength());
-            hds2e.setWeightOfPrimeBlooms(req.getWeightOfPrimeBlooms());
-            hds2e.setNoOfCoBlooms(req.getNoOfCoBlooms());
-            hds2e.setCoBloomsLength(req.getCoBloomsLength());
-            hds2e.setCoBloomsTotalLength(req.getCoBloomsTotalLength());
-            hds2e.setWeightOfCoBlooms(req.getWeightOfCoBlooms());
-            hds2e.setNoOfRejectedBlooms(req.getNoOfRejectedBlooms());
-            hds2e.setRejectedBloomsLength(req.getRejectedBloomsLength());
-            hds2e.setRejectedBloomsTotalLength(req.getRejectedBloomsTotalLength());
-            hds2e.setWeightOfRejectedBlooms(req.getWeightOfRejectedBlooms());
-            hds2e.setTotalCastWt(req.getTotalCastWt());
+            hds2e.setDegassingVacuum(keepIfLocked(lock[2], hds2e.getDegassingVacuum(), req.getDegassingVacuum()));
+            hds2e.setDegassingDuration(keepIfLocked(lock[2], hds2e.getDegassingDuration(), req.getDegassingDuration()));
+            hds2e.setCastingTemp(keepIfLocked(lock[3], hds2e.getCastingTemp(), req.getCastingTemp()));
+            hds2e.setCastingTemp2(keepIfLocked(lock[3], hds2e.getCastingTemp2(), req.getCastingTemp2()));
+            hds2e.setCasterNo(keepIfLocked(lock[3], hds2e.getCasterNo(), req.getCasterNo()));
+            hds2e.setSequenceNo(keepIfLocked(lock[3], hds2e.getSequenceNo(), req.getSequenceNo()));
+            hds2e.setHydris(keepIfLocked(lock[3], hds2e.getHydris(), req.getHydris()));
+            hds2e.setIsProbeDipped(keepIfLocked(lock[3], hds2e.getIsProbeDipped(), req.getIsProbeDipped()));
+            hds2e.setIsHydrogenBw80And100(keepIfLocked(lock[3], hds2e.getIsHydrogenBw80And100(), req.getIsHydrogenBw80And100()));
+            hds2e.setNitrogen(keepIfLocked(lock[4], hds2e.getNitrogen(), req.getNitrogen()));
+            hds2e.setOxygen(keepIfLocked(lock[4], hds2e.getOxygen(), req.getOxygen()));
+            hds2e.setSentToLadle(keepIfLocked(lock[4], hds2e.getSentToLadle(), req.getSentToLadle()));
+            hds2e.setNoOfPrimeBlooms(keepIfLocked(lock[5], hds2e.getNoOfPrimeBlooms(), req.getNoOfPrimeBlooms()));
+            hds2e.setPrimeBloomsLength(keepIfLocked(lock[5], hds2e.getPrimeBloomsLength(), req.getPrimeBloomsLength()));
+            hds2e.setPrimeBloomsTotalLength(keepIfLocked(lock[5], hds2e.getPrimeBloomsTotalLength(), req.getPrimeBloomsTotalLength()));
+            hds2e.setWeightOfPrimeBlooms(keepIfLocked(lock[5], hds2e.getWeightOfPrimeBlooms(), req.getWeightOfPrimeBlooms()));
+            hds2e.setNoOfCoBlooms(keepIfLocked(lock[5], hds2e.getNoOfCoBlooms(), req.getNoOfCoBlooms()));
+            hds2e.setCoBloomsLength(keepIfLocked(lock[5], hds2e.getCoBloomsLength(), req.getCoBloomsLength()));
+            hds2e.setCoBloomsTotalLength(keepIfLocked(lock[5], hds2e.getCoBloomsTotalLength(), req.getCoBloomsTotalLength()));
+            hds2e.setWeightOfCoBlooms(keepIfLocked(lock[5], hds2e.getWeightOfCoBlooms(), req.getWeightOfCoBlooms()));
+            hds2e.setNoOfRejectedBlooms(keepIfLocked(lock[5], hds2e.getNoOfRejectedBlooms(), req.getNoOfRejectedBlooms()));
+            hds2e.setRejectedBloomsLength(keepIfLocked(lock[5], hds2e.getRejectedBloomsLength(), req.getRejectedBloomsLength()));
+            hds2e.setRejectedBloomsTotalLength(keepIfLocked(lock[5], hds2e.getRejectedBloomsTotalLength(), req.getRejectedBloomsTotalLength()));
+            hds2e.setWeightOfRejectedBlooms(keepIfLocked(lock[5], hds2e.getWeightOfRejectedBlooms(), req.getWeightOfRejectedBlooms()));
+            hds2e.setTotalCastWt(keepIfLocked(lock[5], hds2e.getTotalCastWt(), req.getTotalCastWt()));
             hds2e.setIsDiverted(req.getIsDiverted());
             hds2e.setHeatRemark(req.getHeatRemark());
-            hds2e.setTurnDownTempWv(req.getTurnDownTempWv());
-            hds2e.setDegassingVacuumWv(req.getDegassingVacuumWv());
-            hds2e.setDegassingDurationWv(req.getDegassingDurationWv());
+            hds2e.setTurnDownTempWv(keepIfLocked(lock[1], hds2e.getTurnDownTempWv(), req.getTurnDownTempWv()));
+            hds2e.setDegassingVacuumWv(keepIfLocked(lock[2], hds2e.getDegassingVacuumWv(), req.getDegassingVacuumWv()));
+            hds2e.setDegassingDurationWv(keepIfLocked(lock[2], hds2e.getDegassingDurationWv(), req.getDegassingDurationWv()));
+            claimNewStages(hds2e, hadData, sde.getUserId());
             hds2e.setUpdatedAt(LocalDateTime.now());
             // Set heatSurrenderStage for dutyHeatEntity, it will be the newHeatStage
             dhs2e.setHeatSurrenderStage(newHeatStage);
@@ -608,40 +702,43 @@ public class SmsServiceImpl implements SmsService {
             }
 
             String newHeatStage = getNewHeatStage(req, AppConstant.SMS_3);
+            boolean[] lock = lockedStages(hds3e, sde.getUserId(), workedByOtherIe);
+            boolean[] hadData = stagesWithData(hds3e);
 
             hds3e.setHeatStage(newHeatStage);
-            hds3e.setTurnDownTemp(req.getTurnDownTemp());
+            hds3e.setTurnDownTemp(keepIfLocked(lock[1], hds3e.getTurnDownTemp(), req.getTurnDownTemp()));
             hds3e.setOtherRemark(req.getOtherRemark());
-            hds3e.setDegassingVacuum(req.getDegassingVacuum());
-            hds3e.setDegassingDuration(req.getDegassingDuration());
-            hds3e.setCastingTemp(req.getCastingTemp());
-            hds3e.setCastingTemp2(req.getCastingTemp2());
-            hds3e.setCasterNo(req.getCasterNo());
-            hds3e.setSequenceNo(req.getSequenceNo());
-            hds3e.setHydris(req.getHydris());
-            hds3e.setIsProbeDipped(req.getIsProbeDipped());
-            hds3e.setIsHydrogenBw80And100(req.getIsHydrogenBw80And100());
-            hds3e.setNitrogen(req.getNitrogen());
-            hds3e.setOxygen(req.getOxygen());
-            hds3e.setSentToLadle(req.getSentToLadle());
-            hds3e.setNoOfPrimeBlooms(req.getNoOfPrimeBlooms());
-            hds3e.setPrimeBloomsLength(req.getPrimeBloomsLength());
-            hds3e.setPrimeBloomsTotalLength(req.getPrimeBloomsTotalLength());
-            hds3e.setWeightOfPrimeBlooms(req.getWeightOfPrimeBlooms());
-            hds3e.setNoOfCoBlooms(req.getNoOfCoBlooms());
-            hds3e.setCoBloomsLength(req.getCoBloomsLength());
-            hds3e.setCoBloomsTotalLength(req.getCoBloomsTotalLength());
-            hds3e.setWeightOfCoBlooms(req.getWeightOfCoBlooms());
-            hds3e.setNoOfRejectedBlooms(req.getNoOfRejectedBlooms());
-            hds3e.setRejectedBloomsLength(req.getRejectedBloomsLength());
-            hds3e.setRejectedBloomsTotalLength(req.getRejectedBloomsTotalLength());
-            hds3e.setWeightOfRejectedBlooms(req.getWeightOfRejectedBlooms());
-            hds3e.setTotalCastWt(req.getTotalCastWt());
+            hds3e.setDegassingVacuum(keepIfLocked(lock[2], hds3e.getDegassingVacuum(), req.getDegassingVacuum()));
+            hds3e.setDegassingDuration(keepIfLocked(lock[2], hds3e.getDegassingDuration(), req.getDegassingDuration()));
+            hds3e.setCastingTemp(keepIfLocked(lock[3], hds3e.getCastingTemp(), req.getCastingTemp()));
+            hds3e.setCastingTemp2(keepIfLocked(lock[3], hds3e.getCastingTemp2(), req.getCastingTemp2()));
+            hds3e.setCasterNo(keepIfLocked(lock[3], hds3e.getCasterNo(), req.getCasterNo()));
+            hds3e.setSequenceNo(keepIfLocked(lock[3], hds3e.getSequenceNo(), req.getSequenceNo()));
+            hds3e.setHydris(keepIfLocked(lock[3], hds3e.getHydris(), req.getHydris()));
+            hds3e.setIsProbeDipped(keepIfLocked(lock[3], hds3e.getIsProbeDipped(), req.getIsProbeDipped()));
+            hds3e.setIsHydrogenBw80And100(keepIfLocked(lock[3], hds3e.getIsHydrogenBw80And100(), req.getIsHydrogenBw80And100()));
+            hds3e.setNitrogen(keepIfLocked(lock[4], hds3e.getNitrogen(), req.getNitrogen()));
+            hds3e.setOxygen(keepIfLocked(lock[4], hds3e.getOxygen(), req.getOxygen()));
+            hds3e.setSentToLadle(keepIfLocked(lock[4], hds3e.getSentToLadle(), req.getSentToLadle()));
+            hds3e.setNoOfPrimeBlooms(keepIfLocked(lock[5], hds3e.getNoOfPrimeBlooms(), req.getNoOfPrimeBlooms()));
+            hds3e.setPrimeBloomsLength(keepIfLocked(lock[5], hds3e.getPrimeBloomsLength(), req.getPrimeBloomsLength()));
+            hds3e.setPrimeBloomsTotalLength(keepIfLocked(lock[5], hds3e.getPrimeBloomsTotalLength(), req.getPrimeBloomsTotalLength()));
+            hds3e.setWeightOfPrimeBlooms(keepIfLocked(lock[5], hds3e.getWeightOfPrimeBlooms(), req.getWeightOfPrimeBlooms()));
+            hds3e.setNoOfCoBlooms(keepIfLocked(lock[5], hds3e.getNoOfCoBlooms(), req.getNoOfCoBlooms()));
+            hds3e.setCoBloomsLength(keepIfLocked(lock[5], hds3e.getCoBloomsLength(), req.getCoBloomsLength()));
+            hds3e.setCoBloomsTotalLength(keepIfLocked(lock[5], hds3e.getCoBloomsTotalLength(), req.getCoBloomsTotalLength()));
+            hds3e.setWeightOfCoBlooms(keepIfLocked(lock[5], hds3e.getWeightOfCoBlooms(), req.getWeightOfCoBlooms()));
+            hds3e.setNoOfRejectedBlooms(keepIfLocked(lock[5], hds3e.getNoOfRejectedBlooms(), req.getNoOfRejectedBlooms()));
+            hds3e.setRejectedBloomsLength(keepIfLocked(lock[5], hds3e.getRejectedBloomsLength(), req.getRejectedBloomsLength()));
+            hds3e.setRejectedBloomsTotalLength(keepIfLocked(lock[5], hds3e.getRejectedBloomsTotalLength(), req.getRejectedBloomsTotalLength()));
+            hds3e.setWeightOfRejectedBlooms(keepIfLocked(lock[5], hds3e.getWeightOfRejectedBlooms(), req.getWeightOfRejectedBlooms()));
+            hds3e.setTotalCastWt(keepIfLocked(lock[5], hds3e.getTotalCastWt(), req.getTotalCastWt()));
             hds3e.setIsDiverted(req.getIsDiverted());
             hds3e.setHeatRemark(req.getHeatRemark());
-            hds3e.setTurnDownTempWv(req.getTurnDownTempWv());
-            hds3e.setDegassingVacuumWv(req.getDegassingVacuumWv());
-            hds3e.setDegassingDurationWv(req.getDegassingDurationWv());
+            hds3e.setTurnDownTempWv(keepIfLocked(lock[1], hds3e.getTurnDownTempWv(), req.getTurnDownTempWv()));
+            hds3e.setDegassingVacuumWv(keepIfLocked(lock[2], hds3e.getDegassingVacuumWv(), req.getDegassingVacuumWv()));
+            hds3e.setDegassingDurationWv(keepIfLocked(lock[2], hds3e.getDegassingDurationWv(), req.getDegassingDurationWv()));
+            claimNewStages(hds3e, hadData, sde.getUserId());
             hds3e.setUpdatedAt(LocalDateTime.now());
             // set heatSurrenderStage for dutyHeatEntity, it will be the newHeatStage
             dhs3e.setHeatSurrenderStage(newHeatStage);
@@ -901,6 +998,7 @@ public class SmsServiceImpl implements SmsService {
                                 AppConstant.ERROR_TYPE_CODE_RESOURCE,
                                 AppConstant.ERROR_TYPE_RESOURCE,
                                 "No duties found for the provided duty id.")));
+        assertShiftEditable(sde);
 
         if (sde.getSms().equalsIgnoreCase(AppConstant.SMS_2)) {
             System.out.println("CAST NUMBERL  " + req.getCastNo());
@@ -1296,12 +1394,20 @@ public class SmsServiceImpl implements SmsService {
         }
 
         String sms = req.getSms();
-        if (sms == null || sms.trim().isEmpty()) {
-            if (req.getDutyId() != null) {
-                Optional<SmsDutyEntity> sdeOpt = sdr.findByDutyId(req.getDutyId());
-                if (sdeOpt.isPresent()) {
-                    sms = sdeOpt.get().getSms();
-                }
+        Optional<SmsDutyEntity> sdeOpt = req.getDutyId() != null ? sdr.findByDutyId(req.getDutyId()) : Optional.empty();
+        if (sdeOpt.isPresent()) {
+            SmsDutyEntity sde = sdeOpt.get();
+            assertShiftEditable(sde);
+            // A heat another IE has worked on cannot be deleted from this shift
+            if (!heatsWorkedByOtherIe(sde, List.of(req.getHeatNo())).isEmpty()) {
+                throw new SmsInvalidArgumentException(new SmsErrorDetails(
+                        AppConstant.ERROR_CODE_VALIDATION,
+                        AppConstant.ERROR_TYPE_CODE_VALIDATION,
+                        AppConstant.ERROR_TYPE_VALIDATION,
+                        "This heat has data filled by another IE and cannot be deleted."));
+            }
+            if (sms == null || sms.trim().isEmpty()) {
+                sms = sde.getSms();
             }
         }
 
@@ -1442,54 +1548,51 @@ public class SmsServiceImpl implements SmsService {
 
     }
 
+    /**
+     * A heat may be used after SMS (Rolling, Testing, QCT, Visual Inspection) only when SMS is fully complete:
+     * heat_stage 'Complete' (SMS 2: stages 2–4 done; SMS 3: bloom details also done) and not diverted.
+     */
     @Override
     public void validateHeatBloomStage(String heatNo) {
-        System.out.println("DEBUG: Validating heat number: " + heatNo + " has completed Bloom Cutting stage in SMS2 and SMS3");
+        String stage = null;
+        boolean diverted = false;
+        String sms = null;
 
-        boolean isBloomStageCompleted = false;
-        String foundInSystem = "";
-
-        // Check SMS2
-        try {
-            Optional<HeatDtlSms2Entity> heatSms2Opt = hds2r.findByHeatNo(heatNo);
-            if (heatSms2Opt.isPresent() && "Bloom Cutting".equals(heatSms2Opt.get().getHeatStage())) {
-                isBloomStageCompleted = true;
-                foundInSystem = "SMS2";
-                System.out.println("DEBUG: Heat found in SMS2 with Bloom Cutting stage");
-            }
-        } catch (Exception e) {
-            System.out.println("DEBUG: Error checking SMS2: " + e.getMessage());
-        }
-
-        // Check SMS3 if not found in SMS2
-        if (!isBloomStageCompleted) {
-            try {
-                Optional<HeatDtlSms3Entity> heatSms3Opt = hds3r.findByHeatNo(heatNo);
-                if (heatSms3Opt.isPresent() && "Bloom Cutting".equals(heatSms3Opt.get().getHeatStage())) {
-                    isBloomStageCompleted = true;
-                    foundInSystem = "SMS3";
-                    System.out.println("DEBUG: Heat found in SMS3 with Bloom Cutting stage");
-                }
-            } catch (Exception e) {
-                System.out.println("DEBUG: Error checking SMS3: " + e.getMessage());
+        Optional<HeatDtlSms2Entity> sms2 = hds2r.findByHeatNo(heatNo);
+        if (sms2.isPresent()) {
+            stage = sms2.get().getHeatStage();
+            diverted = Boolean.TRUE.equals(sms2.get().getIsDiverted());
+            sms = AppConstant.SMS_2;
+        } else {
+            Optional<HeatDtlSms3Entity> sms3 = hds3r.findByHeatNo(heatNo);
+            if (sms3.isPresent()) {
+                stage = sms3.get().getHeatStage();
+                diverted = Boolean.TRUE.equals(sms3.get().getIsDiverted());
+                sms = AppConstant.SMS_3;
             }
         }
 
-        if (isBloomStageCompleted) {
-            System.out.println("DEBUG: Heat validation PASSED - Bloom Cutting stage confirmed in " + foundInSystem);
+        String complete = SmsHeatStageEnum.COMPLETE.getDescription();
+        if (sms != null && !diverted && complete.equalsIgnoreCase(stage)) {
             return;
         }
 
-        // Only reject if heat is not found in either SMS2 or SMS3 with Bloom Cutting stage
-        System.out.println("DEBUG: Heat validation FAILED - heat not found with Bloom Cutting stage in SMS2 or SMS3");
-        throw new SmsInvalidArgumentException(
-            new SmsErrorDetails(
+        String reason;
+        if (sms == null) {
+            reason = "is not declared in SMS.";
+        } else if (diverted || "Diverted".equalsIgnoreCase(stage)) {
+            reason = "is diverted in " + sms + ".";
+        } else if (SmsHeatStageEnum.BLOOM.getDescription().equalsIgnoreCase(stage)) {
+            reason = "has bloom details pending in " + sms + ". Please complete the bloom details in SMS first.";
+        } else {
+            reason = "is not complete in " + sms + " (current stage: " + (stage == null ? "-" : stage)
+                    + "). Please complete all SMS stages first.";
+        }
+        throw new SmsInvalidArgumentException(new SmsErrorDetails(
                 AppConstant.ERROR_CODE_VALIDATION,
                 AppConstant.ERROR_TYPE_CODE_VALIDATION,
                 AppConstant.ERROR_TYPE_VALIDATION,
-                "Heat number " + heatNo + " has not reached 'Bloom Cutting' stage in SMS. Please complete bloom stage before proceeding."
-            )
-        );
+                "Heat number " + heatNo + " " + reason));
     }
 
     /**

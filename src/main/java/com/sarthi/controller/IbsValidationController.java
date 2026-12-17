@@ -41,6 +41,14 @@ public class IbsValidationController {
         
         try {
             ResponseEntity<String> response = restTemplate.postForEntity(url, request, String.class);
+            // Only an explicit IBS approval is remembered; saves / IC generation require it
+            if (response.getStatusCode().is2xxSuccessful() && isIbsApproved(response.getBody())) {
+                bookSetGuard.recordVerified(
+                        payload.get("BK_NO") == null ? null : String.valueOf(payload.get("BK_NO")),
+                        payload.get("SET_NO") == null ? null : String.valueOf(payload.get("SET_NO")),
+                        ic == null ? null : String.valueOf(ic),
+                        payload.get("EMP_NO") == null ? null : String.valueOf(payload.get("EMP_NO")));
+            }
             return ResponseEntity.status(response.getStatusCode())
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(response.getBody());
@@ -48,6 +56,19 @@ public class IbsValidationController {
             return ResponseEntity.status(500)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body("{\"resultFlag\": 0, \"message\": \"Error connecting to RITES API: " + e.getMessage() + "\"}");
+        }
+    }
+
+    /** Same success test the IC screens use: resultFlag 1, status SUCCESS or valid true. Unreadable body = not approved. */
+    private static boolean isIbsApproved(String body) {
+        if (body == null || body.isBlank()) return false;
+        try {
+            var node = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body);
+            return node.path("resultFlag").asInt(0) == 1
+                    || "SUCCESS".equalsIgnoreCase(node.path("status").asText(""))
+                    || node.path("valid").asBoolean(false);
+        } catch (Exception e) {
+            return false;
         }
     }
 }

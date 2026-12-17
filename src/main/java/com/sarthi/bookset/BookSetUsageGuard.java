@@ -20,7 +20,36 @@ import java.util.Optional;
 public class BookSetUsageGuard {
 
     private final IcBookSetUsageRepository repository;
+    private final IcBookSetVerificationRepository verificationRepository;
     private final com.sarthi.repository.UserMasterRepository userMasterRepository;
+
+    /** IBS accepted this pair: remember it so saves / IC generation can require it. */
+    @Transactional
+    public void recordVerified(String bookNo, String setNo, String icNumber, String empNo) {
+        String book = norm(bookNo), set = norm(setNo);
+        if (book == null || set == null) return;
+        IcBookSetVerification v = verificationRepository.findByBookNoAndSetNo(book, set)
+                .orElseGet(IcBookSetVerification::new);
+        v.setBookNo(book);
+        v.setSetNo(set);
+        v.setIcNumber(icNumber == null ? null : icNumber.trim());
+        v.setEmpNo(empNo);
+        v.setVerifiedAt(LocalDateTime.now());
+        verificationRepository.save(v);
+    }
+
+    /** Throws BookSetNotVerifiedException unless this pair passed IBS "Verify Book & Set". */
+    @Transactional(readOnly = true)
+    public void requireVerified(String bookNo, String setNo) {
+        String book = norm(bookNo), set = norm(setNo);
+        if (book == null || set == null) {
+            throw new BookSetNotVerifiedException("Book No. and Set No. are required.");
+        }
+        if (!verificationRepository.existsByBookNoAndSetNo(book, set)) {
+            throw new BookSetNotVerifiedException("Book No. " + book + " / Set No. " + set
+                    + " is not verified. Please click \"Verify Book & Set No.\" first.");
+        }
+    }
 
     /** The IC that already holds this pair, if it is a different IC. Empty when free or held by this same IC. */
     @Transactional(readOnly = true)

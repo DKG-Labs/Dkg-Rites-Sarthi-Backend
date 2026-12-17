@@ -18,4 +18,6 @@ public class ShiftSummaryResDto {
     private String makeOfCastingPowder;
     private String makeOfHydrisProbe;
     private String dutyId;
+    /** False when the shift is 2+ days old (IST): the whole shift is read-only. */
+    private boolean editable = true;
 }

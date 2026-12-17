@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 @Entity
 @Data
 @Table(name="heat_detail_sms2")
-public class HeatDtlSms2Entity {
+public class HeatDtlSms2Entity implements SmsHeatStageData {
     @Id
     @Column(name = "heat_number", nullable = false, length = 50)
     private String heatNo;
@@ -121,4 +121,20 @@ public class HeatDtlSms2Entity {
 
     @Column(name="other_remark", length = 50)
     private String otherRemark;
+
+    // IE (user id) who first filled each stage – see SmsHeatStageData
+    @Column(name = "stage1_filled_by")
+    private Integer stage1FilledBy;
+
+    @Column(name = "stage2_filled_by")
+    private Integer stage2FilledBy;
+
+    @Column(name = "stage3_filled_by")
+    private Integer stage3FilledBy;
+
+    @Column(name = "stage4_filled_by")
+    private Integer stage4FilledBy;
+
+    @Column(name = "stage5_filled_by")
+    private Integer stage5FilledBy;
 }

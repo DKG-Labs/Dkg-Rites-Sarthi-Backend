@@ -414,7 +414,7 @@ public class QctServiceImpl implements QctService {
         // Ensure the provided duty ID exists in qct_duty table
         ensureQctDutyExists(req.getDutyId());
 
-        // Validate that heat number has reached "Bloom Cutting" stage in SMS
+        // Validate that heat number is fully complete in SMS (not diverted)
         ss.validateHeatBloomStage(req.getHeatNo());
         com.sarthi.Sms.util.RailMillDutyRules.validateOrganisation(req.getOrganisation());
 
@@ -464,7 +464,7 @@ public class QctServiceImpl implements QctService {
     @Transactional
     @Override
     public void updateTestSample(QctNewTestSampleDto req) {
-        // Validate that heat number has reached "Bloom Cutting" stage in SMS
+        // Validate that heat number is fully complete in SMS (not diverted)
         ss.validateHeatBloomStage(req.getHeatNo());
 
         QctMasterEntity qme = qmr.findById(req.getQctId()).orElseThrow(() -> new SmsInvalidArgumentException(new SmsErrorDetails(

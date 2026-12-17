@@ -321,7 +321,7 @@ public class RollingServiceImpl implements RollingService {
     @Transactional
     public void saveControlHeat(ControlHeatReqDto req) {
 
-        // Validate that heat number has reached "Bloom Cutting" stage in SMS
+        // Validate that heat number is fully complete in SMS (not diverted)
         validateHeatBloomStage(req.getHeatNo());
 
 
@@ -426,7 +426,7 @@ public class RollingServiceImpl implements RollingService {
                                 "Bloom yard verification already completed for heat no. " + heatNo + " in this duty. Same heat can be used in different duties."));
         }
 
-        // Validate that heat number has reached "Bloom Cutting" stage in SMS
+        // Validate that heat number is fully complete in SMS (not diverted)
         validateHeatBloomStage(heatNo);
 
 
@@ -447,7 +447,7 @@ public class RollingServiceImpl implements RollingService {
         String heatNo = req.getHeatNo();
         heatNo = String.format("%06d", Integer.parseInt(heatNo));
 
-        // Validate that heat number has reached "Bloom Cutting" stage in SMS
+        // Validate that heat number is fully complete in SMS (not diverted)
         validateHeatBloomStage(heatNo);
 
         Optional<VerificationChargingEntity> vceOpt = vcr.findById(heatNo);
@@ -512,7 +512,7 @@ public class RollingServiceImpl implements RollingService {
         FinishingVerificationStraignteningMachineEntity fvsme = new FinishingVerificationStraignteningMachineEntity();
 
         for (HotStampingDto subReq : req.getHotStampingList()) {
-            // Validate that heat number has reached "Bloom Cutting" stage in SMS
+            // Validate that heat number is fully complete in SMS (not diverted)
             validateHeatBloomStage(subReq.getHeatNo());
             FinishingVerificationHotStampingEntity fvhse = new FinishingVerificationHotStampingEntity();
             fvhse.setBrand(subReq.getBranding());
@@ -522,7 +522,7 @@ public class RollingServiceImpl implements RollingService {
         }
 
         for (PreCamberingDto subReq : req.getPreCamberingList()) {
-            // Validate that heat number has reached "Bloom Cutting" stage in SMS
+            // Validate that heat number is fully complete in SMS (not diverted)
             validateHeatBloomStage(subReq.getHeatNo());
             FinishingVerificationPreCamberingEntity fvpce = new FinishingVerificationPreCamberingEntity();
             fvpce.setDutyId(req.getDutyId());
@@ -663,7 +663,7 @@ public class RollingServiceImpl implements RollingService {
     @Transactional
     public void saveAcceptanceTestSample(TestSampleAcptDto req) {
 
-        // Validate that heat number has reached "Bloom Cutting" stage in SMS
+        // Validate that heat number is fully complete in SMS (not diverted)
         validateHeatBloomStage(req.getHeatNo());
 
         // check if sample id ( rail id ) is present in HT Sequence
@@ -1657,7 +1657,7 @@ public class RollingServiceImpl implements RollingService {
     @Override
     @Transactional
     public void updateTestSample(TestSampleAcptDto req) {
-        // Validate that heat number has reached "Bloom Cutting" stage in SMS
+        // Validate that heat number is fully complete in SMS (not diverted)
         validateHeatBloomStage(req.getHeatNo());
 
         // Find existing test sample by heat number
@@ -1745,63 +1745,13 @@ public class RollingServiceImpl implements RollingService {
 
     @Override
     public void validateHeatForTesting(String heatNumber) {
-        // Validate that heat number has reached "Bloom Cutting" stage in SMS
+        // Validate that heat number is fully complete in SMS (not diverted)
         validateHeatBloomStage(heatNumber);
     }
 
-    /**
-     * Validates that the heat number has reached "Bloom Cutting" stage in SMS
-     * Checks SMS2 and SMS3 systems only (as per system architecture)
-     */
+    /** Heat must be fully complete in SMS (same rule as SmsService.validateHeatBloomStage). */
     private void validateHeatBloomStage(String heatNumber) {
-        System.out.println("DEBUG: Validating heat number: " + heatNumber + " in SMS2 and SMS3");
-
-        boolean isBloomStageCompleted = false;
-        String foundInSystem = "";
-
-        // Check SMS2
-        try {
-            Optional<com.sarthi.Sms.entity.sms.HeatDtlSms2Entity> heatSms2Opt =
-                hds2r.findByHeatNo(heatNumber);
-            if (heatSms2Opt.isPresent() && "Bloom Cutting".equals(heatSms2Opt.get().getHeatStage())) {
-                isBloomStageCompleted = true;
-                foundInSystem = "SMS2";
-                System.out.println("DEBUG: Heat found in SMS2 with Bloom Cutting stage");
-            }
-        } catch (Exception e) {
-            System.out.println("DEBUG: Error checking SMS2: " + e.getMessage());
-        }
-
-        // Check SMS3 if not found in SMS2
-        if (!isBloomStageCompleted) {
-            try {
-                Optional<com.sarthi.Sms.entity.sms.HeatDtlSms3Entity> heatSms3Opt =
-                    hds3r.findByHeatNo(heatNumber);
-                if (heatSms3Opt.isPresent() && "Bloom Cutting".equals(heatSms3Opt.get().getHeatStage())) {
-                    isBloomStageCompleted = true;
-                    foundInSystem = "SMS3";
-                    System.out.println("DEBUG: Heat found in SMS3 with Bloom Cutting stage");
-                }
-            } catch (Exception e) {
-                System.out.println("DEBUG: Error checking SMS3: " + e.getMessage());
-            }
-        }
-
-        if (isBloomStageCompleted) {
-            System.out.println("DEBUG: Heat validation PASSED - Bloom Cutting stage confirmed in " + foundInSystem);
-            return;
-        }
-
-        // Only reject if heat is not found in either SMS2 or SMS3 with Bloom Cutting stage
-        System.out.println("DEBUG: Heat validation FAILED - heat not found with Bloom Cutting stage in SMS2 or SMS3");
-        throw new SmsInvalidArgumentException(
-            new SmsErrorDetails(
-                RailMillAppConstant.ERROR_CODE_VALIDATION,
-                RailMillAppConstant.ERROR_TYPE_CODE_VALIDATION,
-                RailMillAppConstant.ERROR_TYPE_VALIDATION,
-                "Heat number " + heatNumber + " has not reached 'Bloom Cutting' stage in SMS. Please complete bloom stage before creating test samples."
-            )
-        );
+        smsService.validateHeatBloomStage(heatNumber);
     }
 
 
@@ -1858,7 +1808,7 @@ public class RollingServiceImpl implements RollingService {
     @Override
     @Transactional
     public void saveRetestSample(SaveRetestSampleReqDto req) {
-        // Validate that heat number has reached "Bloom Cutting" stage in SMS
+        // Validate that heat number is fully complete in SMS (not diverted)
         validateHeatBloomStage(req.getHeatNumber());
 
         // Check HT sequence validation only for specific rail grades
