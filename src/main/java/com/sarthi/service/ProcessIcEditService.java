@@ -49,6 +49,7 @@ public class ProcessIcEditService {
         entity.setInspectionDate(dto.getInspectionDate());
         entity.setManDays(dto.getManDays());
         if (dto.getReference() != null) entity.setReference(dto.getReference()); // older callers don't send it: keep saved text
+        if (dto.getConsigneeManufacturer() != null) entity.setConsigneeManufacturer(dto.getConsigneeManufacturer());
         String effectiveCallDate = dto.getCallDate() != null ? dto.getCallDate() : dto.getDateOfCall();
         if (entity.getId() == null || entity.getCallDate() == null || entity.getCallDate().isBlank()) {
             entity.setCallDate(effectiveCallDate);
@@ -88,6 +89,7 @@ public class ProcessIcEditService {
                 .inspectionDate(entity.getInspectionDate())
                 .manDays(entity.getManDays())
                 .reference(entity.getReference())
+                .consigneeManufacturer(entity.getConsigneeManufacturer())
                 .callDate(entity.getCallDate())
                 .dateOfCall(entity.getCallDate())
                 .desiredDate(entity.getDesiredDate())

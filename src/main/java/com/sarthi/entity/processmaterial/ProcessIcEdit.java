@@ -76,6 +76,9 @@ public class ProcessIcEdit {
     @Column(name = "REFERENCE_TEXT", length = 2000)
     private String reference;
 
+    @Column(name = "CONSIGNEE_MANUFACTURER", length = 1000)
+    private String consigneeManufacturer;
+
     @Column(name = "CALL_DATE")
     private String callDate;
 

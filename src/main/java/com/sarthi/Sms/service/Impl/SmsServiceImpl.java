@@ -832,13 +832,14 @@ public class SmsServiceImpl implements SmsService {
 
             // }
 
-            if (!SmsHeatStageEnum.BLOOM.getDescription().equalsIgnoreCase(hds2e.getHeatStage())) {
+            // Bloom Inspection only for heats completed in the Heat Summary
+            if (!SmsHeatStageEnum.COMPLETE.getDescription().equalsIgnoreCase(hds2e.getHeatStage())) {
                 throw new SmsInvalidArgumentException(
                         new SmsErrorDetails(
                                 AppConstant.ERROR_CODE_VALIDATION,
                                 AppConstant.ERROR_TYPE_CODE_VALIDATION,
                                 AppConstant.ERROR_TYPE_VALIDATION,
-                                "Heat did not complete blooming stage in SMS 2. Cannot fetch details."));
+                                "Heat is not completed in the SMS 2 Heat Summary. Cannot fetch details."));
             }
 
             bdrd.setCastNo(hds2e.getHeatNo());
@@ -851,13 +852,14 @@ public class SmsServiceImpl implements SmsService {
 
             // }
 
-            if (!SmsHeatStageEnum.BLOOM.getDescription().equalsIgnoreCase(hds3e.getHeatStage())) {
+            // Bloom Inspection only for heats completed in the Heat Summary
+            if (!SmsHeatStageEnum.COMPLETE.getDescription().equalsIgnoreCase(hds3e.getHeatStage())) {
                 throw new SmsInvalidArgumentException(
                         new SmsErrorDetails(
                                 AppConstant.ERROR_CODE_VALIDATION,
                                 AppConstant.ERROR_TYPE_CODE_VALIDATION,
                                 AppConstant.ERROR_TYPE_VALIDATION,
-                                "Heat did not complete blooming stage in SMS 3. Cannot fetch details."));
+                                "Heat is not completed in the SMS 3 Heat Summary. Cannot fetch details."));
             }
 
             bdrd.setCastNo(hds3e.getHeatNo());
@@ -908,13 +910,13 @@ public class SmsServiceImpl implements SmsService {
 
             // }
 
-            if (!hds2e.getHeatStage().equalsIgnoreCase(SmsHeatStageEnum.BLOOM.getDescription())) {
+            if (!SmsHeatStageEnum.COMPLETE.getDescription().equalsIgnoreCase(hds2e.getHeatStage())) {
                 throw new SmsInvalidArgumentException(
                         new SmsErrorDetails(
                                 AppConstant.ERROR_CODE_VALIDATION,
                                 AppConstant.ERROR_TYPE_CODE_VALIDATION,
                                 AppConstant.ERROR_TYPE_VALIDATION,
-                                "Heat did not complete blooming stage in SMS 2. Cannot fetch details."));
+                                "Heat is not completed in the SMS 2 Heat Summary. Cannot save bloom inspection."));
             }
 
             ModelMapper mm = new ModelMapper();
@@ -927,13 +929,13 @@ public class SmsServiceImpl implements SmsService {
 
             // }
 
-            if (!hds3e.getHeatStage().equalsIgnoreCase(SmsHeatStageEnum.BLOOM.getDescription())) {
+            if (!SmsHeatStageEnum.COMPLETE.getDescription().equalsIgnoreCase(hds3e.getHeatStage())) {
                 throw new SmsInvalidArgumentException(
                         new SmsErrorDetails(
                                 AppConstant.ERROR_CODE_VALIDATION,
                                 AppConstant.ERROR_TYPE_CODE_VALIDATION,
                                 AppConstant.ERROR_TYPE_VALIDATION,
-                                "Heat did not complete blooming stage in SMS 3. Cannot save bloom inspection."));
+                                "Heat is not completed in the SMS 3 Heat Summary. Cannot save bloom inspection."));
             }
 
             ModelMapper mm = new ModelMapper();
