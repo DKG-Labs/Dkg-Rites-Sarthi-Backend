@@ -1,0 +1,9 @@
+-- V20261217_002 : ERC Process IC — "Consignee (Manufacturer of Finished Product)" editable by IE.
+-- Stores the edited text; NULL = use the value built from the PO as before. Run on UAT, then prod, BEFORE deploying the backend.
+
+ALTER TABLE PROCESS_IC_SAVE_CHANGES ADD COLUMN CONSIGNEE_MANUFACTURER VARCHAR(1000) NULL;
+ALTER TABLE PROCESS_IC_EDIT         ADD COLUMN CONSIGNEE_MANUFACTURER VARCHAR(1000) NULL;
+
+-- Rollback (only if needed)
+-- ALTER TABLE PROCESS_IC_SAVE_CHANGES DROP COLUMN CONSIGNEE_MANUFACTURER;
+-- ALTER TABLE PROCESS_IC_EDIT         DROP COLUMN CONSIGNEE_MANUFACTURER;

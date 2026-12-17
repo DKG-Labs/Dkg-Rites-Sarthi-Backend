@@ -76,6 +76,15 @@ public class SuperAdminTxnService {
         };
     }
 
+    /** Table holding the call's scheduled date (one row per call, column call_no). */
+    private static String scheduleTable(Product p) {
+        return switch (p) {
+            case ERC -> "inspection_schedule";
+            case SLEEPER -> "sleeper_schedule";
+            case RAILPAD -> "rail_inspection_schedule";
+        };
+    }
+
     /** [icEditTable, icSaveChangesTable] for the call type. */
     private static String[] icTables(String callNo) {
         String c = callNo.toUpperCase();
@@ -288,6 +297,19 @@ public class SuperAdminTxnService {
         if (p == Product.ERC) {
             summary.put("finalIeMapping", jdbc.update(
                     "DELETE FROM final_ie_mapping WHERE WORKFLOW_TRANSITION_ID = ?", latestId));
+        }
+        // Schedule step cancelled and no other schedule step left: drop the call's schedule row, otherwise the
+        // vendor / IE screens keep showing "Call Scheduled" with the old date (RPF-26121402, 17-Dec-2026)
+        if ((action + "|" + status).toUpperCase().contains("SCHEDULE")) {
+            Integer otherSchedules = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM " + t.table() + " WHERE UPPER(" + t.req() + ") = ? AND " + t.id() + " <> ?"
+                            + " AND (UPPER(COALESCE(" + t.action() + ", '')) LIKE '%SCHEDULE%'"
+                            + " OR UPPER(COALESCE(" + t.status() + ", '')) LIKE '%SCHEDULE%')",
+                    Integer.class, callNo, latestId);
+            if (otherSchedules == null || otherSchedules == 0) {
+                summary.put(scheduleTable(p), jdbc.update(
+                        "DELETE FROM " + scheduleTable(p) + " WHERE UPPER(call_no) = ?", callNo));
+            }
         }
 
         // 3. Audit (fails → whole delete rolls back)

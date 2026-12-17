@@ -31,6 +31,7 @@ public class ProcessIcEditDTO {
     private String inspectionDate;
     private String manDays;
     private String reference;
+    private String consigneeManufacturer;
     private String callDate;
     private String dateOfCall;
     private String desiredDate;
