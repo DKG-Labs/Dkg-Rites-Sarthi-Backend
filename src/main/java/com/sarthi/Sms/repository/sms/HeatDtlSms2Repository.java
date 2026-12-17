@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,29 +29,28 @@ List<HeatDtlSms2Entity> findHeatDetailsNotInBloomDetails(
 );
 
         /**
-         * Shift Summary heats – only this IE's data: every heat worked in this duty, plus this IE's own unfinished
-         * heats from his earlier duties at the same organisation + SMS. heat_stage is the next pending stage:
-         * 'Bloom Cutting' = bloom details still pending, 'Complete' = bloom cutting done. Only Complete / diverted
-         * heats are not carried into the next shift.
+         * Shift Summary heats at this duty's SMS + organisation (s0 = this duty, s = duty the heat was worked in):
+         * every heat of the same date + shift from any IE's duty, plus unfinished heats (not Complete / Diverted)
+         * from any earlier duty. Shift dated before :recentFrom (2+ days old) → only this IE's own heats.
          */
         @Query("""
             SELECT h FROM HeatDtlSms2Entity h
-            WHERE EXISTS (SELECT 1 FROM DutyHeatSms2Entity d
-                          WHERE d.dutyHeatRelationId.heatNo = h.heatNo
-                            AND d.dutyHeatRelationId.dutyId = :dutyId)
-               OR ((h.heatStage IS NULL OR h.heatStage NOT IN ('Complete', 'Diverted'))
-                   AND h.isDiverted = false
-                   AND EXISTS (SELECT 1 FROM DutyHeatSms2Entity d2, SmsDutyEntity s
-                               WHERE d2.dutyHeatRelationId.heatNo = h.heatNo
-                                 AND s.dutyId = d2.dutyHeatRelationId.dutyId
-                                 AND s.sms = :sms
-                                 AND s.organisation = :organisation
-                                 AND s.userId = (SELECT s0.userId FROM SmsDutyEntity s0 WHERE s0.dutyId = :dutyId)))
+            WHERE EXISTS (SELECT 1 FROM DutyHeatSms2Entity d, SmsDutyEntity s, SmsDutyEntity s0
+                          WHERE s0.dutyId = :dutyId
+                            AND d.dutyHeatRelationId.heatNo = h.heatNo
+                            AND s.dutyId = d.dutyHeatRelationId.dutyId
+                            AND s.sms = :sms
+                            AND s.organisation = :organisation
+                            AND (s0.date >= :recentFrom OR s.userId = s0.userId)
+                            AND ((s.date = s0.date AND s.shift = s0.shift)
+                                 OR ((h.heatStage IS NULL OR h.heatStage NOT IN ('Complete', 'Diverted'))
+                                     AND h.isDiverted = false)))
             ORDER BY h.createdAt DESC
             """)
         List<HeatDtlSms2Entity> findShiftSummaryHeats(@Param("dutyId") String dutyId,
                                                      @Param("sms") String sms,
-                                                     @Param("organisation") String organisation);
+                                                     @Param("organisation") String organisation,
+                                                     @Param("recentFrom") LocalDate recentFrom);
 
         Optional<HeatDtlSms2Entity> findByHeatNo(String heatNo);
 }

@@ -6,6 +6,12 @@ import java.math.BigDecimal;
 
 @Data
 public class HeatDtlsResDto {
+    /** False when the shift is 2+ days old (IST): read-only. */
+    private boolean editable = true;
+    /** Another IE worked this heat (it cannot be deleted from this shift). */
+    private boolean filledByOtherIe;
+    /** Stages (1–5) filled by another IE: read-only for this IE. */
+    private java.util.List<Integer> lockedStages = new java.util.ArrayList<>();
     private String turnDownTempWv;
     private String degassingVacuumWv;
     private String degassingDurationWv;

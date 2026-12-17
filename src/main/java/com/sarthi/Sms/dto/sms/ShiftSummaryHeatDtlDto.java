@@ -16,6 +16,8 @@ public class ShiftSummaryHeatDtlDto {
     private Boolean isDiverted;
     private BigDecimal hydris;
     private String heatStage;
+    /** Another IE worked this heat: only its blank fields can be filled. */
+    private boolean filledByOtherIe;
 
     public ShiftSummaryHeatDtlDto(HeatDtlEntity heatDtlEntity){
         this.heatNo = heatDtlEntity.getHeatNo();

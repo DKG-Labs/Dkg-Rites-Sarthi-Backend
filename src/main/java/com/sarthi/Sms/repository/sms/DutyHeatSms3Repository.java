@@ -9,6 +9,9 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
+import java.util.List;
+
 @Repository
 public interface DutyHeatSms3Repository extends JpaRepository<DutyHeatSms3Entity, DutyHeatRelationIdSms3> {
     @Modifying
@@ -17,4 +20,13 @@ public interface DutyHeatSms3Repository extends JpaRepository<DutyHeatSms3Entity
 
     /** Heats worked in a duty (No Casting is not allowed once there is one). */
     long countByDutyHeatRelationIdDutyId(String dutyId);
+
+    /** Heats (of the given list) worked in a duty of an IE other than :userId – their filled fields are locked. */
+    @Query("""
+        SELECT DISTINCT d.dutyHeatRelationId.heatNo FROM DutyHeatSms3Entity d, SmsDutyEntity s
+        WHERE s.dutyId = d.dutyHeatRelationId.dutyId
+          AND d.dutyHeatRelationId.heatNo IN :heatNos
+          AND s.userId <> :userId
+        """)
+    List<String> findHeatsWorkedByOtherIe(@Param("heatNos") Collection<String> heatNos, @Param("userId") Integer userId);
 }
