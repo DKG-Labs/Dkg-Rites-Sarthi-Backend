@@ -2071,41 +2071,21 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                             : ""
             );
 
-            long effectiveTotalCasted = (declaration.getTotalCastedSleepers() != null && declaration.getTotalCastedSleepers() > 0)
-                    ? declaration.getTotalCastedSleepers()
-                    : (!allProdSleepers.isEmpty() ? (long) allProdSleepers.size() : (long) grouped.size());
+            // Total casted for this declaration = its own declared sleepers. The header total can carry the count of
+            // another declaration that shares the batch number (different sleeper type), so it is used only when the
+            // declaration has no sleeper rows.
+            long effectiveTotalCasted = !allProdSleepers.isEmpty()
+                    ? (long) allProdSleepers.size()
+                    : (declaration.getTotalCastedSleepers() != null && declaration.getTotalCastedSleepers() > 0
+                        ? declaration.getTotalCastedSleepers()
+                        : (long) grouped.size());
 
-            // Strict invariant: goodSleepers + badSleepers cannot exceed effectiveTotalCasted
+            // Strict invariant: goodSleepers + badSleepers cannot exceed effectiveTotalCasted.
+            // Only real declared sleepers are listed: no placeholder numbers are made up for a shortfall.
             if (effectiveTotalCasted > 0 && (goodSleepers.size() + badSleepers.size()) > effectiveTotalCasted) {
                 int maxGoodAllowed = Math.max(0, (int) effectiveTotalCasted - badSleepers.size());
                 if (goodSleepers.size() > maxGoodAllowed) {
                     goodSleepers = new ArrayList<>(goodSleepers.subList(0, maxGoodAllowed));
-                }
-            } else if (effectiveTotalCasted > 0 && (goodSleepers.size() + badSleepers.size()) < effectiveTotalCasted) {
-                // Auto-include uninspected sleepers as good sleepers up to effectiveTotalCasted (Option B)
-                int missingCount = (int) effectiveTotalCasted - (goodSleepers.size() + badSleepers.size());
-                Set<String> existingNumbers = new HashSet<>();
-                goodSleepers.forEach(g -> { if (g.getSleeperNo() != null) existingNumbers.add(g.getSleeperNo().trim()); });
-                badSleepers.forEach(b -> { if (b.getSleeperNo() != null) existingNumbers.add(b.getSleeperNo().trim()); });
-
-                int seq = 1;
-                while (missingCount > 0 && seq <= (effectiveTotalCasted + 1000)) {
-                    String candidateNo = String.valueOf(seq);
-                    final String sSeq = candidateNo;
-                    boolean exists = existingNumbers.contains(candidateNo)
-                            || goodSleepers.stream().anyMatch(g -> isSleeperMatch(g.getSleeperNo(), sSeq, currentBatchNo))
-                            || badSleepers.stream().anyMatch(b -> isSleeperMatch(b.getSleeperNo(), sSeq, currentBatchNo));
-
-                    if (!exists) {
-                        SleeperDto uninspectedGood = new SleeperDto();
-                        uninspectedGood.setSleeperId(0L);
-                        uninspectedGood.setSleeperNo(candidateNo);
-                        uninspectedGood.setCallRaised(false);
-                        goodSleepers.add(uninspectedGood);
-                        existingNumbers.add(candidateNo);
-                        missingCount--;
-                    }
-                    seq++;
                 }
             }
 
