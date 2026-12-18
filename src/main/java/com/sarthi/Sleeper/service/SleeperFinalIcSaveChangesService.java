@@ -38,7 +38,7 @@ public class SleeperFinalIcSaveChangesService {
 
         entity.setIcNumber(icNo);
         entity.setCertificateId(dto.getCertificateId());
-        bookSetGuard.requireVerified(dto.getBookNo(), dto.getSetNo());
+        bookSetGuard.requireVerified(dto.getBookNo(), dto.getSetNo(), dto.getIcType());
         bookSetGuard.claim(dto.getBookNo(), dto.getSetNo(), dto.getIcNumber(), "SLEEPER_FINAL");
         entity.setBookNo(dto.getBookNo());
         entity.setSetNo(dto.getSetNo());

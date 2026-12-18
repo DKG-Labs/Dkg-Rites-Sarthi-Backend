@@ -21,6 +21,9 @@ public class SleeperTransitionActionReqDto {
 
     private String setNo;
 
+    /** "old" = paper book (IBS verify not needed), "new"/null = must pass IBS verify. */
+    private String icType;
+
     // Cancellation specific fields
     private String cancellationBasis;
     private String visitStatus;
