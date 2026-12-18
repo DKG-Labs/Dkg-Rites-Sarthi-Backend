@@ -226,14 +226,14 @@ public class DashboardServiceImpl implements DashboardService {
         LocalDateTime to = fyEnd.isAfter(periodEnd) ? fyEnd : periodEnd;
 
         // Four independent set-based queries (one row per plant each), run in parallel; no per-plant queries.
-        java.util.concurrent.CompletableFuture<List<Object[]>> cfProd = java.util.concurrent.CompletableFuture.supplyAsync(
-                () -> timedAnalysisQuery("production", () -> productionDeclarationRepository.getProduction(
-                        from, to, fyStart, fyEnd, periodStart, periodEnd)));
+        // Inspected / Acceptance / Rejection (Final) = the IC figures of ICs issued in each window, same as the
+        // Vendor wise Defect Breakup report
+        java.util.concurrent.CompletableFuture<Map<String, long[]>> cfIcFy = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> icFiguresByPlant(fyStartDate, periodEndDate));
+        java.util.concurrent.CompletableFuture<Map<String, long[]>> cfIcPeriod = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> icFiguresByPlant(periodStartDate, periodEndDate));
         java.util.concurrent.CompletableFuture<List<Object[]>> cfProc = java.util.concurrent.CompletableFuture.supplyAsync(
                 () -> timedAnalysisQuery("process rejection", () -> inspectionTestResultRepository.getProcessRejection(
-                        from, to, fyStart, fyEnd, periodStart, periodEnd)));
-        java.util.concurrent.CompletableFuture<List<Object[]>> cfFinal = java.util.concurrent.CompletableFuture.supplyAsync(
-                () -> timedAnalysisQuery("final rejection", () -> inspectionTestResultRepository.getFinalRejection(
                         from, to, fyStart, fyEnd, periodStart, periodEnd)));
         java.util.concurrent.CompletableFuture<List<Object[]>> cfMaster = java.util.concurrent.CompletableFuture.supplyAsync(
                 () -> timedAnalysisQuery("plant master", () -> productionDeclarationRepository.getPlantMasterData()));
@@ -250,9 +250,9 @@ public class DashboardServiceImpl implements DashboardService {
         Set<String> icPlants = cfIcPlants.join();
 
         // plantId -> {fy, period}
-        Map<String, long[]> productionMap = toWindowMap(cfProd.join());
         Map<String, long[]> processMap = toWindowMap(cfProc.join());
-        Map<String, long[]> finalMap = toWindowMap(cfFinal.join());
+        Map<String, long[]> icFy = cfIcFy.join();          // plant key -> {inspected, accepted, rejected}
+        Map<String, long[]> icPeriod = cfIcPeriod.join();
 
         List<MonthlyAnalysisDto> result = new ArrayList<>();
         java.util.Set<String> seenPlants = new java.util.HashSet<>();
@@ -264,9 +264,9 @@ public class DashboardServiceImpl implements DashboardService {
             String pk = analysisPlantKey(plantId);
             if (!seenPlants.add(pk)) continue;
 
-            long[] prod = productionMap.getOrDefault(pk, none);
             long[] proc = processMap.getOrDefault(pk, none);
-            long[] fin = finalMap.getOrDefault(pk, none);
+            long[] icF = icFy.getOrDefault(pk, new long[3]);
+            long[] icP = icPeriod.getOrDefault(pk, new long[3]);
 
             MonthlyAnalysisDto dto = new MonthlyAnalysisDto();
             dto.setPlantId(plantId);
@@ -274,17 +274,17 @@ public class DashboardServiceImpl implements DashboardService {
             dto.setRio((String) o[2]);
             dto.setZonalRailway((String) o[3]);
 
-            dto.setFyInspected(prod[0]);
+            dto.setFyInspected(icF[0]);
             dto.setFyProcessRejection(proc[0]);
-            dto.setFyFinalRejection(fin[0]);
-            dto.setFyAcceptance(Math.max(0L, prod[0] - proc[0] - fin[0]));
-            dto.setFyRejectionPercentage(rejectionPct(proc[0] + fin[0], prod[0]));
+            dto.setFyFinalRejection(icF[2]);
+            dto.setFyAcceptance(icF[1]);
+            dto.setFyRejectionPercentage(rejectionPct(proc[0] + icF[2], icF[0]));
 
-            dto.setMonthInspected(prod[1]);
+            dto.setMonthInspected(icP[0]);
             dto.setMonthProcessRejection(proc[1]);
-            dto.setMonthFinalRejection(fin[1]);
-            dto.setMonthAcceptance(Math.max(0L, prod[1] - proc[1] - fin[1]));
-            dto.setMonthRejectionPercentage(rejectionPct(proc[1] + fin[1], prod[1]));
+            dto.setMonthFinalRejection(icP[2]);
+            dto.setMonthAcceptance(icP[1]);
+            dto.setMonthRejectionPercentage(rejectionPct(proc[1] + icP[2], icP[0]));
 
             result.add(dto);
         }
@@ -2583,6 +2583,40 @@ public class DashboardServiceImpl implements DashboardService {
     @Override
     public List<java.util.Map<String, Object>> getVendorDefectBreakup(String startDate, String endDate) {
         return cachedReport("defect-breakup", startDate, endDate, () -> computeVendorDefectBreakup(startDate, endDate));
+    }
+
+    /**
+     * IC figures of the ICs issued in [start, end], summed per plant: plant key -> {inspected, accepted, rejected}.
+     * Same source as the Vendor wise Defect Breakup: the IC result row, or the call's batch figures when it has none.
+     */
+    private Map<String, long[]> icFiguresByPlant(LocalDate start, LocalDate end) {
+        Map<String, String> plantByCall = new HashMap<>();
+        Map<String, long[]> batchFiguresByCall = new HashMap<>();   // offered, passed
+        for (Object[] r : inspectionTestHeaderRepository.getClosedIcBatchRows(start, end)) {
+            if (r[0] == null) continue;
+            String call = r[0].toString().trim();
+            if (r[3] != null) plantByCall.putIfAbsent(call, r[3].toString().trim());
+            long[] b = batchFiguresByCall.computeIfAbsent(call, c -> new long[2]);
+            b[0] += qNum(r[4]);
+            b[1] += qNum(r[5]);
+        }
+        Map<String, long[]> byPlant = new HashMap<>();
+        if (plantByCall.isEmpty()) return byPlant;
+
+        Map<String, long[]> icByCall = new HashMap<>();   // offered, accepted, rejected
+        for (Object[] r : inspectionTestHeaderRepository.getFinalAcceptedByCalls(plantByCall.keySet())) {
+            icByCall.put(r[0].toString().trim(), new long[] { qNum(r[3]), qNum(r[1]), qNum(r[5]) });
+        }
+        for (Map.Entry<String, String> e : plantByCall.entrySet()) {
+            long[] ic = icByCall.get(e.getKey());
+            if (ic == null) {
+                long[] b = batchFiguresByCall.getOrDefault(e.getKey(), new long[2]);
+                ic = new long[] { b[0], b[1], Math.max(0L, b[0] - b[1]) };
+            }
+            byPlant.merge(analysisPlantKey(e.getValue()), ic,
+                    (x, y) -> new long[] { x[0] + y[0], x[1] + y[1], x[2] + y[2] });
+        }
+        return byPlant;
     }
 
     private List<java.util.Map<String, Object>> computeVendorDefectBreakup(String startDate, String endDate) {
