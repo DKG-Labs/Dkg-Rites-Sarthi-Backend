@@ -334,7 +334,9 @@ public class MainIeInspectionServiceImpl implements MainIeInspectionService {
                 totalCasted = batch.getTotalCasted();
             }
 
-            List<String> accepted = (batch.getGoodSleepers() != null && !batch.getGoodSleepers().isEmpty())
+            // Passed sleepers are only the good sleepers the vendor offered in the call. A rejected lot
+            // raised with bad sleepers only has none, so it must not be filled from the production declaration.
+            List<String> accepted = batch.getGoodSleepers() != null
                     ? batch.getGoodSleepers().stream()
                         .map(SleeperDetail::getSleeperNo)
                         .filter(s -> s != null && !s.isBlank() && !s.trim().equals("0"))
@@ -351,26 +353,7 @@ public class MainIeInspectionServiceImpl implements MainIeInspectionService {
                             }
                         })
                         .collect(Collectors.toList())
-                    : (declaration != null && declaration.getChambers() != null
-                        ? declaration.getChambers().stream()
-                            .flatMap(c -> c.getBenchGroups() != null ? c.getBenchGroups().stream() : java.util.stream.Stream.empty())
-                            .flatMap(bg -> bg.getSleepers() != null ? bg.getSleepers().stream() : java.util.stream.Stream.empty())
-                            .map(com.sarthi.Sleeper.entity.ProductionDeclaration.ProductionSleeper::getSleeperNo)
-                            .filter(s -> s != null && !s.isBlank() && !s.trim().equals("0"))
-                            .sorted((a, b) -> {
-                                try {
-                                    String numA = a.replaceAll("\\D", "");
-                                    String numB = b.replaceAll("\\D", "");
-                                    if (!numA.isEmpty() && !numB.isEmpty()) {
-                                        return Long.compare(Long.parseLong(numA), Long.parseLong(numB));
-                                    }
-                                    return a.compareTo(b);
-                                } catch (Exception e) {
-                                    return a.compareTo(b);
-                                }
-                            })
-                            .collect(Collectors.toList())
-                        : new ArrayList<>());
+                    : new ArrayList<>();
 
             List<String> rejected = batch.getBadSleepers() != null
                     ? batch.getBadSleepers().stream()
@@ -394,8 +377,12 @@ public class MainIeInspectionServiceImpl implements MainIeInspectionService {
             boolean isTurnout = (call.getSleeperType() != null && (call.getSleeperType().contains("PnC") || call.getSleeperType().contains("RT-9790") || call.getSleeperType().contains("RT-4218") || call.getSleeperType().contains("RT-4865") || call.getSleeperType().contains("Turnout"))) || (batchNo != null && batchNo.toUpperCase().startsWith("TO"));
 
             if (isTurnout) {
-                boolean hasWrongLineNumbers = accepted.isEmpty() || accepted.stream().anyMatch(s -> s.matches("^\\d{5,}$")) || rejected.stream().anyMatch(s -> s.matches("^\\d{5,}$"));
+                // Only re-map sleeper ids saved in place of turnout line numbers. An empty good list is a rejected
+                // lot (bad sleepers only), so it must not be filled with generated sleepers.
+                boolean hasWrongLineNumbers = accepted.stream().anyMatch(s -> s.matches("^\\d{5,}$")) || rejected.stream().anyMatch(s -> s.matches("^\\d{5,}$"));
                 if (hasWrongLineNumbers) {
+                    // Re-mapping must keep the vendor's offered good count, not take every generated sleeper
+                    int offeredGoodCount = accepted.size();
                     List<String> turnoutList = generateTurnoutSleepers(call.getSleeperType(), totalCasted != null && totalCasted > 0 ? totalCasted : 62);
                     List<String> mappedRejected = new ArrayList<>();
                     if (!rejected.isEmpty()) {
@@ -409,7 +396,7 @@ public class MainIeInspectionServiceImpl implements MainIeInspectionService {
                         }
                     }
                     java.util.Set<String> rejSet = new java.util.HashSet<>(mappedRejected);
-                    accepted = turnoutList.stream().filter(s -> !rejSet.contains(s)).collect(Collectors.toList());
+                    accepted = turnoutList.stream().filter(s -> !rejSet.contains(s)).limit(offeredGoodCount).collect(Collectors.toList());
                     rejected = mappedRejected;
                 }
             }
