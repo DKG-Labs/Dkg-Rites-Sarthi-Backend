@@ -235,6 +235,7 @@ public class RailInspectionCallServiceImpl implements RailInspectionCallService 
             if (call.getNoOfLots() == null || call.getNoOfLots() == 0) {
                 call.setNoOfLots(call.getLots().size());
             }
+            defaultBlankLotNumbers(call.getLots());
             for (RailInspectionLot lot : call.getLots()) {
                 lot.setInspectionCall(call);
                 if (lot.getBatches() != null) {
@@ -1703,6 +1704,17 @@ public class RailInspectionCallServiceImpl implements RailInspectionCallService 
         return value.replace(":", "").trim().equalsIgnoreCase(filter.replace(":", "").trim());
     }
 
+    /** A lot saved without a lot number cannot be inspected (IE screens key on it): fill blanks as LOT-1, LOT-2 … by position. */
+    private static void defaultBlankLotNumbers(List<RailInspectionLot> lots) {
+        if (lots == null) return;
+        for (int i = 0; i < lots.size(); i++) {
+            RailInspectionLot lot = lots.get(i);
+            if (lot != null && (lot.getLotNo() == null || lot.getLotNo().isBlank())) {
+                lot.setLotNo("LOT-" + (i + 1));
+            }
+        }
+    }
+
     @Override
     @Transactional
     public RailInspectionCall modifyCall(com.sarthi.SRailPad.dto.RailCallModificationDto dto) {
@@ -1809,6 +1821,7 @@ public class RailInspectionCallServiceImpl implements RailInspectionCallService 
         // 5. Update Lots and Batches if provided in modification
         if (dto.getLots() != null && !dto.getLots().isEmpty()) {
             validateLotBatchTotals(call.getCallType(), call.getRailPadType(), dto.getLots());
+            defaultBlankLotNumbers(dto.getLots());
             if (call.getLots() != null) {
                 call.getLots().clear();
             } else {
