@@ -937,7 +937,10 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
             // Completed = testing rule met, or the batch's IC is already issued (inspection over).
             // The IC is matched by plant + batch no + cast date, which several castings can share,
             // so only trust it for castings that have testing in this module.
-            if (icIssuedBatchIds.contains(dto.getBatchId()) && testedCount > 0) {
+            // For %-rule modules (1/2/3) the IC never overrides an unmet rule: castings sharing batch no + cast date
+            // (e.g. Mainline + Turnout) would otherwise be marked Completed by the other casting's IC.
+            boolean hasPercentRule = moduleId != null && (moduleId == 1 || moduleId == 2 || moduleId == 3);
+            if (icIssuedBatchIds.contains(dto.getBatchId()) && testedCount > 0 && !hasPercentRule) {
                 completed = true;
             }
 

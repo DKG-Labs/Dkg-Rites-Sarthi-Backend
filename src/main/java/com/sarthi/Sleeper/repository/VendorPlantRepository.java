@@ -58,6 +58,15 @@ public interface VendorPlantRepository extends JpaRepository<VendorPlant, Long> 
     @Query("SELECT DISTINCT v.companyName FROM VendorPlant v WHERE v.companyName IS NOT NULL AND v.companyName <> '' ORDER BY v.companyName")
     List<String> findDistinctCompanyNames();
 
+    // Vendor codes whose company name equals the given name exactly, ignoring case, spaces and dots
+    // (so "BG SLEEPER" and "B G SLEEPER WORKS" stay two different vendors).
+    @Query(value = """
+        SELECT DISTINCT vendor_code FROM vendor_plant
+        WHERE vendor_code IS NOT NULL AND vendor_code <> ''
+          AND UPPER(REPLACE(REPLACE(company_name, ' ', ''), '.', '')) = UPPER(REPLACE(REPLACE(:companyName, ' ', ''), '.', ''))
+        """, nativeQuery = true)
+    List<String> findVendorCodesByExactCompanyName(@Param("companyName") String companyName);
+
     @Query("SELECT DISTINCT new com.sarthi.Sleeper.dto.SleeperDashboardDtos.PlantDTO(v.plantName, v.plantId) FROM VendorPlant v WHERE v.companyName = :companyName AND v.plantId IS NOT NULL AND v.plantId <> '' ORDER BY v.plantName")
     List<PlantDTO> findPlantsByCompanyName(@Param("companyName") String companyName);
 

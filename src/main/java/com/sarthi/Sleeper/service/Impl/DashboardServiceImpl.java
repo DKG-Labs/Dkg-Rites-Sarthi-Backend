@@ -2381,10 +2381,10 @@ public class DashboardServiceImpl implements DashboardService {
         if (filtered) {
             String v = hasVendor ? vendor.replace("+", " ").trim() : null;
             if (v != null) {
-                String cleanV = v.replaceAll("[^a-zA-Z0-9]", "").toUpperCase();
-                if (cleanV.contains("BGSLEEPER")) {
-                    v = "BG SLEEPER";
-                }
+                // Filter by the selected vendor's own code, so a vendor whose name is contained in another's
+                // (BG SLEEPER / B G SLEEPER WORKS) is not merged with it by the name LIKE matching in the queries.
+                List<String> codes = vendorPlantRepository.findVendorCodesByExactCompanyName(v);
+                if (codes.size() == 1) v = codes.get(0);
             }
             String z = hasZone ? zone.trim() : null;
 
