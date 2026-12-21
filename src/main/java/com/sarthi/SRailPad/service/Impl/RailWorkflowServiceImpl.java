@@ -3216,7 +3216,7 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
 
             java.util.Map<String, Object> requestBody = new java.util.HashMap<>();
             requestBody.put("caseNo", caseNo);
-            requestBody.put("callRecvDt", callDate);
+            requestBody.put("callRecvDt", com.sarthi.util.IbsDateFormat.toIbsDate(callDate)); // IBS needs yyyy-MM-dd
             requestBody.put("callSno", ibsCallSno);
 
             org.springframework.http.HttpEntity<java.util.Map<String, Object>> entity =
