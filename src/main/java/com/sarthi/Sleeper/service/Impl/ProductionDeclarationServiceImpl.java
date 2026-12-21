@@ -554,24 +554,22 @@ public ProductionDeclarationResponseDto update(Long id, ProductionDeclarationReq
 
                 List<ProductionSleeper> finalSleepers = new ArrayList<>();
 
-                if (benchDto.getSleeperList() != null) {
-                    for (ProductionSleeperResponseDto sDto : benchDto.getSleeperList()) {
+                for (ProductionSleeperResponseDto sDto : resolveSleeperDtos(benchDto.getSleeperList(), benchDto.getSleepers())) {
 
-                        ProductionSleeper sleeper;
+                    ProductionSleeper sleeper;
 
-                        if (sDto.getId() != null && sleeperMap.containsKey(sDto.getId())) {
-                            sleeper = sleeperMap.get(sDto.getId());
-                            sleeperMap.remove(sDto.getId());
-                        } else {
-                            sleeper = new ProductionSleeper();
-                            sleeper.setBenchGroup(bench);
-                        }
-
-                        sleeper.setSleeperNo(sDto.getSleeperNo());
-                        sleeper.setSleeperType(benchDto.getSleeperType());
-
-                        finalSleepers.add(sleeper);
+                    if (sDto.getId() != null && sleeperMap.containsKey(sDto.getId())) {
+                        sleeper = sleeperMap.get(sDto.getId());
+                        sleeperMap.remove(sDto.getId());
+                    } else {
+                        sleeper = new ProductionSleeper();
+                        sleeper.setBenchGroup(bench);
                     }
+
+                    sleeper.setSleeperNo(sDto.getSleeperNo());
+                    sleeper.setSleeperType(benchDto.getSleeperType());
+
+                    finalSleepers.add(sleeper);
                 }
 
                 // remove deleted sleepers
@@ -645,24 +643,22 @@ public ProductionDeclarationResponseDto update(Long id, ProductionDeclarationReq
 
             List<ProductionSleeper> finalSleepers = new ArrayList<>();
 
-            if (gangDto.getSleeperList() != null) {
-                for (ProductionSleeperResponseDto sDto : gangDto.getSleeperList()) {
+            for (ProductionSleeperResponseDto sDto : resolveSleeperDtos(gangDto.getSleeperList(), gangDto.getSleepers())) {
 
-                    ProductionSleeper sleeper;
+                ProductionSleeper sleeper;
 
-                    if (sDto.getId() != null && sleeperMap.containsKey(sDto.getId())) {
-                        sleeper = sleeperMap.get(sDto.getId());
-                        sleeperMap.remove(sDto.getId());
-                    } else {
-                        sleeper = new ProductionSleeper();
-                        sleeper.setGang(gang);
-                    }
-
-                    sleeper.setSleeperNo(sDto.getSleeperNo());
-                    sleeper.setSleeperType(gangDto.getSleeperType());
-
-                    finalSleepers.add(sleeper);
+                if (sDto.getId() != null && sleeperMap.containsKey(sDto.getId())) {
+                    sleeper = sleeperMap.get(sDto.getId());
+                    sleeperMap.remove(sDto.getId());
+                } else {
+                    sleeper = new ProductionSleeper();
+                    sleeper.setGang(gang);
                 }
+
+                sleeper.setSleeperNo(sDto.getSleeperNo());
+                sleeper.setSleeperType(gangDto.getSleeperType());
+
+                finalSleepers.add(sleeper);
             }
 
             sleeperMap.values().forEach(s -> gang.getSleepers().remove(s));
@@ -682,6 +678,43 @@ public ProductionDeclarationResponseDto update(Long id, ProductionDeclarationReq
         repository.save(entity); invalidateSleeperTypeCache();
 
         return getById(entity.getId());
+    }
+
+    /**
+     * Keeps all entries from sleeperList (with their existing DB IDs) and appends any sleeper number
+     * present in sleepers[] that sleeperList missed (e.g. from older clients that dropped new/renamed sleepers).
+     */
+    private List<ProductionSleeperResponseDto> resolveSleeperDtos(
+            List<ProductionSleeperResponseDto> sleeperList,
+            List<String> sleepers) {
+        List<ProductionSleeperResponseDto> resolved = new ArrayList<>();
+        Map<String, Integer> existingCounts = new HashMap<>();
+
+        if (sleeperList != null) {
+            for (ProductionSleeperResponseDto sDto : sleeperList) {
+                if (sDto == null) continue;
+                resolved.add(sDto);
+                if (sDto.getSleeperNo() != null) {
+                    existingCounts.merge(sDto.getSleeperNo(), 1, Integer::sum);
+                }
+            }
+        }
+
+        if (sleepers != null) {
+            for (String sleeperNo : sleepers) {
+                if (sleeperNo == null || sleeperNo.isBlank()) continue;
+                int remaining = existingCounts.getOrDefault(sleeperNo, 0);
+                if (remaining > 0) {
+                    existingCounts.put(sleeperNo, remaining - 1);
+                } else {
+                    ProductionSleeperResponseDto added = new ProductionSleeperResponseDto();
+                    added.setSleeperNo(sleeperNo);
+                    resolved.add(added);
+                }
+            }
+        }
+
+        return resolved;
     }
     @Override
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
