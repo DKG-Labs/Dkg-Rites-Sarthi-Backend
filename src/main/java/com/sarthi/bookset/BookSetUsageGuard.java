@@ -51,18 +51,6 @@ public class BookSetUsageGuard {
         }
     }
 
-    /** Old IC (paper book, not in IBS): Book No + Set No are still required but not IBS verification. New IC (default): must be verified. */
-    @Transactional(readOnly = true)
-    public void requireVerified(String bookNo, String setNo, String icType) {
-        if ("old".equalsIgnoreCase(icType == null ? null : icType.trim())) {
-            if (norm(bookNo) == null || norm(setNo) == null) {
-                throw new BookSetNotVerifiedException("Book No. and Set No. are required.");
-            }
-            return;
-        }
-        requireVerified(bookNo, setNo);
-    }
-
     /** The IC that already holds this pair, if it is a different IC. Empty when free or held by this same IC. */
     @Transactional(readOnly = true)
     public Optional<IcBookSetUsage> findConflict(String bookNo, String setNo, String icNumber) {

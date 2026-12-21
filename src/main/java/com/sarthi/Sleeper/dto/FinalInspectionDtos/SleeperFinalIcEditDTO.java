@@ -16,8 +16,6 @@ public class SleeperFinalIcEditDTO {
     private Long certificateId;
     private String bookNo;
     private String setNo;
-    /** "old" = paper book (IBS verify not needed), "new"/null = must pass IBS verify. Request only, not stored. */
-    private String icType;
     private String offeredInstallmentNo;
     private String passedInstallmentNo;
     private String consignee;
