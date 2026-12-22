@@ -29,7 +29,7 @@ public class ActiveLoginController {
     private static final int MAX_PAGE_SIZE = 100;
 
     /** A login within this distance (metres) of the user's mapped plant is ACTIVE, otherwise PASSIVE. */
-    private static final double ACTIVE_RADIUS_METERS = 500;
+    private static final double ACTIVE_RADIUS_METERS = 1500;
     private static final double EARTH_RADIUS_METERS = 6_371_000;
 
     @Autowired
@@ -47,8 +47,8 @@ public class ActiveLoginController {
      * each compared with the user's mapped plant:
      *   Sleeper -> vendor_plant, Rail pad -> rail_vendor_plant, ERC -> pincode_poi_mapping.
      *
-     * mode = ACTIVE (default): login point is within 500 m of the plant.
-     * mode = PASSIVE: more than 500 m away, or the distance can't be measured
+     * mode = ACTIVE (default): login point is within 1500 m of the plant.
+     * mode = PASSIVE: more than 1500 m away, or the distance can't be measured
      *                 (no GPS on the login, no plant mapped, or the plant has no coordinates).
      * mode = ALL: both.
      * Optional params: page (0-based, default 0), size (default 10, max 100), search (name).
