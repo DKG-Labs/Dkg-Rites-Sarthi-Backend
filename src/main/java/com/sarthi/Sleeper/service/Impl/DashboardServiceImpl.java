@@ -2386,6 +2386,12 @@ public class DashboardServiceImpl implements DashboardService {
                 List<String> codes = vendorPlantRepository.findVendorCodesByExactCompanyName(v);
                 if (codes.size() == 1) v = codes.get(0);
             }
+            // Resolved vendor → its plant ids: the queries then filter on sic.plant_id (indexed) instead of the
+            // long OR / LIKE name matching, which scanned every call and PO row.
+            List<String> vendorPlantIds = (v != null && v.startsWith(":"))
+                    ? vendorPlantRepository.findPlantIdsOfVendorCode(v) : java.util.Collections.emptyList();
+            final boolean byPlants = !vendorPlantIds.isEmpty();
+            final List<String> fPlantIds = vendorPlantIds;
             String z = hasZone ? zone.trim() : null;
 
             long totalOfferedNos = 0L;
@@ -2399,20 +2405,25 @@ public class DashboardServiceImpl implements DashboardService {
             final java.time.LocalDateTime fStart = startLdt;
             final java.time.LocalDateTime fEnd = endLdt;
             java.util.concurrent.CompletableFuture<List<Object[]>> cfFinal = java.util.concurrent.CompletableFuture.supplyAsync(
-                    () -> timedSummaryQuery("final accepted", () -> sleeperFinalResultRepository.getSleeperFinalSummaryFiltered(fv, fz, fsDate, feDate)));
+                    () -> timedSummaryQuery("final accepted", () -> byPlants
+                            ? sleeperFinalResultRepository.getSleeperFinalSummaryByPlants(fPlantIds, fz, fsDate, feDate)
+                            : sleeperFinalResultRepository.getSleeperFinalSummaryFiltered(fv, fz, fsDate, feDate)));
             java.util.concurrent.CompletableFuture<Long> cfIc = java.util.concurrent.CompletableFuture.supplyAsync(
                     () -> timedSummaryQuery("ic issued", () -> (fv == null && fz == null)
                             ? sleeperWorkflowRepository.countSleeperIcIssuedByDate(fStart, fEnd)
+                            : byPlants ? sleeperWorkflowRepository.countSleeperIcIssuedByPlants(fPlantIds, fz, fStart, fEnd)
                             : sleeperWorkflowRepository.countSleeperIcIssuedFiltered(fv, fz, fStart, fEnd)));
             java.util.concurrent.CompletableFuture<Long> cfDemould = java.util.concurrent.CompletableFuture.supplyAsync(
                     () -> timedSummaryQuery("process rejected", () -> (fv == null && fz == null)
                             ? demouldingDefectiveSleeperRepository.countDemouldingDefectsForIssuedIcs(fsDate, feDate)
+                            : byPlants ? demouldingDefectiveSleeperRepository.countDemouldingDefectsForIssuedIcsByPlants(fPlantIds, fz, fsDate, feDate)
                             : demouldingDefectiveSleeperRepository.countDemouldingDefectsForIssuedIcsFiltered(fv, fz, fsDate, feDate)));
             java.util.concurrent.CompletableFuture<List<Object[]>> cfStatus = java.util.concurrent.CompletableFuture.supplyAsync(
                     () -> timedSummaryQuery("call status", () -> (fv == null && fz == null)
                             // counts only: [underInspection, pending]; skips the heavy vendor/po/user joins
                             ? sleeperWorkflowRepository.countSleeperInspectionCallStatus(fStart, fEnd)
                             // vendor / zone set: still counts only, with just the joins those filters need
+                            : byPlants ? sleeperWorkflowRepository.countSleeperInspectionCallStatusByPlants(fPlantIds, fz, fStart, fEnd)
                             : sleeperWorkflowRepository.countSleeperInspectionCallStatusFiltered(fv, fz, fStart, fEnd)));
             final boolean leanStatus = true;
 

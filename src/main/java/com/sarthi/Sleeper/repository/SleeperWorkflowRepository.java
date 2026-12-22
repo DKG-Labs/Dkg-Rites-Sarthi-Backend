@@ -794,6 +794,48 @@ AND t.workflowTransitionId = (
             @Param("startDate") java.time.LocalDateTime startDate,
             @Param("endDate") java.time.LocalDateTime endDate);
 
+    /** Same as countSleeperInspectionCallStatusFiltered, filtered by the vendor's plant ids (indexed) instead of the slow name matching. */
+    @Query(value = """
+        SELECT
+            COUNT(DISTINCT CASE WHEN swt.action IN ('INITIATE_CALL', 'PO_VERIFICATION', 'PAUSE', 'WITHHELD')
+                      OR UPPER(COALESCE(swt.job_status, '')) IN ('INITIATED', 'PO_VERIFICATION', 'PAUSED', 'WITHHELD')
+                 THEN swt.request_id END) AS under_inspection,
+            COUNT(DISTINCT CASE WHEN NOT (swt.action IN ('INITIATE_CALL', 'PO_VERIFICATION', 'PAUSE', 'WITHHELD')
+                      OR UPPER(COALESCE(swt.job_status, '')) IN ('INITIATED', 'PO_VERIFICATION', 'PAUSED', 'WITHHELD'))
+                 AND NOT (UPPER(COALESCE(swt.status, '')) IN ('SEND_CALL_TO_IBS', 'SENT_TO_IBS', 'CLOSED', 'COMPLETED')
+                      OR UPPER(COALESCE(swt.action, '')) IN ('SEND_CALL_TO_IBS', 'SENT_TO_IBS', 'CLOSED', 'COMPLETED')
+                      OR UPPER(COALESCE(swt.job_status, '')) = 'IC_GENERATION')
+                 AND NOT (UPPER(COALESCE(swt.job_status, '')) LIKE '%CANCEL%'
+                      OR UPPER(COALESCE(swt.action, '')) LIKE '%CANCEL%'
+                      OR UPPER(COALESCE(swt.status, '')) LIKE '%CANCEL%'
+                      OR UPPER(COALESCE(swt.job_status, '')) LIKE '%WITHDRAW%'
+                      OR UPPER(COALESCE(swt.action, '')) LIKE '%WITHDRAW%'
+                      OR UPPER(COALESCE(swt.status, '')) LIKE '%WITHDRAW%')
+                 THEN swt.request_id END) AS pending
+        FROM sleeper_workflow_transaction swt
+        INNER JOIN (
+            SELECT request_id, MAX(workflow_transition_id) AS max_id
+            FROM sleeper_workflow_transaction
+            WHERE workflow_id = 2
+            GROUP BY request_id
+        ) latest ON swt.request_id = latest.request_id AND swt.workflow_transition_id = latest.max_id
+        INNER JOIN sleeper_inspection_call sic ON sic.call_no = CONVERT(swt.request_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        LEFT JOIN vendor_plant vp ON (vp.plant_id = CONVERT(sic.plant_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+            OR vp.plant_id = CONVERT(REPLACE(sic.plant_id, ':', '') USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+        LEFT JOIN po_header ph ON (ph.po_no = CONVERT(sic.po_no USING utf8mb4) COLLATE utf8mb4_unicode_ci
+            OR ph.po_no = CONVERT(SUBSTRING_INDEX(sic.po_no, '/', 1) USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+        WHERE swt.workflow_id = 2
+          AND sic.plant_id IN (:plantIds)
+          AND (:zonalRailway IS NULL OR :zonalRailway = '' OR :zonalRailway = 'all' OR
+               UPPER(TRIM(CONVERT(COALESCE(ph.rly_short_name, ph.rly_cd, vp.zonal_railway, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci)) = UPPER(TRIM(CONVERT(:zonalRailway USING utf8mb4) COLLATE utf8mb4_unicode_ci)))
+          AND (:startDate IS NULL OR :endDate IS NULL OR COALESCE(sic.created_at, swt.created_date) BETWEEN :startDate AND :endDate)
+    """, nativeQuery = true)
+    List<Object[]> countSleeperInspectionCallStatusByPlants(
+            @Param("plantIds") java.util.Collection<String> plantIds,
+            @Param("zonalRailway") String zonalRailway,
+            @Param("startDate") java.time.LocalDateTime startDate,
+            @Param("endDate") java.time.LocalDateTime endDate);
+
     @Query(value = """
         SELECT
             COALESCE(vp.company_name, vp.plant_name, ph.vendor_details, ph.firm_details, 'N/A') AS vendorName,
@@ -951,6 +993,24 @@ AND t.workflowTransitionId = (
             @Param("startDate") java.time.LocalDateTime startDate,
             @Param("endDate") java.time.LocalDateTime endDate);
 
+    /** Final ICs issued (latest workflow step SEND_CALL_TO_IBS) per PO, for the Sleeper PO Issued list. */
+    @Query(value = """
+        SELECT SUBSTRING_INDEX(TRIM(sic.po_no), '/', 1) AS po_no, COUNT(DISTINCT swt.request_id) AS ics
+        FROM sleeper_workflow_transaction swt
+        INNER JOIN (
+            SELECT request_id, MAX(workflow_transition_id) AS max_id
+            FROM sleeper_workflow_transaction
+            WHERE workflow_id = 2
+            GROUP BY request_id
+        ) latest ON swt.request_id = latest.request_id AND swt.workflow_transition_id = latest.max_id
+        INNER JOIN sleeper_inspection_call sic ON sic.call_no = CONVERT(swt.request_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        WHERE swt.workflow_id = 2
+          AND (UPPER(COALESCE(swt.status, '')) = 'SEND_CALL_TO_IBS' OR UPPER(COALESCE(swt.action, '')) = 'SEND_CALL_TO_IBS')
+          AND SUBSTRING_INDEX(TRIM(sic.po_no), '/', 1) IN (:poNos)
+        GROUP BY SUBSTRING_INDEX(TRIM(sic.po_no), '/', 1)
+    """, nativeQuery = true)
+    List<Object[]> countFinalIcIssuedBySleeperPoNos(@Param("poNos") java.util.Collection<String> poNos);
+
     /** Picks the cheap query when neither vendor nor zone filter is set (null, blank or "all"). */
     default Long countSleeperIcIssuedSmart(String vendorPlantCode, String zonalRailway,
                                            java.time.LocalDateTime startDate, java.time.LocalDateTime endDate) {
@@ -1002,6 +1062,37 @@ AND t.workflowTransitionId = (
     Long countSleeperIcIssuedFiltered(
             // NOTE: when vendor and zone are both null, prefer countSleeperIcIssuedByDate (much cheaper)
             @Param("vendorPlantCode") String vendorPlantCode,
+            @Param("zonalRailway") String zonalRailway,
+            @Param("startDate") java.time.LocalDateTime startDate,
+            @Param("endDate") java.time.LocalDateTime endDate);
+
+    /** Same as countSleeperIcIssuedFiltered, filtered by the vendor's plant ids (indexed) instead of the slow name matching. */
+    @Query(value = """
+        SELECT COUNT(DISTINCT swt.request_id)
+        FROM sleeper_workflow_transaction swt
+        INNER JOIN (
+            SELECT request_id, MAX(workflow_transition_id) AS max_id
+            FROM sleeper_workflow_transaction
+            WHERE workflow_id = 2
+            GROUP BY request_id
+        ) latest ON swt.request_id = latest.request_id AND swt.workflow_transition_id = latest.max_id
+        LEFT JOIN sleeper_inspection_call sic ON sic.call_no = CONVERT(swt.request_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        LEFT JOIN vendor_plant vp ON (vp.plant_id = CONVERT(sic.plant_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+            OR vp.plant_id = CONVERT(REPLACE(sic.plant_id, ':', '') USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+        LEFT JOIN po_header ph ON (ph.po_no = CONVERT(sic.po_no USING utf8mb4) COLLATE utf8mb4_unicode_ci
+            OR ph.po_no = CONVERT(SUBSTRING_INDEX(sic.po_no, '/', 1) USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+        LEFT JOIN sleeper_inspection_complete_details sicd ON sicd.call_no = CONVERT(sic.call_no USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        LEFT JOIN (SELECT CONVERT(TRIM(ic_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS ic_no, MAX(created_at) AS ic_dt FROM sleeper_final_ic_edit GROUP BY CONVERT(TRIM(ic_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci) sfied ON sfied.ic_no = CONVERT(TRIM(COALESCE(sicd.certificate_no, sic.call_no)) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        WHERE swt.workflow_id = 2
+          AND (UPPER(COALESCE(swt.status, '')) = 'SEND_CALL_TO_IBS' OR UPPER(COALESCE(swt.action, '')) = 'SEND_CALL_TO_IBS')
+          AND sic.plant_id IN (:plantIds)
+          AND (:zonalRailway IS NULL OR :zonalRailway = '' OR :zonalRailway = 'all' OR 
+               UPPER(TRIM(CONVERT(COALESCE(ph.rly_short_name, ph.rly_cd, vp.zonal_railway, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci)) = UPPER(TRIM(CONVERT(:zonalRailway USING utf8mb4) COLLATE utf8mb4_unicode_ci)))
+          AND (:startDate IS NULL OR :endDate IS NULL OR COALESCE(sfied.ic_dt, sicd.created_on, swt.created_date, sic.created_at) BETWEEN :startDate AND :endDate)
+    """, nativeQuery = true)
+    Long countSleeperIcIssuedByPlants(
+            // NOTE: when vendor and zone are both null, prefer countSleeperIcIssuedByDate (much cheaper)
+            @Param("plantIds") java.util.Collection<String> plantIds,
             @Param("zonalRailway") String zonalRailway,
             @Param("startDate") java.time.LocalDateTime startDate,
             @Param("endDate") java.time.LocalDateTime endDate);
