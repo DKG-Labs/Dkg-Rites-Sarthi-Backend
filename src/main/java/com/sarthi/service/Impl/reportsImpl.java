@@ -2832,18 +2832,26 @@ public class reportsImpl implements reports {
                                 () -> rmHeatFinalResultRepository.sumRmRejectionWithFilters(parsedStartDate,
                                                 parsedEndDate, vCode, zCode));
 
+                // Sleeper vendor filter by the vendor's own code: a name contained in another vendor's name
+                // (BG SLEEPER / B G SLEEPER WORKS) must not pull in that vendor's POs through the name LIKE matching.
+                String sleeperVCode = vCode;
+                if (!vCode.isBlank() && !"all".equalsIgnoreCase(vCode.trim())) {
+                        List<String> codes = sleeperVendorPlantRepository.findVendorCodesByExactCompanyName(vCode.replace("+", " ").trim());
+                        if (codes.size() == 1) sleeperVCode = codes.get(0);
+                }
+                final String sVCode = sleeperVCode;
                 CompletableFuture<Long> cfSleeperPoIssued = CompletableFuture.supplyAsync(() -> poHeaderRepository
-                                .countFilteredPoByItemCatDescr("PSC Mainline Sleeper", sDate, eDate, vCode, zCode));
+                                .countFilteredPoByItemCatDescr("PSC Mainline Sleeper", sDate, eDate, sVCode, zCode));
 
                 CompletableFuture<Long> cfSleeperQtyNos = CompletableFuture.supplyAsync(() -> {
                         Long res = poItemRepository.sumFilteredQtyByItemCatDescrAndUomNos("PSC Mainline Sleeper", sDate,
-                                        eDate, vCode, zCode);
+                                        eDate, sVCode, zCode);
                         return res != null ? res : 0L;
                 });
 
                 CompletableFuture<Long> cfSleeperQtySet = CompletableFuture.supplyAsync(() -> {
                         Long res = poItemRepository.sumFilteredQtyByItemCatDescrAndUomSet("PSC Mainline Sleeper", sDate,
-                                        eDate, vCode, zCode);
+                                        eDate, sVCode, zCode);
                         return res != null ? res : 0L;
                 });
 
@@ -4225,6 +4233,11 @@ public class reportsImpl implements reports {
                                 ? java.time.LocalDate.parse(endDStr.trim()).atTime(23, 59, 59)
                                 : null;
 
+                // Sleeper: filter by the selected vendor's own code, so BG SLEEPER / B G SLEEPER WORKS are not merged
+                if (isSleeper && !vCode.isBlank() && !"all".equalsIgnoreCase(vCode.trim())) {
+                        List<String> codes = sleeperVendorPlantRepository.findVendorCodesByExactCompanyName(vCode.replace("+", " ").trim());
+                        if (codes.size() == 1) vCode = codes.get(0);
+                }
                 List<Object[]> rawList = poItemRepository.fetchPoIssuedDetailsRaw(itemCatDescr, vCode, zCode, startDate,
                                 endDate);
                 if (rawList == null || rawList.isEmpty()) {

@@ -67,6 +67,10 @@ public interface VendorPlantRepository extends JpaRepository<VendorPlant, Long> 
         """, nativeQuery = true)
     List<String> findVendorCodesByExactCompanyName(@Param("companyName") String companyName);
 
+    // Plant ids of one vendor code (e.g. ":31322" -> ":31322/Hanumangarh").
+    @Query(value = "SELECT DISTINCT plant_id FROM vendor_plant WHERE vendor_code = :vendorCode AND plant_id IS NOT NULL AND plant_id <> ''", nativeQuery = true)
+    List<String> findPlantIdsOfVendorCode(@Param("vendorCode") String vendorCode);
+
     @Query("SELECT DISTINCT new com.sarthi.Sleeper.dto.SleeperDashboardDtos.PlantDTO(v.plantName, v.plantId) FROM VendorPlant v WHERE v.companyName = :companyName AND v.plantId IS NOT NULL AND v.plantId <> '' ORDER BY v.plantName")
     List<PlantDTO> findPlantsByCompanyName(@Param("companyName") String companyName);
 
