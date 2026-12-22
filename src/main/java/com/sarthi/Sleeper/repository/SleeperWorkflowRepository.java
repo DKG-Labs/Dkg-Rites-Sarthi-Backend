@@ -993,6 +993,24 @@ AND t.workflowTransitionId = (
             @Param("startDate") java.time.LocalDateTime startDate,
             @Param("endDate") java.time.LocalDateTime endDate);
 
+    /** Final ICs issued (latest workflow step SEND_CALL_TO_IBS) per PO, for the Sleeper PO Issued list. */
+    @Query(value = """
+        SELECT SUBSTRING_INDEX(TRIM(sic.po_no), '/', 1) AS po_no, COUNT(DISTINCT swt.request_id) AS ics
+        FROM sleeper_workflow_transaction swt
+        INNER JOIN (
+            SELECT request_id, MAX(workflow_transition_id) AS max_id
+            FROM sleeper_workflow_transaction
+            WHERE workflow_id = 2
+            GROUP BY request_id
+        ) latest ON swt.request_id = latest.request_id AND swt.workflow_transition_id = latest.max_id
+        INNER JOIN sleeper_inspection_call sic ON sic.call_no = CONVERT(swt.request_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        WHERE swt.workflow_id = 2
+          AND (UPPER(COALESCE(swt.status, '')) = 'SEND_CALL_TO_IBS' OR UPPER(COALESCE(swt.action, '')) = 'SEND_CALL_TO_IBS')
+          AND SUBSTRING_INDEX(TRIM(sic.po_no), '/', 1) IN (:poNos)
+        GROUP BY SUBSTRING_INDEX(TRIM(sic.po_no), '/', 1)
+    """, nativeQuery = true)
+    List<Object[]> countFinalIcIssuedBySleeperPoNos(@Param("poNos") java.util.Collection<String> poNos);
+
     /** Picks the cheap query when neither vendor nor zone filter is set (null, blank or "all"). */
     default Long countSleeperIcIssuedSmart(String vendorPlantCode, String zonalRailway,
                                            java.time.LocalDateTime startDate, java.time.LocalDateTime endDate) {

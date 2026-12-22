@@ -4240,7 +4240,43 @@ public class reportsImpl implements reports {
                 }
                 List<Object[]> rawList = poItemRepository.fetchPoIssuedDetailsRaw(itemCatDescr, vCode, zCode, startDate,
                                 endDate);
-                if (rawList == null || rawList.isEmpty()) {
+                rawList = rawList == null ? new ArrayList<>() : new ArrayList<>(rawList);   // older POs may be added below
+
+                // Sleeper: Accepted Qty = quantity accepted on ICs issued in the selected period (same rule as the
+                // Final Accepted card / IC Issued list), and POs issued earlier that got ICs in the period are listed
+                // too, so the list adds up to the card.
+                Map<String, Long> sleeperAcceptedInPeriod = new HashMap<>();
+                if (isSleeper) {
+                        List<Object[]> accRows = sleeperFinalResultRepository.sumFinalAcceptedByPoIssuedBetween(
+                                        startDStr.isBlank() ? null : startDStr.trim(), endDStr.isBlank() ? null : endDStr.trim());
+                        if (accRows != null) {
+                                for (Object[] r : accRows) {
+                                        if (r[0] == null || r[2] == null) continue;
+                                        long q = ((Number) r[2]).longValue();
+                                        if (q <= 0) continue;
+                                        String key = r[0].toString().trim() + "_" + (r[1] != null ? r[1].toString() : "nos");
+                                        sleeperAcceptedInPeriod.merge(key, q, Long::sum);
+                                }
+                        }
+                        if (startDate != null || endDate != null) {
+                                Set<String> listed = rawList.stream().map(r -> r[1] != null ? r[1].toString().trim() : "")
+                                                .collect(Collectors.toSet());
+                                Set<String> olderWithIcs = sleeperAcceptedInPeriod.keySet().stream()
+                                                .map(k -> k.substring(0, k.lastIndexOf('_')))
+                                                .filter(po -> !listed.contains(po))
+                                                .collect(Collectors.toSet());
+                                if (!olderWithIcs.isEmpty()) {
+                                        // same vendor / zone filters, any PO date
+                                        List<Object[]> anyDate = poItemRepository.fetchPoIssuedDetailsRaw(itemCatDescr, vCode, zCode, null, null);
+                                        if (anyDate != null) {
+                                                for (Object[] r : anyDate) {
+                                                        if (r[1] != null && olderWithIcs.contains(r[1].toString().trim())) rawList.add(r);
+                                                }
+                                        }
+                                }
+                        }
+                }
+                if (rawList.isEmpty()) {
                         return Collections.emptyList();
                 }
 
@@ -4282,7 +4318,7 @@ public class reportsImpl implements reports {
                         }
 
                         // Sleeper accepted quantities
-                        if (isSleeper || (!isRailpad && !isErc)) {
+                        if (!isSleeper && !isRailpad && !isErc) {
                                 try {
                                         List<Object[]> sleeperRes = poItemRepository.findSleeperAcceptedQtyByPoNos(poNos);
                                         if (sleeperRes != null) {
@@ -4321,12 +4357,16 @@ public class reportsImpl implements reports {
                         }
                 }
 
-                // Final ICs issued (sent to IBS) per PO, reported for ERC and Rail Pad
+                if (isSleeper) acceptedQtyMap.putAll(sleeperAcceptedInPeriod);
+
+                // Final ICs issued (sent to IBS) per PO, reported for ERC, Rail Pad and Sleeper
                 Map<String, Long> icIssuedByPo = new HashMap<>();
-                if ((isErc || isRailpad) && !poNos.isEmpty()) {
+                if ((isErc || isRailpad || isSleeper) && !poNos.isEmpty()) {
                         try {
                                 List<Object[]> icRows = isErc
                                         ? workflowTransitionRepository.countFinalIcIssuedByPoNos(poNos)
+                                        : isSleeper
+                                        ? sleeperWorkflowRepository.countFinalIcIssuedBySleeperPoNos(poNos)
                                         : workflowTransitionRepository.countFinalIcIssuedByRailPadPoNos(poNos);
                                 if (icRows != null) {
                                         for (Object[] r : icRows) {
@@ -4373,7 +4413,7 @@ public class reportsImpl implements reports {
                         long balanceQty = Math.max(poQty - acceptedQty, 0L);
                         String pdfPath = (row.length > 6 && row[6] != null) ? row[6].toString() : null;
 
-                        Long icIssuedCount = (isErc || isRailpad) ? icIssuedByPo.getOrDefault(poNo.trim(), 0L) : null;
+                        Long icIssuedCount = (isErc || isRailpad || isSleeper) ? icIssuedByPo.getOrDefault(poNo.trim(), 0L) : null;
                         PoIssuedDetailDto dto = new PoIssuedDetailDto(
                                         rly, poNo, poDate, vendorDetails, poQty, uom, acceptedQty, balanceQty, pdfPath,
                                         icIssuedCount);
