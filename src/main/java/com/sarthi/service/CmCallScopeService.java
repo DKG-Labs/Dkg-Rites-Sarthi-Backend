@@ -21,6 +21,12 @@ import java.util.stream.Collectors;
 @Service
 public class CmCallScopeService {
 
+    /**
+     * CM Profile: a CM now sees every CM's calls so the CM filter lists all Controlling Managers
+     * (the screen still selects only the logged-in CM by default). Set true to restore own-calls-only.
+     */
+    private static final boolean SCOPE_CM_TO_OWN_CALLS = false;
+
     private static final Set<String> CM_ROLES = Set.of("cm", "control manager", "controlling manager");
     private static final Set<String> SEE_ALL_ROLES = Set.of(
             "admin", "super admin", "rites admin", "sbu head", "railway board", "rites management");
@@ -56,7 +62,7 @@ public class CmCallScopeService {
     }
 
     public List<InspectionCallsReportDto> scopeToLoggedInCm(List<InspectionCallsReportDto> rows) {
-        if (rows == null || rows.isEmpty()) return rows;
+        if (!SCOPE_CM_TO_OWN_CALLS || rows == null || rows.isEmpty()) return rows;
 
         UserMaster user = currentUser();
         if (user == null || !isCmOnly(user)) return rows;
@@ -104,6 +110,7 @@ public class CmCallScopeService {
      * (Admin / SBU Head / Railway Board / other roles). Lets the DB process only that CM's calls.
      */
     public int cmUserIdFilter() {
+        if (!SCOPE_CM_TO_OWN_CALLS) return 0;
         UserMaster user = currentUser();
         return (user != null && user.getUserId() != null && isCmOnly(user)) ? user.getUserId() : 0;
     }

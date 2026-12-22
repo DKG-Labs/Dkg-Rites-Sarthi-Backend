@@ -1899,9 +1899,14 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
         ModuleWisePageLookups(List<SleeperWorkflowTransaction> txs) {
             java.util.Map<Integer, List<Long>> idsByModule = new java.util.HashMap<>();
             for (SleeperWorkflowTransaction tx : txs) {
+                if (tx.getModuleId() == null || tx.getRequestId() == null) continue;
                 int m = tx.getModuleId().intValue();
                 if ((m >= 5 && m <= 10) || (m >= 13 && m <= 18)) {
-                    idsByModule.computeIfAbsent(m, k -> new ArrayList<>()).add(Long.valueOf(tx.getRequestId().trim()));
+                    try {
+                        idsByModule.computeIfAbsent(m, k -> new ArrayList<>()).add(Long.valueOf(tx.getRequestId().trim()));
+                    } catch (NumberFormatException ignored) {
+                        log.warn("Skipping non-numeric requestId '{}' for module {}", tx.getRequestId(), m);
+                    }
                 }
             }
             idsByModule.forEach((m, ids) -> {
@@ -1929,7 +1934,12 @@ public class SleeperWorkflowServiceImpl implements SleeperWorkflowService {
         }
 
         Object rm(SleeperWorkflowTransaction tx) {
-            return rmRows.get(tx.getModuleId().intValue() + ":" + Long.valueOf(tx.getRequestId().trim()));
+            if (tx.getModuleId() == null || tx.getRequestId() == null) return null;
+            try {
+                return rmRows.get(tx.getModuleId().intValue() + ":" + Long.valueOf(tx.getRequestId().trim()));
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
         }
 
         List<SleeperPoiIeMapping> mainIe(String poi, String plant) {

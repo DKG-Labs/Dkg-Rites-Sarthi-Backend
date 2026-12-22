@@ -348,18 +348,27 @@ public class UserServiceImpl implements UserService {
                                     "Please select the RIO for the SBU Head."));
                 }
 
-                // 1 region = 1 SBU Head: block only if ANOTHER user already holds this region
+                // 1 region = 1 SBU Head: block only if ANOTHER user is still the active SBU Head of this region
                 Optional<RegionSbuHead> existing = regionSbuHeadRepository.findByRegionName(sbuRegion);
                 if (existing.isPresent()) {
-                    Integer holder = existing.get().getSbuHeadUserId();
+                    RegionSbuHead row = existing.get();
+                    Integer holder = row.getSbuHeadUserId();
                     if (holder != null && !holder.equals(userMaster.getUserId())) {
-                        throw new BusinessException(
-                                new ErrorDetails(AppConstant.ERROR_CODE_RESOURCE,
-                                        AppConstant.ERROR_TYPE_CODE_VALIDATION,
-                                        AppConstant.ERROR_TYPE_VALIDATION,
-                                        "SBU Head already exists for region: " + sbuRegion));
+                        Optional<UserMaster> holderUser = userMasterRepository.findById(holder);
+                        if (isActiveSbuHeadOf(holderUser.orElse(null), sbuRegion)) {
+                            throw new BusinessException(
+                                    new ErrorDetails(AppConstant.ERROR_CODE_RESOURCE,
+                                            AppConstant.ERROR_TYPE_CODE_VALIDATION,
+                                            AppConstant.ERROR_TYPE_VALIDATION,
+                                            "SBU Head already exists for region: " + sbuRegion
+                                                    + " (" + holderUser.map(UserMaster::getFullName).orElse("user " + holder) + ")"));
+                        }
                     }
-                    // Same user (edit/update): mapping already in place, nothing to add
+                    // Free, stale (holder no longer SBU Head of this region / inactive / deleted) or the same user
+                    if (!userMaster.getUserId().equals(holder)) {
+                        row.setSbuHeadUserId(userMaster.getUserId());
+                        regionSbuHeadRepository.save(row);
+                    }
                 } else {
                     RegionSbuHead sbu = new RegionSbuHead();
                     sbu.setRegionName(sbuRegion);
@@ -1962,6 +1971,14 @@ public class UserServiceImpl implements UserService {
         return allUsers.stream()
                 .map(u -> mapToResponseDTOWithContext(u, vendorCodeToName, rioUserMap, vendorCodeToPpm, ieFieldsRioMap, userRolesMap, ieProfileRioMap))
                 .collect(Collectors.toList());
+    }
+
+    /** True when the user still holds the region: active, has the SBU Head role and the same region. */
+    private static boolean isActiveSbuHeadOf(UserMaster u, String region) {
+        if (u == null || !AppConstant.USER_STATUS.equalsIgnoreCase(String.valueOf(u.getStatus()).trim())) return false;
+        boolean sbuRole = u.getRoleName() != null && java.util.Arrays.stream(u.getRoleName().split(","))
+                .anyMatch(r -> "SBU Head".equalsIgnoreCase(r.trim()));
+        return sbuRole && region.equalsIgnoreCase(String.valueOf(u.getRio()).trim());
     }
 
     @Override

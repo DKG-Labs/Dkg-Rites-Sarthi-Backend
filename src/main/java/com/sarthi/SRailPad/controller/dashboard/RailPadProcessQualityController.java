@@ -27,6 +27,14 @@ public class RailPadProcessQualityController {
         return ResponseEntity.ok(ResponseBuilder.getSuccessResponse(service.getPlantWiseQuality(startDate, endDate)));
     }
 
+    /** Reports → Monthly Analysis of Process Inspection (FY + period, Nos, qty under process). */
+    @GetMapping("/monthly-analysis")
+    public ResponseEntity<Object> getMonthlyAnalysis(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        return ResponseEntity.ok(ResponseBuilder.getSuccessResponse(service.getMonthlyAnalysis(startDate, endDate)));
+    }
+
     @GetMapping("/month-wise")
     public ResponseEntity<Object> getPlantMonthWise(
             @RequestParam String plantId,

@@ -3028,7 +3028,10 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
                 dto.setPoNo(callEntity.getPoNo());
                 dto.setPoSr(callEntity.getPoSr());
                 dto.setOfferedQty(callEntity.getTotalQty() != null ? callEntity.getTotalQty() : 0L);
-                dto.setCallDate(callEntity.getInspectionDate() != null ? String.valueOf(callEntity.getInspectionDate()) : null);
+                // Call date = date the call was raised (also sent to IBS as callRecvDt), not the inspection date
+                dto.setCallDate(callEntity.getCreatedAt() != null
+                        ? String.valueOf(callEntity.getCreatedAt().toLocalDate())
+                        : (callEntity.getInspectionDate() != null ? String.valueOf(callEntity.getInspectionDate()) : null));
                 dto.setDrawingNo(callEntity.getDrawingNo());
                 dto.setRailPadType(callEntity.getRailPadType());
 

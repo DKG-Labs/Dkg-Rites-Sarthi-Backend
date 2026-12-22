@@ -4,6 +4,7 @@ import com.sarthi.ercmonthlyreport.service.MonthlyReportUploadService;
 import com.sarthi.util.APIResponse;
 import com.sarthi.util.ResponseBuilder;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
 
 /** Railway Dashboard → Monthly Report → Year → Month: uploaded (modified) report versions. */
 @RestController
@@ -55,7 +57,9 @@ public class MonthlyReportUploadController {
         MonthlyReportUploadService.FileContent f = service.getFile(product, id);
         ContentDisposition disposition = (download ? ContentDisposition.attachment() : ContentDisposition.inline())
                 .filename(f.fileName(), StandardCharsets.UTF_8).build();
+        // A version's file never changes (a new upload is a new id): the browser may keep it privately for a day
         return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS).cachePrivate())
                 .contentType(MediaType.parseMediaType(f.contentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
                 .body(f.bytes());

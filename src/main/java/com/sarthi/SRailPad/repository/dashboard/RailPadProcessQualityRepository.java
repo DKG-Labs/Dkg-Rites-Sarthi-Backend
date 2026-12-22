@@ -91,6 +91,30 @@ public interface RailPadProcessQualityRepository extends Repository<RailInspecti
             + " GROUP BY plant_key, b.reason_for_rejection", nativeQuery = true)
     List<Object[]> findRejectionsByPlant(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
 
+    /**
+     * Production verification (process IC) totals, Nos.
+     * [0] vendorCode, [1] plantKey, [2] inspectedNos, [3] acceptedNos, [4] rejectedNos
+     */
+    @Query(value = "SELECT MAX(ic.vendor_code), " + PLANT_KEY + " AS plant_key,"
+            + " COALESCE(SUM(r.total_manufactured_qty), 0),"
+            + " COALESCE(SUM(COALESCE(r.total_accepted_qty,"
+            + "   COALESCE(r.total_manufactured_qty, 0) - COALESCE(r.total_rejected_qty, 0))), 0),"
+            + " COALESCE(SUM(r.total_rejected_qty), 0)"
+            + " FROM rail_process_inspection_result r"
+            + " JOIN rail_inspection_call ic ON r.inspection_call_id = ic.id"
+            + " WHERE" + PROCESS_IC_DATE + "BETWEEN :startDate AND :endDate"
+            + " GROUP BY plant_key", nativeQuery = true)
+    List<Object[]> findProcessTotalsByPlant(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    /** Final calls whose IC is made — offered qty in Nos (total_qty). [0] vendorCode, [1] plantKey, [2] offeredNos */
+    @Query(value = "SELECT MAX(ic.vendor_code), " + PLANT_KEY + " AS plant_key, COALESCE(SUM(ic.total_qty), 0)"
+            + " FROM rail_inspection_call ic"
+            + " WHERE UPPER(COALESCE(ic.call_type, 'FINAL')) LIKE 'FINAL%'"
+            + " AND (UPPER(COALESCE(ic.status, '')) LIKE '%IC_ISSUED%' OR UPPER(COALESCE(ic.status, '')) LIKE '%COMPLETE%')"
+            + " AND DATE(ic.created_at) BETWEEN :startDate AND :endDate"
+            + " GROUP BY plant_key", nativeQuery = true)
+    List<Object[]> findFinalOfferedByPlant(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
     /** Month-wise process IC qty for one plant, Nos. [0] yyyy-MM, [1] inspectedNos */
     @Query(value = "SELECT DATE_FORMAT(" + PROCESS_IC_DATE + ", '%Y-%m') AS ym, COALESCE(SUM(r.total_manufactured_qty), 0)"
             + " FROM rail_process_inspection_result r"

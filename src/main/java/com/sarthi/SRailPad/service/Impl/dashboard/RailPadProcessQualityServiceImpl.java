@@ -1,5 +1,6 @@
 package com.sarthi.SRailPad.service.Impl.dashboard;
 
+import com.sarthi.SRailPad.dto.dashboard.RailPadProcessAnalysisDto;
 import com.sarthi.SRailPad.dto.dashboard.RailPadProcessQualityDto;
 import com.sarthi.SRailPad.dto.dashboard.RailPadProcessQualityMonthDto;
 import com.sarthi.SRailPad.repository.dashboard.RailPadProcessQualityRepository;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -31,6 +33,7 @@ import static com.sarthi.SRailPad.util.RailPadRejectionBuckets.SURFACE_ROUGHNESS
 public class RailPadProcessQualityServiceImpl implements RailPadProcessQualityService {
 
     private static final int DEFAULT_MONTHS = 6;
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
     private final RailPadProcessQualityRepository repository;
 
@@ -86,6 +89,100 @@ public class RailPadProcessQualityServiceImpl implements RailPadProcessQualitySe
         list.sort(Comparator.comparing(RailPadProcessQualityDto::getCompanyName, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(RailPadProcessQualityDto::getPlantName, String.CASE_INSENSITIVE_ORDER));
         return list;
+    }
+
+    /** Monthly analysis cache by period: periods ending before today 1 h, a period running up to today 10 min. */
+    private static final long CLOSED_TTL_MS = 60 * 60 * 1000L;
+    private static final long OPEN_TTL_MS = 10 * 60 * 1000L;
+    private static final int CACHE_MAX = 48;
+    private final java.util.concurrent.ConcurrentHashMap<String, Object[]> analysisCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Override
+    public List<RailPadProcessAnalysisDto> getMonthlyAnalysis(LocalDate startDate, LocalDate endDate) {
+        LocalDate end = endDate != null ? endDate : LocalDate.now(IST);
+        LocalDate start = startDate != null ? startDate : end.withDayOfMonth(1);
+        String key = start + "|" + end;
+        long now = System.currentTimeMillis();
+        long ttl = end.isBefore(LocalDate.now(IST)) ? CLOSED_TTL_MS : OPEN_TTL_MS;
+        Object[] hit = analysisCache.get(key);
+        if (hit != null && now - (Long) hit[0] < ttl) {
+            @SuppressWarnings("unchecked")
+            List<RailPadProcessAnalysisDto> cached = (List<RailPadProcessAnalysisDto>) hit[1];
+            return cached;
+        }
+        List<RailPadProcessAnalysisDto> rows = loadMonthlyAnalysis(start, end);
+        if (analysisCache.size() >= CACHE_MAX) analysisCache.clear(); // keeps memory bounded
+        analysisCache.put(key, new Object[]{now, List.copyOf(rows)});
+        return rows;
+    }
+
+    private List<RailPadProcessAnalysisDto> loadMonthlyAnalysis(LocalDate start, LocalDate end) {
+        LocalDate fyStart = LocalDate.of(end.getMonthValue() >= 4 ? end.getYear() : end.getYear() - 1, 4, 1);
+
+        Map<String, RailPadProcessAnalysisDto> rows = new LinkedHashMap<>();
+        for (Object[] r : repository.findProcessTotalsByPlant(fyStart, end)) {
+            RailPadProcessAnalysisDto dto = analysisRow(rows, r);
+            dto.setFyInspected(num(r[2]));
+            dto.setFyAcceptance(num(r[3]));
+            dto.setFyRejection(num(r[4]));
+        }
+        for (Object[] r : repository.findProcessTotalsByPlant(start, end)) {
+            RailPadProcessAnalysisDto dto = analysisRow(rows, r);
+            dto.setMonthInspected(num(r[2]));
+            dto.setMonthAcceptance(num(r[3]));
+            dto.setMonthRejection(num(r[4]));
+        }
+        for (Object[] r : repository.findFinalOfferedByPlant(fyStart, end)) {
+            analysisRow(rows, r).setFinalOffered(num(r[2]));
+        }
+        Map<String, long[]> monthBuckets = new HashMap<>();
+        for (Object[] r : repository.findRejectionsByPlant(start, end)) {
+            long[] b = monthBuckets.computeIfAbsent(key(r), k -> new long[RailPadRejectionBuckets.SIZE]);
+            RailPadRejectionBuckets.add(b, str(r[2]), num(r[3]), r[4] != null ? num(r[4]) : 1L);
+        }
+
+        Map<String, String[]> plantNames = new HashMap<>();
+        for (Object[] r : repository.findPlantNames()) {
+            plantNames.put(cleanPlant(str(r[1])), new String[]{str(r[2]), str(r[3])});
+        }
+        Map<String, String> companyByPoi = new HashMap<>();
+        Map<String, String> companyByVendor = new HashMap<>();
+        for (Object[] r : repository.findCompanyNames()) {
+            companyByVendor.putIfAbsent(str(r[0]), str(r[2]));
+            companyByPoi.putIfAbsent(str(r[1]), str(r[2]));
+        }
+
+        rows.values().forEach(dto -> {
+            String[] names = plantNames.get(dto.getPlantId());
+            dto.setPlantName(names != null && !names[0].isBlank() ? names[0] : dto.getPlantId());
+            String poi = dto.getPlantId().split("/", 2)[0].replace(":", "").trim();
+            String company = companyByPoi.getOrDefault(poi,
+                    companyByVendor.get(dto.getVendorCode().replace(":", "").trim()));
+            dto.setCompanyName(company != null ? company : (names != null ? names[1] : ""));
+            dto.setFyRejectionPercentage(pct(dto.getFyRejection(), dto.getFyInspected()));
+            dto.setMonthRejectionPercentage(pct(dto.getMonthRejection(), dto.getMonthInspected()));
+            dto.setQtyUnderProcess(Math.max(0, dto.getFyAcceptance() - dto.getFinalOffered()));
+            long[] b = monthBuckets.getOrDefault(dto.getPlantId(), new long[RailPadRejectionBuckets.SIZE]);
+            for (int i = 0; i < RailPadRejectionBuckets.SIZE; i++) {
+                dto.getMonthDefects().put(RailPadRejectionBuckets.LABELS[i], b[i]);
+            }
+        });
+
+        // Plants with no process inspection in the FY (final calls only) are left out
+        List<RailPadProcessAnalysisDto> list = new ArrayList<>(rows.values().stream()
+                .filter(d -> d.getFyInspected() > 0 || d.getMonthInspected() > 0).toList());
+        list.sort(Comparator.comparing(RailPadProcessAnalysisDto::getCompanyName, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(RailPadProcessAnalysisDto::getPlantName, String.CASE_INSENSITIVE_ORDER));
+        return list;
+    }
+
+    private static RailPadProcessAnalysisDto analysisRow(Map<String, RailPadProcessAnalysisDto> rows, Object[] r) {
+        return rows.computeIfAbsent(key(r), k -> {
+            RailPadProcessAnalysisDto dto = new RailPadProcessAnalysisDto();
+            dto.setVendorCode(str(r[0]));
+            dto.setPlantId(k);
+            return dto;
+        });
     }
 
     @Override

@@ -6837,7 +6837,11 @@ public List<WorkflowTransitionDto> allDisposedWorkflowTransitions(String rio) {
             if (callEntity != null) {
                 dto.setPoNo(callEntity.getPoNo());
                 dto.setPoSr(callEntity.getPoSerialNo());
-                dto.setCallDate(callEntity.getDesiredInspectionDate() != null ? String.valueOf(callEntity.getDesiredInspectionDate()) : null);
+                // Call date = date the call was raised (EF-26111601 -> 2026-11-16), also sent to IBS as callRecvDt.
+                // Was the desired inspection date, which made IBS bill lookup fail ("IC record not found").
+                dto.setCallDate(callEntity.getCreatedAt() != null
+                        ? String.valueOf(callEntity.getCreatedAt().toLocalDate())
+                        : (callEntity.getDesiredInspectionDate() != null ? String.valueOf(callEntity.getDesiredInspectionDate()) : null));
                 dto.setErcType(callEntity.getErcType());
 
                 // Fetch Case No from preloaded PoHeaders map

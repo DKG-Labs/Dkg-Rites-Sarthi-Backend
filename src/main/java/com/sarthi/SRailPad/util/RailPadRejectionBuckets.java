@@ -13,6 +13,9 @@ import java.util.regex.Pattern;
 public final class RailPadRejectionBuckets {
 
     public static final int SIZE = 10;
+    /** Display names, same order as the buckets. */
+    public static final String[] LABELS = {"Short Moulding", "Bubbles/Blisters", "Surface Roughness", "Nylon Cord Exposure",
+            "Uneven Edges", "Unclean Cut Sides", "Blow Holes", "Porosity", "Improper Grooves", "Other"};
     public static final int SHORT_MOULDING = 0;
     public static final int BUBBLES_BLISTERS = 1;
     public static final int SURFACE_ROUGHNESS = 2;

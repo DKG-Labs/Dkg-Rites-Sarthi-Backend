@@ -69,8 +69,9 @@ public class IcAnnexuresPageService {
         }
         List<Key> base = new ArrayList<>(byCall.values());
         if (poNumber != null && !poNumber.isBlank()) {
-            String po = poNumber.trim();
-            base.removeIf(k -> !po.equals(k.poNo() == null ? "" : k.poNo().trim()));
+            // compare the PO part only: a call's PO can carry its item serial ("PO/001")
+            String po = poNumber.trim().split("/")[0].trim();
+            base.removeIf(k -> !po.equals(k.poNo() == null ? "" : k.poNo().trim().split("/")[0].trim()));
         }
 
         // ---- counts for the stage cards (before stage / search) ----
