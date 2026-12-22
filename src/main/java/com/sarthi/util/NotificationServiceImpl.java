@@ -511,12 +511,21 @@ public class NotificationServiceImpl implements NotificationService {
             Map<String,Object> payload,
             String error){
 
+        try {
         MailNotificationMaster notification =
                 new MailNotificationMaster();
 
-        notification.setRecipientEmail(to);
-        notification.setSubject(subject);
-        notification.setTemplateName(templateName);
+        // module / event_type / reference_no / recipient_name are NOT NULL in the table
+        String tpl = templateName != null ? templateName : "MAIL";
+        Object ref = payload == null ? null
+                : payload.getOrDefault("callNo", payload.getOrDefault("requestId", payload.get("icNumber")));
+        notification.setModule("MAIL");
+        notification.setEventType(tpl.length() > 50 ? tpl.substring(0, 50) : tpl);
+        notification.setReferenceNo(ref != null ? String.valueOf(ref) : "-");
+        notification.setRecipientName(to != null ? to : "-");
+        notification.setRecipientEmail(to != null ? to : "-");
+        notification.setSubject(subject == null ? "-" : subject.length() > 300 ? subject.substring(0, 300) : subject);
+        notification.setTemplateName(tpl.length() > 100 ? tpl.substring(0, 100) : tpl);
 
         try{
             notification.setPayload(
@@ -542,7 +551,9 @@ public class NotificationServiceImpl implements NotificationService {
         history.setAttemptedAt(LocalDateTime.now());
 
         notificationHistoryRepository.save(history);
-
+        } catch (Exception e) {
+            log.error("Could not record failed mail to {}: {}", to, e.getMessage(), e);
+        }
     }
 
 

@@ -13,8 +13,8 @@ public final class MonthlyReportUploadConstants {
     public static final long MAX_BYTES = 5L * 1024 * 1024;
     public static final int FIRST_YEAR = 2025;
 
-    /** Products that have a monthly report today; add SLEEPER / RAILPAD here when their reports exist. */
-    public static final Set<String> PRODUCTS = Set.of("ERC", "SLEEPER");
+    /** Products that have a monthly report today. */
+    public static final Set<String> PRODUCTS = Set.of("ERC", "SLEEPER", "RAILPAD");
 
     /** Extension → [file type, content type]. */
     public static final Map<String, String[]> FILE_TYPES = Map.of(
@@ -22,7 +22,10 @@ public final class MonthlyReportUploadConstants {
             "ppt", new String[] { "PPT", "application/vnd.ms-powerpoint" },
             "pptx", new String[] { "PPTX", "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
 
+    /** RITES Management (DB role "Rites Admin") only. */
     public static final Set<String> UPLOAD_ROLES = Set.of("RITES ADMIN");
     public static final Set<String> VIEW_ROLES = Set.of("RITES ADMIN", "ADMIN", "SUPER ADMIN", "RAILWAY BOARD", "RAILWAY_BOARD", "RB",
-            "CM", "CONTROL MANAGER", "CONTROLLING MANAGER");
+            "ZONAL RAILWAY", "CM", "CONTROL MANAGER", "CONTROLLING MANAGER", "SBU HEAD");
+    /** See only the uploaded report (no system-generated report), unless they also hold another view role. */
+    public static final Set<String> UPLOADED_ONLY_ROLES = Set.of("RAILWAY BOARD", "RAILWAY_BOARD", "RB", "ZONAL RAILWAY");
 }

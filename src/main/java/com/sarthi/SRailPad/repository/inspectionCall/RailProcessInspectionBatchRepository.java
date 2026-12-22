@@ -13,7 +13,15 @@ public interface RailProcessInspectionBatchRepository extends JpaRepository<Rail
 
     List<RailProcessInspectionBatch> findByDeclarationBatchId(Long declarationBatchId);
 
-    @Query("SELECT b FROM RailProcessInspectionBatch b WHERE b.declarationBatchId IN :declarationBatchIds AND (b.result.inspectionCall.callNo <> :excludeCallNo OR :excludeCallNo IS NULL OR :excludeCallNo = '')")
+    /**
+     * Cancelled / withdrawn calls release their batches so the production can be offered again in a new process call.
+     * Rejected calls keep their batches as used (the rejected production is not offered again).
+     */
+    String LIVE_CALL = " AND UPPER(COALESCE(b.result.inspectionCall.status, '')) NOT LIKE '%CANCEL%'"
+            + " AND UPPER(COALESCE(b.result.inspectionCall.status, '')) NOT LIKE '%WITHDRAW%' ";
+
+    @Query("SELECT b FROM RailProcessInspectionBatch b WHERE b.declarationBatchId IN :declarationBatchIds AND (b.result.inspectionCall.callNo <> :excludeCallNo OR :excludeCallNo IS NULL OR :excludeCallNo = '')"
+            + LIVE_CALL)
     List<RailProcessInspectionBatch> findByDeclarationBatchIdInAndExcludeCallNo(
             @Param("declarationBatchIds") List<Long> declarationBatchIds,
             @Param("excludeCallNo") String excludeCallNo);
@@ -25,7 +33,7 @@ public interface RailProcessInspectionBatchRepository extends JpaRepository<Rail
     @Query("SELECT b FROM RailProcessInspectionBatch b WHERE b.productionDate IN :dates AND b.batchNo IN :batchNos " +
            "AND b.result.inspectionCall.poNo = :poNo " +
            "AND (b.result.inspectionCall.callNo <> :excludeCallNo OR :excludeCallNo IS NULL OR :excludeCallNo = '') " +
-           "AND (b.declarationBatchId IS NULL OR b.declarationBatchId NOT IN :liveIds)")
+           "AND (b.declarationBatchId IS NULL OR b.declarationBatchId NOT IN :liveIds)" + LIVE_CALL)
     List<RailProcessInspectionBatch> findUsageOnDeletedBatchIds(
             @Param("poNo") String poNo,
             @Param("dates") java.util.Collection<java.time.LocalDate> dates,

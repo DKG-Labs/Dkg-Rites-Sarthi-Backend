@@ -102,7 +102,19 @@ public class MonthlyReportUploadServiceImpl implements MonthlyReportUploadServic
                 .findByProductAndReportYearAndReportMonthOrderByVersionNoDesc(product(product), year, month)
                 .stream().map(MonthlyReportUploadDTO::of).toList();
         MonthlyReportUploadDTO active = history.stream().filter(h -> h.active() && !h.deleted()).findFirst().orElse(null);
-        return new MonthlyReportMonthDTO(active, history, hasRole(user, UPLOAD_ROLES));
+        return new MonthlyReportMonthDTO(active, history, hasRole(user, UPLOAD_ROLES), canViewSystem(user));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void requireSystemView() {
+        UserMaster user = require(VIEW_ROLES, "You do not have access to the monthly report.");
+        if (!canViewSystem(user)) throw denied("Only the uploaded monthly report is available for your role.");
+    }
+
+    /** A view role that is not uploaded-only (Railway Board / Zonal Railway); several roles → the widest wins. */
+    private boolean canViewSystem(UserMaster user) {
+        return roleNamesOf(user).stream().anyMatch(r -> VIEW_ROLES.contains(r) && !UPLOADED_ONLY_ROLES.contains(r));
     }
 
     @Override
@@ -209,11 +221,16 @@ public class MonthlyReportUploadServiceImpl implements MonthlyReportUploadServic
     }
 
     private boolean hasRole(UserMaster user, Set<String> roles) {
-        Set<String> mine = Stream.concat(Stream.of(user.getRoleName()), roleRepository.roleNamesOf(user.getUserId()).stream())
+        return roleNamesOf(user).stream().anyMatch(roles::contains);
+    }
+
+    /** All the user's roles, upper case: user_master.role_name (comma list) + user_role_master. */
+    private Set<String> roleNamesOf(UserMaster user) {
+        Stream<String> own = user.getRoleName() == null ? Stream.empty() : Stream.of(user.getRoleName().split(","));
+        return Stream.concat(own, roleRepository.roleNamesOf(user.getUserId()).stream())
                 .filter(r -> r != null && !r.isBlank())
                 .map(r -> r.trim().toUpperCase(Locale.ROOT))
                 .collect(Collectors.toSet());
-        return mine.stream().anyMatch(roles::contains);
     }
 
     private static String nameOf(UserMaster user) {

@@ -19,6 +19,9 @@ public interface MonthlyReportUploadService {
     /** File bytes + metadata of one version. */
     FileContent getFile(String product, long id);
 
+    /** Throws 403 unless the caller may see the system-generated monthly report. */
+    void requireSystemView();
+
     /** Soft delete; the newest remaining version becomes active. */
     MonthlyReportUploadDTO delete(String product, long id);
 
