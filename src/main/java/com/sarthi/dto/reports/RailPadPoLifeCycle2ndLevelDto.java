@@ -21,4 +21,17 @@ public class RailPadPoLifeCycle2ndLevelDto {
     private Double processRejectionPercentage;
     private Double finalRejectionPercentage;
     private Double totalRejectionPercentage;
+    /** PO item unit (e.g. Nos, Set); set after construction */
+    private String uom;
+    /** Sets / Nos split (set after construction). */
+    private RailPadSetNosQty setNos;
+
+    public RailPadPoLifeCycle2ndLevelDto(Integer slNo, String srNo, String railPadType, String consignee,
+                                         LocalDateTime originalDpDate, LocalDateTime extendedDpDate,
+                                         Integer poSrNoQty, Integer balanceQty, Integer noOfIcs,
+                                         Double processRejectionPercentage, Double finalRejectionPercentage,
+                                         Double totalRejectionPercentage) {
+        this(slNo, srNo, railPadType, consignee, originalDpDate, extendedDpDate, poSrNoQty, balanceQty, noOfIcs,
+                processRejectionPercentage, finalRejectionPercentage, totalRejectionPercentage, null, null);
+    }
 }

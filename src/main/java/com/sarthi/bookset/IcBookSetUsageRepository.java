@@ -9,7 +9,7 @@ import java.util.Optional;
 @Repository
 public interface IcBookSetUsageRepository extends JpaRepository<IcBookSetUsage, Long> {
 
-    Optional<IcBookSetUsage> findByBookNoAndSetNo(String bookNo, String setNo);
+    Optional<IcBookSetUsage> findByRegionAndBookNoAndSetNo(String region, String bookNo, String setNo);
 
     List<IcBookSetUsage> findByIcKey(String icKey);
 }

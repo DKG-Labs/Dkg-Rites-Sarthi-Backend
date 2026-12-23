@@ -215,14 +215,84 @@ public interface RailInspectionCallRepository extends JpaRepository<RailInspecti
     """, nativeQuery = true)
     List<Object[]> findBatchProcessIcByRailpadCallNos(@Param("callNos") java.util.Collection<String> callNos);
 
+    // ICs issued (process + final calls with status SEND_CALL_TO_IBS) for one PO item
     @Query(value = """
         SELECT COUNT(DISTINCT ic.call_no)
         FROM rail_inspection_call ic
-        WHERE 
+        WHERE ic.status = 'SEND_CALL_TO_IBS' AND
             (CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END) COLLATE utf8mb4_unicode_ci = :poNo COLLATE utf8mb4_unicode_ci
             AND (CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', -1) ELSE ic.po_sr END) COLLATE utf8mb4_unicode_ci = :poSr COLLATE utf8mb4_unicode_ci
     """, nativeQuery = true)
     Long countCallsByPoAndSr(@org.springframework.data.repository.query.Param("poNo") String poNo, @org.springframework.data.repository.query.Param("poSr") String poSr);
+
+    /**
+     * Process calls (RPP-) of one PO item for the lifecycle drill-down.
+     * Row: [0] callNo, [1] status, [2] processIcNo, [3] offeredQty, [4] acceptedQty, [5] manufacturedNos, [6] rejectedNos
+     */
+    @Query(value = """
+        SELECT ic.call_no, ic.status, ic.process_ic_no, ic.total_qty,
+               COALESCE(r.accepted_sets, r.total_accepted_qty),
+               r.total_manufactured_qty, r.total_rejected_qty
+        FROM rail_inspection_call ic
+        LEFT JOIN rail_process_inspection_result r ON r.inspection_call_id = ic.id
+        WHERE ic.call_no LIKE 'RPP-%' AND
+            (CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END) COLLATE utf8mb4_unicode_ci = :poNo COLLATE utf8mb4_unicode_ci
+            AND (CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', -1) ELSE ic.po_sr END) COLLATE utf8mb4_unicode_ci = :poSr COLLATE utf8mb4_unicode_ci
+        ORDER BY ic.id
+        """, nativeQuery = true)
+    List<Object[]> findProcessCallsByPoAndSr(@org.springframework.data.repository.query.Param("poNo") String poNo, @org.springframework.data.repository.query.Param("poSr") String poSr);
+
+    /**
+     * Lifecycle Sets / Nos per PO from IC-issued calls (status SEND_CALL_TO_IBS), one pass over the calls.
+     * Row: [0] poNo, [1] procInspSets, [2] procInspNos, [3] procAccSets, [4] procAccNos, [5] finalAccSets, [6] finalAccNos
+     * Final accepted sets = no_of_sets of issued final calls; final accepted Nos = lot accepted pieces.
+     */
+    @Query(value = """
+        SELECT c.po_no,
+               SUM(c.proc_insp_sets), SUM(c.proc_insp_nos), SUM(c.proc_acc_sets), SUM(c.proc_acc_nos),
+               SUM(c.final_sets), SUM(c.final_nos)
+        FROM (
+            SELECT CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END AS po_no,
+                   CASE WHEN ic.call_no LIKE 'RPP-%' THEN COALESCE(r.offered_sets, 0) ELSE 0 END AS proc_insp_sets,
+                   CASE WHEN ic.call_no LIKE 'RPP-%' THEN COALESCE(r.total_manufactured_qty, 0) ELSE 0 END AS proc_insp_nos,
+                   CASE WHEN ic.call_no LIKE 'RPP-%' THEN COALESCE(r.accepted_sets, 0) ELSE 0 END AS proc_acc_sets,
+                   CASE WHEN ic.call_no LIKE 'RPP-%' THEN COALESCE(r.total_accepted_qty, 0) ELSE 0 END AS proc_acc_nos,
+                   CASE WHEN ic.call_no LIKE 'RPF-%' THEN COALESCE(ic.no_of_sets, 0) ELSE 0 END AS final_sets,
+                   CASE WHEN ic.call_no LIKE 'RPF-%' THEN COALESCE(f.acc, 0) ELSE 0 END AS final_nos
+            FROM rail_inspection_call ic
+            LEFT JOIN rail_process_inspection_result r ON r.inspection_call_id = ic.id
+            LEFT JOIN (SELECT call_no, SUM(COALESCE(accepted_qty, 0)) AS acc
+                       FROM rail_final_inspection_lot_results GROUP BY call_no) f ON f.call_no = ic.call_no
+            WHERE ic.status = 'SEND_CALL_TO_IBS'
+        ) c
+        GROUP BY c.po_no
+        """, nativeQuery = true)
+    List<Object[]> findLifecycleSetNosByPo();
+
+    /** Same figures as findLifecycleSetNosByPo for one PO, per item. Row: [0] poSr, then the same 6 columns. */
+    @Query(value = """
+        SELECT c.po_sr,
+               SUM(c.proc_insp_sets), SUM(c.proc_insp_nos), SUM(c.proc_acc_sets), SUM(c.proc_acc_nos),
+               SUM(c.final_sets), SUM(c.final_nos)
+        FROM (
+            SELECT CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', -1) ELSE ic.po_sr END AS po_sr,
+                   CASE WHEN ic.call_no LIKE 'RPP-%' THEN COALESCE(r.offered_sets, 0) ELSE 0 END AS proc_insp_sets,
+                   CASE WHEN ic.call_no LIKE 'RPP-%' THEN COALESCE(r.total_manufactured_qty, 0) ELSE 0 END AS proc_insp_nos,
+                   CASE WHEN ic.call_no LIKE 'RPP-%' THEN COALESCE(r.accepted_sets, 0) ELSE 0 END AS proc_acc_sets,
+                   CASE WHEN ic.call_no LIKE 'RPP-%' THEN COALESCE(r.total_accepted_qty, 0) ELSE 0 END AS proc_acc_nos,
+                   CASE WHEN ic.call_no LIKE 'RPF-%' THEN COALESCE(ic.no_of_sets, 0) ELSE 0 END AS final_sets,
+                   CASE WHEN ic.call_no LIKE 'RPF-%' THEN COALESCE(f.acc, 0) ELSE 0 END AS final_nos
+            FROM rail_inspection_call ic
+            LEFT JOIN rail_process_inspection_result r ON r.inspection_call_id = ic.id
+            LEFT JOIN (SELECT call_no, SUM(COALESCE(accepted_qty, 0)) AS acc
+                       FROM rail_final_inspection_lot_results GROUP BY call_no) f ON f.call_no = ic.call_no
+            WHERE ic.status = 'SEND_CALL_TO_IBS'
+              AND ic.po_no LIKE CONCAT(:poNo, '%')
+              AND (CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END) = :poNo
+        ) c
+        GROUP BY c.po_sr
+        """, nativeQuery = true)
+    List<Object[]> findLifecycleSetNosByPoSr(@org.springframework.data.repository.query.Param("poNo") String poNo);
 
     @Query(value = """
         SELECT 

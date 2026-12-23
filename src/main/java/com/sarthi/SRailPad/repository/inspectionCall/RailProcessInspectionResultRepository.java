@@ -28,6 +28,7 @@ public interface RailProcessInspectionResultRepository extends JpaRepository<Rai
         FROM rail_process_inspection_result r
         JOIN rail_inspection_call ic ON r.inspection_call_id = ic.id
         WHERE COALESCE(r.inspection_date, r.inspection_end_date, DATE(r.created_at)) BETWEEN :startDate AND :endDate
+          AND ic.status = 'SEND_CALL_TO_IBS'
         GROUP BY SUBSTRING_INDEX(ic.po_no, '/', 1)
     """, nativeQuery = true)
     List<Object[]> findProcessQtyGroupedByPo(@Param("startDate") LocalDate startDate,

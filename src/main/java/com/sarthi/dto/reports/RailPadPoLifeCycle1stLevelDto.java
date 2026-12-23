@@ -19,4 +19,14 @@ public class RailPadPoLifeCycle1stLevelDto {
     private Long acceptedQty;
     private Long overallPoBalance;
     private String railPadType;
+    /** PO unit: Set or Nos. */
+    private String uom;
+    /** Sets / Nos split (set after construction). */
+    private RailPadSetNosQty setNos;
+
+    public RailPadPoLifeCycle1stLevelDto(Integer slNo, String rly, String poNo, LocalDateTime poDate, String vendor,
+                                         String rio, Long totalQty, Long acceptedQty, Long overallPoBalance,
+                                         String railPadType) {
+        this(slNo, rly, poNo, poDate, vendor, rio, totalQty, acceptedQty, overallPoBalance, railPadType, null, null);
+    }
 }

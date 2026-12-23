@@ -20,4 +20,13 @@ public class PoIssuedDetailDto {
     private String pdfPath;
     // Number of Final ICs issued (call sent to IBS) against this PO; null where the product does not report it
     private Long icIssuedCount;
+    // Rail Pad only: number of Process ICs issued against this PO (set after construction)
+    private Long processIcIssuedCount;
+
+    public PoIssuedDetailDto(String railwayZone, String poNumber, LocalDateTime poDate, String vendor,
+                             Long poQuantity, String uom, Long acceptedQtyAfterFinalInspection,
+                             Long balanceQuantity, String pdfPath, Long icIssuedCount) {
+        this(railwayZone, poNumber, poDate, vendor, poQuantity, uom, acceptedQtyAfterFinalInspection,
+                balanceQuantity, pdfPath, icIssuedCount, null);
+    }
 }

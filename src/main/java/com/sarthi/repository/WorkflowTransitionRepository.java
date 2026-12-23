@@ -120,6 +120,35 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
             """, nativeQuery = true)
     List<Object[]> countFinalIcIssuedByRailPadPoNos(@Param("poNos") java.util.Collection<String> poNos);
 
+    /** Process ICs issued (latest step SEND_CALL_TO_IBS) per bare PO for Rail Pad (RPP- calls). */
+    @Query(value = """
+            SELECT
+                CASE WHEN ric.po_no LIKE '%/%'
+                    THEN SUBSTRING_INDEX(TRIM(SUBSTRING_INDEX(ric.po_no, '/', 1)), ' ', -1)
+                    ELSE ric.po_no
+                END AS barePoNo,
+                COUNT(DISTINCT ric.call_no) AS icCount
+            FROM rail_workflow_transaction rwt
+            INNER JOIN (
+                SELECT request_id, MAX(workflow_transition_id) AS max_id
+                FROM rail_workflow_transaction
+                WHERE request_id LIKE 'RPP-%'
+                GROUP BY request_id
+            ) latest ON rwt.workflow_transition_id = latest.max_id
+            INNER JOIN rail_inspection_call ric
+                ON rwt.request_id COLLATE utf8mb4_unicode_ci = ric.call_no COLLATE utf8mb4_unicode_ci
+            WHERE (
+                UPPER(COALESCE(rwt.status, '')) = 'SEND_CALL_TO_IBS'
+                OR UPPER(COALESCE(rwt.action, '')) = 'SEND_CALL_TO_IBS'
+            )
+            AND CASE WHEN ric.po_no LIKE '%/%'
+                THEN SUBSTRING_INDEX(TRIM(SUBSTRING_INDEX(ric.po_no, '/', 1)), ' ', -1)
+                ELSE ric.po_no
+            END IN (:poNos)
+            GROUP BY barePoNo
+            """, nativeQuery = true)
+    List<Object[]> countProcessIcIssuedByRailPadPoNos(@Param("poNos") java.util.Collection<String> poNos);
+
     @Query(value = "SELECT * FROM WORKFLOW_TRANSITION WHERE WORKFLOWTRANSITIONID IN (" +
             "  SELECT MAX(wt.WORKFLOWTRANSITIONID) " +
             "  FROM WORKFLOW_TRANSITION wt " +
