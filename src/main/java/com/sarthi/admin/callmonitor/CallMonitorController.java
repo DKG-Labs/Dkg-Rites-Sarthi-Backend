@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 public class CallMonitorController {
 
     private final CallMonitorService service;
+    private final com.sarthi.service.Impl.IbsServiceImpl ibsService;
 
     /** Filters (all optional): fromDate, toDate (yyyy-MM-dd), product, callType, rio, vendor, ie, status, outcome, q, overdue, billed. */
     @GetMapping("/list")
@@ -49,6 +50,18 @@ public class CallMonitorController {
         return guarded(() -> {
             service.refresh();
             return "Refreshed";
+        });
+    }
+
+    /** Fetch billing status of one call live from the IBS Billing API, save it, and return the latest status. */
+    @PostMapping("/refresh-billing")
+    public ResponseEntity<Object> refreshBilling(@RequestParam String callNo) {
+        return guarded(() -> {
+            service.details(scope(), callNo);   // enforces access scope / call exists
+            String status = ibsService.refreshBillingForCall(callNo);
+            if (status == null) throw new NoSuchElementException("Call not yet sent to IBS – billing not available");
+            service.refresh();
+            return Map.of("callNo", callNo, "billingStatus", status);
         });
     }
 

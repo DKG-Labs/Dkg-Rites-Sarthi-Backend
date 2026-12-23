@@ -3662,6 +3662,26 @@ public class IbsServiceImpl implements IbsService {
                 ibsCallRegistrationRepository.findPendingBillingCalls();
 
         for (IbsCallRegistration registration : calls) {
+            fetchBillingForRegistration(registration);
+        }
+    }
+
+    /** On-demand billing refresh for one call (Admin call monitor). Returns latest status, or null if call not registered in IBS. */
+    @Transactional
+    public String refreshBillingForCall(String callNo) {
+        List<IbsCallRegistration> regs = ibsCallRegistrationRepository.findByCallNumberOrderByIdDesc(callNo);
+        if (regs == null || regs.isEmpty()) return null;
+        String status = null;
+        for (IbsCallRegistration r : regs) {
+            String st = fetchBillingForRegistration(r);
+            if (status == null || "COMPLETED".equalsIgnoreCase(st)) status = st;
+        }
+        return status;
+    }
+
+    /** Fetch billing from IBS Billing API for one registration, save it and return its billing status. */
+    public String fetchBillingForRegistration(IbsCallRegistration registration) {
+        {
 
             try {
                 String poNo = null;
@@ -3690,13 +3710,13 @@ public class IbsServiceImpl implements IbsService {
                 }
 
                 if (poNo == null) {
-                    continue;
+                    return registration.getBillingStatus();
                 }
 
                 String cleanPoNo = poNo.contains("/") ? poNo.split("/")[0].trim() : poNo.trim();
                 PoHeader poHeader = poHeaderRepository.findByPoNo(cleanPoNo).orElse(null);
                 if (poHeader == null) {
-                    continue;
+                    return registration.getBillingStatus();
                 }
 
                 IbsBillingRequest request =
@@ -3737,6 +3757,7 @@ public class IbsServiceImpl implements IbsService {
                 );
             }
         }
+        return registration.getBillingStatus();
     }
 
     private void processResponse(
