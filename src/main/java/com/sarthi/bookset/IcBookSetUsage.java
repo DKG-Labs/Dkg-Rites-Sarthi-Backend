@@ -8,8 +8,8 @@ import java.time.LocalDateTime;
 
 /**
  * One row per Book No + Set No in use, across ERC, Sleeper and Rail Pad.
- * A pair can belong to only one IC (unique book_no + set_no). Filled from the day this was released;
- * older ICs are not back-filled.
+ * A pair can belong to only one IC per region (unique region + book_no + set_no). Filled from the day this was
+ * released; older ICs are not back-filled.
  */
 @Entity
 @Table(name = "ic_book_set_usage")
@@ -20,6 +20,10 @@ public class IcBookSetUsage {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    /** Region letter from the IC number ("C/SF-26122115/SNMT" → "C"); empty when the IC number has no region part. */
+    @Column(name = "region", nullable = false, length = 10)
+    private String region;
 
     @Column(name = "book_no", nullable = false, length = 50)
     private String bookNo;

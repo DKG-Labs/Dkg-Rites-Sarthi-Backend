@@ -182,6 +182,19 @@ public interface InspectionCallRepository extends JpaRepository<InspectionCall, 
     List<InspectionDataDto> findLiteByIcNumberIn(
             @Param("icNumbers") List<String> icNumbers);
 
+    // IE pending-calls display helpers (read-only)
+    @Query("SELECT ic.icNumber, ic.ercType FROM InspectionCall ic WHERE ic.icNumber IN :icNumbers")
+    List<Object[]> findErcTypeByIcNumberIn(@Param("icNumbers") List<String> icNumbers);
+
+    @Query("SELECT ic.icNumber, d.heatNumbers, d.totalOfferedQtyMt, d.unitOfMeasurement, d.offeredQtyErc FROM RmInspectionDetails d JOIN d.inspectionCall ic WHERE ic.icNumber IN :icNumbers")
+    List<Object[]> findRmPendingDetailsByIcNumberIn(@Param("icNumbers") List<String> icNumbers);
+
+    @Query("SELECT ic.icNumber, p.lotNumber, p.offeredQty FROM ProcessInspectionDetails p JOIN p.inspectionCall ic WHERE ic.icNumber IN :icNumbers ORDER BY p.id")
+    List<Object[]> findProcessLotsByIcNumberIn(@Param("icNumbers") List<String> icNumbers);
+
+    @Query("SELECT ic.icNumber, l.lotNumber, l.offeredQty FROM FinalInspectionLotDetails l, FinalInspectionDetails f JOIN f.inspectionCall ic WHERE l.finalDetailId = f.id AND ic.icNumber IN :icNumbers ORDER BY l.id")
+    List<Object[]> findFinalLotsByIcNumberIn(@Param("icNumbers") List<String> icNumbers);
+
     // @Query("SELECT ic.icNumber FROM InspectionCall ic WHERE ic.poSerialNo =
     // :poSerialNo")
     // List<String> findCallNumbersByPoNo(@Param("poSerialNo") String poSerialNo);

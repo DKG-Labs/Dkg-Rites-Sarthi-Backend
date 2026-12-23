@@ -4380,6 +4380,20 @@ public class reportsImpl implements reports {
                         }
                 }
 
+                // Process ICs issued per PO, Rail Pad only
+                Map<String, Long> processIcByPo = new HashMap<>();
+                if (isRailpad && !poNos.isEmpty()) {
+                        try {
+                                for (Object[] r : workflowTransitionRepository.countProcessIcIssuedByRailPadPoNos(poNos)) {
+                                        if (r[0] != null && r[1] != null) {
+                                                processIcByPo.put(r[0].toString().trim(), ((Number) r[1]).longValue());
+                                        }
+                                }
+                        } catch (Exception ex) {
+                                log.error("Error in countProcessIcIssuedByRailPadPoNos: {}", ex.getMessage(), ex);
+                        }
+                }
+
                 // 3. Construct DTOs in O(N) using the in-memory map
                 List<PoIssuedDetailDto> list = new ArrayList<>();
                 for (Object[] row : rawList) {
@@ -4417,6 +4431,7 @@ public class reportsImpl implements reports {
                         PoIssuedDetailDto dto = new PoIssuedDetailDto(
                                         rly, poNo, poDate, vendorDetails, poQty, uom, acceptedQty, balanceQty, pdfPath,
                                         icIssuedCount);
+                        if (isRailpad) dto.setProcessIcIssuedCount(processIcByPo.getOrDefault(poNo.trim(), 0L));
                         list.add(dto);
                 }
                 return list;
@@ -6970,7 +6985,14 @@ public class reportsImpl implements reports {
         @Override
         public List<RailPadPoLifeCycle1stLevelDto> getRailPadPo1stLevelStatus() {
                 List<PoHeader> poHeaders = poHeaderRepository.findRailPadPoHeadersWithItems();
-                List<Object[]> acceptedQtyList = railFinalInspectionLotResultsRepository.findAcceptedQtyByPo();
+                // Sets / Nos from IC-issued calls per PO; [6] = final accepted Nos (pieces)
+                Map<String, Object[]> setNosByPo = new HashMap<>();
+                List<Object[]> acceptedQtyList = new ArrayList<>();
+                for (Object[] row : railInspectionCallRepository.findLifecycleSetNosByPo()) {
+                        if (row[0] == null) continue;
+                        setNosByPo.put(row[0].toString().trim(), row);
+                        acceptedQtyList.add(new Object[] { row[0], row[6] });
+                }
 
                 // Fetch railpad types from final inspection lot results, inspection calls, and
                 // production declarations
@@ -7023,13 +7045,18 @@ public class reportsImpl implements reports {
 
                 for (PoHeader po : poHeaders) {
                         String poNo = po.getPoNo();
-                        long totalQty = po.getItems().stream()
-                                        .mapToLong(pi -> pi.getQty() != null ? pi.getQty().longValue() : 0L)
-                                        .sum();
-                        long acceptedQty = acceptedQtyMap.getOrDefault(poNo.trim(), 0L);
-                        long overallPoBalance = totalQty - acceptedQty;
-                        if (overallPoBalance < 0)
-                                overallPoBalance = 0L;
+                        long poSets = 0L, poNos = 0L;
+                        for (PoItem pi : po.getItems()) {
+                                long q = pi.getQty() != null ? pi.getQty().longValue() : 0L;
+                                if (isSetUom(pi.getUom())) poSets += q; else poNos += q;
+                        }
+                        long totalQty = poSets + poNos;
+                        RailPadSetNosQty setNos = RailPadSetNosQty.of(poSets, poNos, setNosByPo.get(poNo.trim()));
+                        // Set POs (GRSP / NCGRSP) compare in sets, Nos POs (CGRSP) in pieces
+                        boolean setPo = poSets > 0 && poNos == 0;
+                        long acceptedQty = setPo ? setNos.getFinalAcceptedSets()
+                                        : acceptedQtyMap.getOrDefault(poNo.trim(), 0L);
+                        long overallPoBalance = Math.max(totalQty - acceptedQty, 0L);
 
                         String vendorName = po.getFirmDetails() != null ? po.getFirmDetails()
                                         : (po.getVendorDetails() != null ? po.getVendorDetails().split("~")[0] : "");
@@ -7056,6 +7083,8 @@ public class reportsImpl implements reports {
                                         acceptedQty,
                                         overallPoBalance,
                                         railPadType);
+                        dto.setUom(setPo ? "Set" : "Nos.");
+                        dto.setSetNos(setNos);
                         list.add(dto);
                 }
                 return list;
@@ -7091,6 +7120,12 @@ public class reportsImpl implements reports {
                 List<RailPadPoLifeCycle2ndLevelDto> list = new ArrayList<>();
                 AtomicInteger counter = new AtomicInteger(1);
 
+                // Sets / Nos per item from IC-issued calls: one query for the whole PO
+                Map<String, Object[]> setNosBySr = new HashMap<>();
+                for (Object[] row : railInspectionCallRepository.findLifecycleSetNosByPoSr(poNo)) {
+                        if (row[0] != null) setNosBySr.put(row[0].toString().trim(), row);
+                }
+
                 for (PoItem item : items) {
                         String poSr = item.getItemSrNo();
 
@@ -7100,16 +7135,14 @@ public class reportsImpl implements reports {
                         String railPadType = (types != null && !types.isEmpty()) ? String.join(", ", types)
                                         : parseRailPadType(item.getItemDesc());
 
-                        // 3. Accepted Qty
-                        Long acceptedQtyLong = railFinalInspectionLotResultsRepository.sumAcceptedQtyByPoAndSr(poNo,
-                                        poSr);
-                        int acceptedQty = acceptedQtyLong != null ? acceptedQtyLong.intValue() : 0;
-
-                        // 4. Balance Qty
+                        // 3-4. Accepted & balance from IC-issued final calls (per-PO map, no per-item query):
+                        // Set items in sets (issued final calls' no_of_sets), Nos items in accepted pieces
                         int poSrNoQty = item.getQty() != null ? item.getQty() : 0;
-                        int balanceQty = poSrNoQty - acceptedQty;
-                        if (balanceQty < 0)
-                                balanceQty = 0;
+                        boolean setItem = isSetUom(item.getUom());
+                        RailPadSetNosQty setNos = RailPadSetNosQty.of(setItem ? poSrNoQty : 0, setItem ? 0 : poSrNoQty,
+                                        setNosBySr.get(poSr != null ? poSr.trim() : ""));
+                        int acceptedQty = (int) (setItem ? setNos.getFinalAcceptedSets() : setNos.getFinalAcceptedNos());
+                        int balanceQty = Math.max(poSrNoQty - acceptedQty, 0);
 
                         // 5. Distinct calls count
                         Long noOfIcsLong = railInspectionCallRepository.countCallsByPoAndSr(poNo, poSr);
@@ -7151,6 +7184,8 @@ public class reportsImpl implements reports {
                                         processRejectionPercentage,
                                         finalRejectionPercentage,
                                         totalRejectionPercentage);
+                        dto.setUom(item.getUom() != null ? item.getUom().trim() : null);
+                        dto.setSetNos(setNos);
                         list.add(dto);
                 }
                 return list;
@@ -7158,8 +7193,24 @@ public class reportsImpl implements reports {
 
         @Override
         public List<RailPadPoLifeCycle3rdLevelDto> getRailPadPo3rdLevelStatus(String poNo, String serialNo) {
-                List<Object[]> rows = railFinalInspectionLotResultsRepository.findCallsDetailByPoAndSr(poNo, serialNo);
                 List<RailPadPoLifeCycle3rdLevelDto> list = new ArrayList<>();
+
+                // Process calls (Level 3 on screen): rejection % = rejected Nos / manufactured Nos
+                AtomicInteger processCounter = new AtomicInteger(1);
+                for (Object[] row : railInspectionCallRepository.findProcessCallsByPoAndSr(poNo, serialNo)) {
+                        double offered = row[3] != null ? ((Number) row[3]).doubleValue() : 0.0;
+                        double accepted = row[4] != null ? ((Number) row[4]).doubleValue() : 0.0;
+                        double manufactured = row[5] != null ? ((Number) row[5]).doubleValue() : 0.0;
+                        double rejected = row[6] != null ? ((Number) row[6]).doubleValue() : 0.0;
+                        double rejPct = manufactured > 0 ? Math.round(rejected * 10000.0 / manufactured) / 100.0 : 0.0;
+                        list.add(new RailPadPoLifeCycle3rdLevelDto(processCounter.getAndIncrement(),
+                                        row[0] != null ? row[0].toString() : "", offered, accepted, rejected, rejPct,
+                                        "PROCESS", row[1] != null ? row[1].toString() : null,
+                                        row[2] != null ? row[2].toString() : null));
+                }
+
+                // Final calls (Level 4 on screen)
+                List<Object[]> rows = railFinalInspectionLotResultsRepository.findCallsDetailByPoAndSr(poNo, serialNo);
                 AtomicInteger counter = new AtomicInteger(1);
 
                 for (Object[] row : rows) {
@@ -7181,6 +7232,8 @@ public class reportsImpl implements reports {
                                         accepted,
                                         rejected,
                                         rejectionPercentage);
+                        dto.setStage("FINAL");
+                        dto.setStatus(row.length > 4 && row[4] != null ? row[4].toString() : null);
                         list.add(dto);
                 }
                 return list;
@@ -7592,6 +7645,11 @@ public class reportsImpl implements reports {
                 return new com.sarthi.dto.reports.RailPadLotClosedLoopDto(
                                 rlyPoSrNo, lotSize, dateOfInspection, acceptedQty, rejectedQty, overallStatus,
                                 batchesList, stagesList);
+        }
+
+        /** Rail Pad PO item ordered in Sets (GRSP / NCGRSP) rather than Nos (CGRSP). */
+        private static boolean isSetUom(String uom) {
+                return uom != null && uom.trim().toLowerCase().startsWith("set");
         }
 
         private static String parseRailPadType(String desc) {

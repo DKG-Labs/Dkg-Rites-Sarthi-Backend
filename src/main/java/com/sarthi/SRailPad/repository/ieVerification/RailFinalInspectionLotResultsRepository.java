@@ -51,9 +51,17 @@ public interface RailFinalInspectionLotResultsRepository extends JpaRepository<R
             SUM(COALESCE(r.accepted_qty, 0)) AS totalAccepted
         FROM rail_final_inspection_lot_results r
         JOIN rail_inspection_call ic ON r.call_no COLLATE utf8mb4_unicode_ci = ic.call_no COLLATE utf8mb4_unicode_ci
-        GROUP BY 
+        JOIN (
+            SELECT w.request_id FROM rail_workflow_transaction w
+            JOIN (SELECT request_id, MAX(workflow_transition_id) AS max_id
+                  FROM rail_workflow_transaction WHERE workflow_id = 2 AND request_id LIKE 'RPF-%'
+                  GROUP BY request_id) lt ON lt.max_id = w.workflow_transition_id
+            WHERE UPPER(COALESCE(w.status, '')) = 'SEND_CALL_TO_IBS' OR UPPER(COALESCE(w.action, '')) = 'SEND_CALL_TO_IBS'
+        ) issued ON issued.request_id COLLATE utf8mb4_unicode_ci = r.call_no COLLATE utf8mb4_unicode_ci
+        GROUP BY
             CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END
     """, nativeQuery = true)
+    // Accepted qty per PO from Final ICs issued (latest step SEND_CALL_TO_IBS), same rule as PO Issued Details
     List<Object[]> findAcceptedQtyByPo();
 
     @Query(value = """
@@ -67,11 +75,12 @@ public interface RailFinalInspectionLotResultsRepository extends JpaRepository<R
     """, nativeQuery = true)
     List<String> findDistinctRailpadTypesByPoAndSr(@org.springframework.data.repository.query.Param("poNo") String poNo, @org.springframework.data.repository.query.Param("poSr") String poSr);
 
+    // Accepted qty of Final ICs issued (call status SEND_CALL_TO_IBS) for one PO item
     @Query(value = """
         SELECT SUM(COALESCE(r.accepted_qty, 0))
         FROM rail_final_inspection_lot_results r
         JOIN rail_inspection_call ic ON r.call_no COLLATE utf8mb4_unicode_ci = ic.call_no COLLATE utf8mb4_unicode_ci
-        WHERE 
+        WHERE ic.status = 'SEND_CALL_TO_IBS' AND
             (CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END) COLLATE utf8mb4_unicode_ci = :poNo COLLATE utf8mb4_unicode_ci
             AND (CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', -1) ELSE ic.po_sr END) COLLATE utf8mb4_unicode_ci = :poSr COLLATE utf8mb4_unicode_ci
     """, nativeQuery = true)
@@ -94,10 +103,11 @@ public interface RailFinalInspectionLotResultsRepository extends JpaRepository<R
             r.call_no AS callNo,
             SUM(COALESCE(r.offered_qty, 0)) AS offeredQty,
             SUM(COALESCE(r.accepted_qty, 0)) AS acceptedQty,
-            SUM(COALESCE(r.rejected_qty, 0)) AS rejectedQty
+            SUM(COALESCE(r.rejected_qty, 0)) AS rejectedQty,
+            MAX(ic.status) AS status
         FROM rail_final_inspection_lot_results r
         JOIN rail_inspection_call ic ON r.call_no COLLATE utf8mb4_unicode_ci = ic.call_no COLLATE utf8mb4_unicode_ci
-        WHERE 
+        WHERE
             (CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END) COLLATE utf8mb4_unicode_ci = :poNo COLLATE utf8mb4_unicode_ci
             AND (CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', -1) ELSE ic.po_sr END) COLLATE utf8mb4_unicode_ci = :poSr COLLATE utf8mb4_unicode_ci
         GROUP BY r.call_no
@@ -255,21 +265,34 @@ public interface RailFinalInspectionLotResultsRepository extends JpaRepository<R
             COALESCE(SUM(CASE WHEN call_res.is_set = 1 THEN call_res.accepted_qty ELSE 0 END), 0) AS icSets,
             MAX(call_res.last_date) AS lastDate
         FROM (
+            -- call_no / request_id share one collation: plain joins keep their indexes usable.
+            -- Only the computed PO side is collated, so idx_po_header_no is still used.
             SELECT
-                r.call_no,
-                MAX(CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END) AS po_no,
+                x.call_no,
+                MAX(x.po_no) AS po_no,
                 CASE WHEN UPPER(MAX(COALESCE(pi.uom, ''))) LIKE 'SET%' THEN 1 ELSE 0 END AS is_set,
                 CASE WHEN UPPER(MAX(COALESCE(pi.uom, ''))) LIKE 'SET%'
-                     THEN MAX(COALESCE(r.accepted_qty, 0))
-                     ELSE SUM(COALESCE(r.accepted_qty, 0))
+                     THEN MAX(x.acc)
+                     ELSE SUM(x.acc)
                 END AS accepted_qty,
-                MAX(r.date_of_inspection) AS last_date
-            FROM rail_final_inspection_lot_results r
-            JOIN rail_inspection_call ic ON r.call_no COLLATE utf8mb4_unicode_ci = ic.call_no COLLATE utf8mb4_unicode_ci
-            LEFT JOIN po_header ph ON ph.po_no COLLATE utf8mb4_unicode_ci = (CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END) COLLATE utf8mb4_unicode_ci
-            LEFT JOIN po_item pi ON pi.po_header_id = ph.id AND pi.item_sr_no COLLATE utf8mb4_unicode_ci = (CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', -1) ELSE ic.po_sr END) COLLATE utf8mb4_unicode_ci
-            WHERE r.date_of_inspection BETWEEN :startDate AND :endDate
-            GROUP BY r.call_no
+                MAX(x.dt) AS last_date
+            FROM (
+                SELECT r.call_no, COALESCE(r.accepted_qty, 0) AS acc, r.date_of_inspection AS dt,
+                       CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', 1) ELSE ic.po_no END AS po_no,
+                       CASE WHEN ic.po_no LIKE '%/%' THEN SUBSTRING_INDEX(ic.po_no, '/', -1) ELSE ic.po_sr END AS po_sr
+                FROM rail_final_inspection_lot_results r
+                JOIN rail_inspection_call ic ON ic.call_no = r.call_no
+                JOIN (SELECT request_id, MAX(workflow_transition_id) AS max_id
+                      FROM rail_workflow_transaction
+                      WHERE workflow_id = 2 AND request_id LIKE 'RPF-%'
+                      GROUP BY request_id) lt ON lt.request_id = r.call_no
+                JOIN rail_workflow_transaction w ON w.workflow_transition_id = lt.max_id
+                WHERE r.date_of_inspection BETWEEN :startDate AND :endDate
+                  AND (UPPER(COALESCE(w.status, '')) = 'SEND_CALL_TO_IBS' OR UPPER(COALESCE(w.action, '')) = 'SEND_CALL_TO_IBS')
+            ) x
+            LEFT JOIN po_header ph ON ph.po_no = x.po_no COLLATE utf8mb4_unicode_ci
+            LEFT JOIN po_item pi ON pi.po_header_id = ph.id AND pi.item_sr_no = x.po_sr COLLATE utf8mb4_unicode_ci
+            GROUP BY x.call_no
         ) call_res
         GROUP BY call_res.po_no
     """, nativeQuery = true)

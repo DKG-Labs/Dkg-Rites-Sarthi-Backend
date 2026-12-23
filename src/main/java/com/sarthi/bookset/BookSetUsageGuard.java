@@ -12,7 +12,8 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 
 /**
- * Book No + Set No can be used on only one IC (ERC, Sleeper, Rail Pad).
+ * Book No + Set No can be used on only one IC per region (ERC, Sleeper, Rail Pad); the region is the first
+ * part of the IC number, so the same pair may be used once in C and once in W.
  * check(): used by "Verify Book &amp; Set". claim(): used by every Save Changes / Edit save.
  */
 @Service
@@ -56,14 +57,14 @@ public class BookSetUsageGuard {
     public Optional<IcBookSetUsage> findConflict(String bookNo, String setNo, String icNumber) {
         String book = norm(bookNo), set = norm(setNo), key = icKey(icNumber);
         if (book == null || set == null) return Optional.empty();
-        return repository.findByBookNoAndSetNo(book, set)
+        return repository.findByRegionAndBookNoAndSetNo(region(icNumber), book, set)
                 .filter(u -> key == null || !u.getIcKey().equals(key));
     }
 
     /** e.g. "...already used for IC W/ER-02180005/KJM by KAMAL J MEHTA (Emp. Code 12345)..." */
     public String conflictMessage(IcBookSetUsage u) {
         return "Book No. " + u.getBookNo() + " / Set No. " + u.getSetNo()
-                + " is already used for IC " + u.getIcNumber()
+                + " is already used" + regionText(u.getRegion()) + " for IC " + u.getIcNumber()
                 + usedBy(u.getUserId())
                 + ". Please use a different Book No. / Set No.";
     }
@@ -93,10 +94,10 @@ public class BookSetUsageGuard {
      */
     @Transactional
     public void claim(String bookNo, String setNo, String icNumber, String productStage) {
-        String book = norm(bookNo), set = norm(setNo), key = icKey(icNumber);
+        String book = norm(bookNo), set = norm(setNo), key = icKey(icNumber), region = region(icNumber);
         if (book == null || set == null || key == null) return;
 
-        Optional<IcBookSetUsage> existing = repository.findByBookNoAndSetNo(book, set);
+        Optional<IcBookSetUsage> existing = repository.findByRegionAndBookNoAndSetNo(region, book, set);
         if (existing.isPresent()) {
             IcBookSetUsage u = existing.get();
             if (!u.getIcKey().equals(key)) throw new BookSetInUseException(conflictMessage(u));
@@ -107,6 +108,7 @@ public class BookSetUsageGuard {
         repository.findByIcKey(key).forEach(repository::delete);
 
         IcBookSetUsage u = new IcBookSetUsage();
+        u.setRegion(region);
         u.setBookNo(book);
         u.setSetNo(set);
         u.setIcKey(key);
@@ -131,6 +133,26 @@ public class BookSetUsageGuard {
                 ? String.join("/", java.util.Arrays.copyOfRange(parts, 1, parts.length - 1))
                 : icNumber.trim();
         return key.toUpperCase();
+    }
+
+    /** Region letter: first part of a "R/CALL/USER" IC number, upper case; "" when there is none. */
+    static String region(String icNumber) {
+        if (icNumber == null || icNumber.isBlank()) return "";
+        String[] parts = icNumber.trim().split("\\s*/\\s*");
+        return parts.length >= 3 ? parts[0].trim().toUpperCase() : "";
+    }
+
+    private static String regionText(String region) {
+        if (region == null || region.isBlank()) return "";
+        String name = switch (region) {
+            case "C" -> "Central";
+            case "E" -> "Eastern";
+            case "N" -> "Northern";
+            case "S" -> "Southern";
+            case "W" -> "Western";
+            default -> region;
+        };
+        return " in " + name + " Region";
     }
 
     private static String norm(String v) {
