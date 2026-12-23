@@ -3796,15 +3796,76 @@ public List<WorkflowTransitionDto> allPendingWorkflowTransition(String roleName)
             if (r[0] != null && r[1] != null) callCreatedMap.put((String) r[0], (Date) r[1]);
         }
     }
+    Map<String, PendingCallDetails> pendingDetails = loadPendingCallDetails(requestIds);
 
     return pending.stream()
             .map(wt -> {
                 WorkflowTransitionDto dto = mapWorkflow(wt, inspectionMap, finalIeMap, poMap, vendorMap, wtProcessIeMap.get(wt.getWorkflowTransitionId()), wtErEfIeMap.get(wt.getWorkflowTransitionId()), finalUserMap);
                 dto.setCallCreatedDate(callCreatedMap.get(wt.getRequestId()));
+                applyPendingCallDetails(dto, pendingDetails.get(wt.getRequestId()));
                 return dto;
             })
             .collect(Collectors.toList());
 }
+
+    /** Holder for IE pending-calls display data (ERC type, qty, UoM, heats/lots). */
+    private static class PendingCallDetails {
+        String ercType;
+        java.math.BigDecimal qty;
+        String uom;
+        List<String> heats;
+        List<String> lots = new ArrayList<>();
+    }
+
+    private Map<String, PendingCallDetails> loadPendingCallDetails(List<String> requestIds) {
+        Map<String, PendingCallDetails> map = new HashMap<>();
+        if (requestIds == null || requestIds.isEmpty()) return map;
+        try {
+            for (Object[] r : inspectionCallRepository.findErcTypeByIcNumberIn(requestIds)) {
+                if (r[0] != null) map.computeIfAbsent((String) r[0], k -> new PendingCallDetails()).ercType = (String) r[1];
+            }
+            for (Object[] r : inspectionCallRepository.findRmPendingDetailsByIcNumberIn(requestIds)) {
+                if (r[0] == null) continue;
+                PendingCallDetails d = map.computeIfAbsent((String) r[0], k -> new PendingCallDetails());
+                String heats = (String) r[1];
+                if (heats != null && !heats.isBlank()) {
+                    d.heats = Arrays.stream(heats.split(",")).map(String::trim).filter(x -> !x.isEmpty()).toList();
+                }
+                if (r[2] != null) {
+                    d.qty = (java.math.BigDecimal) r[2];
+                    d.uom = r[3] != null ? (String) r[3] : "MT";
+                } else if (r[4] != null) {
+                    d.qty = java.math.BigDecimal.valueOf(((Number) r[4]).longValue());
+                    d.uom = "Nos.";
+                }
+            }
+            List<Object[]> lotRows = new ArrayList<>(inspectionCallRepository.findProcessLotsByIcNumberIn(requestIds));
+            lotRows.addAll(inspectionCallRepository.findFinalLotsByIcNumberIn(requestIds));
+            for (Object[] r : lotRows) {
+                if (r[0] == null) continue;
+                PendingCallDetails d = map.computeIfAbsent((String) r[0], k -> new PendingCallDetails());
+                String lot = (String) r[1];
+                if (lot != null && !lot.isBlank() && !d.lots.contains(lot)) d.lots.add(lot);
+                if (r[2] != null) {
+                    d.qty = (d.qty == null ? java.math.BigDecimal.ZERO : d.qty).add(java.math.BigDecimal.valueOf(((Number) r[2]).longValue()));
+                    d.uom = "Nos.";
+                }
+            }
+        } catch (Exception e) {
+            // Display-only data: never block pending calls if this lookup fails
+            log.warn("Unable to load pending call details: {}", e.getMessage());
+        }
+        return map;
+    }
+
+    private void applyPendingCallDetails(WorkflowTransitionDto dto, PendingCallDetails d) {
+        if (d == null) return;
+        dto.setErcType(d.ercType);
+        if (d.qty != null) dto.setOfferedQty(d.qty.stripTrailingZeros().toPlainString());
+        dto.setUom(d.uom);
+        dto.setHeatNumbers(d.heats);
+        if (!d.lots.isEmpty()) dto.setLotNumbers(d.lots);
+    }
 
     private WorkflowTransitionDto mapWorkflow(
             WorkflowTransition wt,

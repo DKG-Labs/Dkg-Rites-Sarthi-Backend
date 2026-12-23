@@ -57,4 +57,11 @@ public class WorkflowTransitionDto {
     private String parkReason;
     /** Call value incl. GST (Rs) when the rule was applied. */
     private java.math.BigDecimal callValue;
+
+    /** IE pending-calls display: ERC type, offered qty + UoM, heats (RM) / lots (Process, Final). */
+    private String ercType;
+    private String offeredQty;
+    private String uom;
+    private List<String> heatNumbers;
+    private List<String> lotNumbers;
 }
