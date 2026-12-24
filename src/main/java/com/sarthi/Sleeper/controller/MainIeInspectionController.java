@@ -1,5 +1,6 @@
 package com.sarthi.Sleeper.controller;
 
+import com.sarthi.Sleeper.repository.FinalInspectionRepository.SleeperInspectionCallRepository;
 import com.sarthi.Sleeper.service.MainIeInspectionService;
 import com.sarthi.util.ResponseBuilder;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +16,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class MainIeInspectionController {
     @Autowired
     private MainIeInspectionService mainIeInspectionService;
+
+    @Autowired
+    private SleeperInspectionCallRepository sleeperInspectionCallRepository;
+
+    /** Sleeper categories of the batches the vendor offered on this call (Start / Resume inspection check). */
+    @GetMapping("/inspection-call/{callNo}/sleeper-categories")
+    public ResponseEntity<Object> getOfferedSleeperCategories(@PathVariable String callNo) {
+        return new ResponseEntity<>(
+                ResponseBuilder.getSuccessResponse(
+                        sleeperInspectionCallRepository.findOfferedSleeperCategories(callNo.trim())),
+                HttpStatus.OK);
+    }
 
     @GetMapping("/inspection-call-summary/{callNo}")
     public ResponseEntity<Object> getInspectionCallSummary(
