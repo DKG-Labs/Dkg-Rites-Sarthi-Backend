@@ -270,7 +270,7 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
                         transition.getNextRoleId()));
 
         if (workflowId.equals(1L)) {
-            if (moduleId != null && moduleId.equals(3L)) {
+            if (moduleId != null && (moduleId.equals(3L) || moduleId.equals(2L))) { // 2 = Raw Material Source, 3 = Production Declaration
                 tx.setNextRole("Rail Process IE");
             } else {
                 tx.setNextRole("Rail Main IE");
@@ -1042,7 +1042,7 @@ public class RailWorkflowServiceImpl implements RailWorkflowService {
 
         } else {
             Long modId = req.getModuleId() != null ? req.getModuleId() : current.getModuleId();
-            String ieRole = (modId != null && modId.equals(3L)) ? "Rail Process IE" : "Rail Main IE";
+            String ieRole = (modId != null && (modId.equals(3L) || modId.equals(2L))) ? "Rail Process IE" : "Rail Main IE";
 
             if(req.getAction().equalsIgnoreCase("RETURN_TO_VENDOR")) {
 

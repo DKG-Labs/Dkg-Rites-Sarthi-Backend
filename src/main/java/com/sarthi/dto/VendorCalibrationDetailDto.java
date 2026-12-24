@@ -19,6 +19,7 @@ public class VendorCalibrationDetailDto {
     private String makeModel;
     private String masterEquipNoCertValidity;
     private String masterEquipNablDetails;
+    private String itemCertificateFile;
     private Integer notificationDays;
     private String calibrationStatus;
     private String createdBy;

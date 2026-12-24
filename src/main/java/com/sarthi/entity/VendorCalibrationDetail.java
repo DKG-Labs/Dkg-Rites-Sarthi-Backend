@@ -62,6 +62,11 @@ public class VendorCalibrationDetail extends BaseAuditEntity {
     @Column(name = "master_equip_nabl_details", length = 255)
     private String masterEquipNablDetails;
 
+    /** Individual supporting PDF for this item (base64 data URL). */
+    @Lob
+    @Column(name = "item_certificate_file", columnDefinition = "LONGTEXT")
+    private String itemCertificateFile;
+
     @Column(name = "notification_days")
     private Integer notificationDays = 30;
 
