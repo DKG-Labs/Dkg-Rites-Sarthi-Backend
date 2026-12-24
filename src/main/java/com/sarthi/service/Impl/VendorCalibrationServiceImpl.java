@@ -342,6 +342,7 @@ public class VendorCalibrationServiceImpl implements VendorCalibrationService {
                 dDto.setMakeModel(detail.getMakeModel());
                 dDto.setMasterEquipNoCertValidity(detail.getMasterEquipNoCertValidity());
                 dDto.setMasterEquipNablDetails(detail.getMasterEquipNablDetails());
+                dDto.setItemCertificateFile(detail.getItemCertificateFile());
                 dDto.setNotificationDays(detail.getNotificationDays());
                 dDto.setCalibrationStatus(detail.getCalibrationStatus());
                 detailsList.add(dDto);
@@ -679,6 +680,7 @@ public class VendorCalibrationServiceImpl implements VendorCalibrationService {
                     detail.setMakeModel(safeString(itemMap.get("makeModel")));
                     detail.setMasterEquipNoCertValidity(safeString(itemMap.get("masterEquipNoCertValidity")));
                     detail.setMasterEquipNablDetails(safeString(itemMap.get("masterEquipNablDetails")));
+                    detail.setItemCertificateFile(safeString(itemMap.get("itemCertificateFile")));
 
                     // Notification days
                     Object notifDaysObj = itemMap.get("notificationDays");

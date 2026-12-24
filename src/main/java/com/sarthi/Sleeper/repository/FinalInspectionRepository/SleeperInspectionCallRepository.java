@@ -1269,4 +1269,28 @@ ORDER BY ies.employee_code
             """ + SLEEPER_CANCELLED_GROUP_BY, nativeQuery = true)
     List<Object[]> getSleeperCancelledInspectionCallsFor(@Param("callNos") Collection<String> callNos);
 
+
+    /**
+     * Sleeper categories (Mainline / Turnout / Special) of the batches the vendor offered on a call: each offered batch
+     * is matched to its production declaration (plant + batch no + cast date) and to the bench group / gang of the
+     * call's sleeper type. Types are compared without the gauge prefix ("WB: RT-8746" = "RT-8746").
+     */
+    @Query(value = """
+            SELECT DISTINCT TRIM(COALESCE(bg.sleeper_category, g.sleeper_category))
+            FROM sleeper_inspection_call sic
+            JOIN sleeper_inspection_call_batch b ON b.inspection_call_id = sic.id
+            JOIN production_declaration pd
+                 ON TRIM(pd.batch_number) = TRIM(b.batch_no)
+                AND pd.casting_date = b.cast_date
+                AND UPPER(REPLACE(TRIM(LEADING ':' FROM TRIM(pd.plant_id)), ' ', ''))
+                  = UPPER(REPLACE(TRIM(LEADING ':' FROM TRIM(sic.plant_id)), ' ', ''))
+            LEFT JOIN production_stress_chamber ch ON ch.declaration_id = pd.id
+            LEFT JOIN production_bench_group bg ON bg.chamber_id = ch.id
+                 AND TRIM(SUBSTRING_INDEX(bg.sleeper_type, ':', -1)) = TRIM(SUBSTRING_INDEX(sic.sleeper_type, ':', -1))
+            LEFT JOIN production_longline_gang g ON g.declaration_id = pd.id
+                 AND TRIM(SUBSTRING_INDEX(g.sleeper_type, ':', -1)) = TRIM(SUBSTRING_INDEX(sic.sleeper_type, ':', -1))
+            WHERE sic.call_no = :callNo
+              AND TRIM(COALESCE(bg.sleeper_category, g.sleeper_category, '')) <> ''
+            """, nativeQuery = true)
+    List<String> findOfferedSleeperCategories(@Param("callNo") String callNo);
 }

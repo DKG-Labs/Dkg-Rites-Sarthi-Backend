@@ -145,6 +145,77 @@ public class ProductionBatchIcLockService {
         productionDeclarationRepository.findById(productionDeclarationId).ifPresent(this::assertEditable);
     }
 
+    /**
+     * Test-result lock. A Final IC can cover only part of a batch, so testing stays open while the batch still has
+     * sleepers outside every issued IC; only the sleepers an issued IC already covers are frozen. A batch fully covered
+     * by issued ICs is locked as a whole, as before.
+     *
+     * @param sleepers incoming results as (sleeper id, sleeper no) pairs; PENDING rows must already be left out
+     */
+    public void assertTestsEditable(Long productionDeclarationId, List<Object[]> sleepers) {
+        if (productionDeclarationId == null) {
+            return;
+        }
+        ProductionDeclaration pd = productionDeclarationRepository.findById(productionDeclarationId).orElse(null);
+        if (pd == null) {
+            return;
+        }
+        Optional<String> issuedCall = findIssuedIcCallNo(pd);
+        if (issuedCall.isEmpty()) {
+            return;
+        }
+        Set<Long> issuedIds = findIssuedIcSleeperIds(pd.getId());
+        long total = productionDeclarationRepository.countSleepersByDeclarationId(pd.getId());
+        if (total == 0 || issuedIds.size() >= total) {
+            assertEditable(pd);
+            return;
+        }
+        // Sleepers an issued IC already covers are dropped from the save by the caller (see frozenSleeperIds)
+    }
+
+    /**
+     * Sleeper ids to leave out of a test save: those of a partly offered batch already covered by an issued Final IC.
+     * Empty when no IC is issued for the batch. Call after {@link #assertTestsEditable}, which locks a fully covered batch.
+     */
+    public Set<Long> frozenSleeperIds(Long productionDeclarationId) {
+        if (productionDeclarationId == null) {
+            return Set.of();
+        }
+        ProductionDeclaration pd = productionDeclarationRepository.findById(productionDeclarationId).orElse(null);
+        if (pd == null || findIssuedIcCallNo(pd).isEmpty()) {
+            return Set.of();
+        }
+        return findIssuedIcSleeperIds(pd.getId());
+    }
+
+    /** Sleeper ids of this declaration already covered by an issued Final IC (empty when none). */
+    public Set<Long> findIssuedIcSleeperIds(Long productionDeclarationId) {
+        if (productionDeclarationId == null) {
+            return Set.of();
+        }
+        Set<Long> ids = new java.util.HashSet<>();
+        for (Object[] r : productionDeclarationRepository
+                .findIssuedIcSleepersByDeclarationIds(List.of(productionDeclarationId), IC_ISSUED_ACTIONS)) {
+            if (r != null && r[1] instanceof Number n) ids.add(n.longValue());
+        }
+        return ids;
+    }
+
+    /** Sleeper numbers already covered by an issued Final IC, per declaration id (only declarations that have some). */
+    public java.util.Map<Long, Set<String>> findIssuedIcSleeperNos(java.util.Collection<Long> productionDeclarationIds) {
+        java.util.Map<Long, Set<String>> byPd = new java.util.HashMap<>();
+        if (productionDeclarationIds == null || productionDeclarationIds.isEmpty()) {
+            return byPd;
+        }
+        for (Object[] r : productionDeclarationRepository
+                .findIssuedIcSleepersByDeclarationIds(productionDeclarationIds, IC_ISSUED_ACTIONS)) {
+            if (r == null || !(r[0] instanceof Number pd) || r[2] == null) continue;
+            String no = r[2].toString().trim();
+            if (!no.isEmpty()) byPd.computeIfAbsent(pd.longValue(), k -> new java.util.HashSet<>()).add(no);
+        }
+        return byPd;
+    }
+
     private static boolean isBlank(String value) {
         return value == null || value.trim().isEmpty();
     }

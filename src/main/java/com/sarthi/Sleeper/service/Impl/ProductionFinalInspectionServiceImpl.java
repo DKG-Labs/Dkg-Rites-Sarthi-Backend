@@ -150,11 +150,27 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
           }
           checkAndUpdateModuleCompletion(dto.getBatchId(), dto.getModuleId());
       }*/
+    /** Leaves out sleepers already covered by an issued Final IC: their accepted results stay as they are. */
+    private void dropFrozenSleepers(InspectionSaveRequestDto dto) {
+        if (dto.getSleepers() == null || dto.getSleepers().isEmpty()) return;
+        Set<Long> frozen = productionBatchIcLockService.frozenSleeperIds(dto.getBatchId());
+        if (frozen.isEmpty()) return;
+        dto.setSleepers(dto.getSleepers().stream()
+                .filter(sl -> sl.getSleeperId() == null || !frozen.contains(sl.getSleeperId()))
+                .collect(Collectors.toList()));
+    }
+
     @Transactional
     @Override
     public void saveInspection(InspectionSaveRequestDto dto) {
-        // Final IC lock: no test results may be changed once the batch's Final IC is issued.
-        productionBatchIcLockService.assertEditable(dto.getBatchId());
+        // Final IC lock: sleepers already covered by an issued Final IC are frozen; the rest of a partly
+        // offered batch can still be tested (a fully covered batch stays locked).
+        productionBatchIcLockService.assertTestsEditable(dto.getBatchId(), dto.getSleepers() == null ? List.of()
+                : dto.getSleepers().stream()
+                        .filter(sl -> !"PENDING".equalsIgnoreCase(sl.getResult()))
+                        .map(sl -> new Object[]{sl.getSleeperId(), sl.getSleeperNo()})
+                        .toList());
+        dropFrozenSleepers(dto);
         try {
             InspectionModule module = moduleRepository
                     .findById(dto.getModuleId())
@@ -342,6 +358,14 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                     if (!key.isEmpty()) byBatch.computeIfAbsent(((Number) r[0]).longValue(), k -> new java.util.HashSet<>()).add(key);
                 }
             }
+            // Sleepers already offered in an issued Final IC count as visually checked: a batch offered in part
+            // (e.g. under a reused batch number) only needs its remaining sleepers tested.
+            Map<Long, Set<String>> visual = testedByModule.get(1L);
+            List<Long> partly = chunk.stream()
+                    .filter(id -> visual.getOrDefault(id, java.util.Collections.emptySet()).size() < sleepersById.getOrDefault(id, 0L))
+                    .toList();
+            productionBatchIcLockService.findIssuedIcSleeperNos(partly).forEach((pdId, nos) ->
+                    visual.computeIfAbsent(pdId, k -> new java.util.HashSet<>()).addAll(nos));
         }
         Map<String, Long> demouldRejected = new java.util.HashMap<>();
         List<String> batchNos = new ArrayList<>(new java.util.HashSet<>(batchNoById.values()));
@@ -508,8 +532,12 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
     @Override
     public void updateInspection(InspectionSaveRequestDto dto) {
 
-        // Final IC lock: no test results may be changed once the batch's Final IC is issued.
-        productionBatchIcLockService.assertEditable(dto.getBatchId());
+        // Final IC lock: sleepers already covered by an issued Final IC are frozen (see saveInspection).
+        productionBatchIcLockService.assertTestsEditable(dto.getBatchId(), dto.getSleepers() == null ? List.of()
+                : dto.getSleepers().stream()
+                        .map(sl -> new Object[]{sl.getSleeperId(), sl.getSleeperNo()})
+                        .toList());
+        dropFrozenSleepers(dto);
 
         InspectionModule module = moduleRepository
                 .findById(dto.getModuleId())
@@ -814,6 +842,11 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 if (moduleId == null || (modId != null && modId.equals(moduleId))) {
                     testedSleepersByBatch.computeIfAbsent(bId, k -> new java.util.HashSet<>()).add(key);
                 }
+            }
+            // Visual check: sleepers already offered in an issued Final IC count as checked (see keepBatchesMeetingLiveTestRule)
+            if (Long.valueOf(1L).equals(moduleId)) {
+                productionBatchIcLockService.findIssuedIcSleeperNos(chunk).forEach((pdId, nos) ->
+                        testedSleepersByBatch.computeIfAbsent(pdId, k -> new java.util.HashSet<>()).addAll(nos));
             }
         }
 
