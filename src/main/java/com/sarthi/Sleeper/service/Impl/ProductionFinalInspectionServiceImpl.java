@@ -430,6 +430,10 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
 
         Long testedSleepers = resultRepository.countTestedSleepers(batchId, moduleId);
         if (testedSleepers == null) testedSleepers = 0L;
+        // Visual check: sleepers already offered in an issued Final IC count as checked (they cannot be re-tested)
+        if (Long.valueOf(1L).equals(moduleId)) {
+            testedSleepers += productionBatchIcLockService.frozenSleeperIds(batchId).size();
+        }
 
         String batchNo = decl != null ? decl.getBatchNumber() : productionDeclarationRepository.getBatchNoById(batchId);
         String plantId = decl != null ? decl.getPlantId() : null;
