@@ -54,6 +54,13 @@ public class ProcessStaticPeriodicCheck {
     @Column(name = "forging_die_check")
     private Boolean forgingDieCheck = false;
 
+    /** Forging die condition per shift hour, 8 values joined by '|': OK / NOT OK / NO PRODUCTION. */
+    @Column(name = "die_check_hourly", length = 200)
+    private String dieCheckHourly;
+
+    @Column(name = "die_check_remarks", length = 500)
+    private String dieCheckRemarks;
+
     @Column(name = "oil_tank_counter_value")
     private Integer oilTankCounterValue;
 
