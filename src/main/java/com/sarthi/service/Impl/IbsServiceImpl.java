@@ -2642,16 +2642,12 @@ public class IbsServiceImpl implements IbsService {
                 String poiForIbs = dto.getPlaceOfInspection();
                 if (poiForIbs != null && !poiForIbs.isBlank() && sarthiIbsPoiMappingRepository != null) {
                     try {
-                        var ibsOpt = sarthiIbsPoiMappingRepository.findBestMatch(poiForIbs, "erc");
+                        // ERC row of this POI (or a legacy row with no product), never another product's row of the same POI code
+                        var ibsOpt = sarthiIbsPoiMappingRepository.findForProduct(poiForIbs, "erc");
                         if (ibsOpt.isPresent() && ibsOpt.get().getIbsVendorCode() != null && !ibsOpt.get().getIbsVendorCode().isBlank()) {
                             dto.setIbsManufacturedCode(ibsOpt.get().getIbsVendorCode().trim());
                         } else {
-                            var fallbackOpt = sarthiIbsPoiMappingRepository.findBestMatch(poiForIbs, null);
-                            if (fallbackOpt.isPresent() && fallbackOpt.get().getIbsVendorCode() != null && !fallbackOpt.get().getIbsVendorCode().isBlank()) {
-                                dto.setIbsManufacturedCode(fallbackOpt.get().getIbsVendorCode().trim());
-                            } else {
-                                dto.setIbsManufacturedCode(poiForIbs);
-                            }
+                            dto.setIbsManufacturedCode(poiForIbs);
                         }
                     } catch (Exception e) {
                         log.warn("Error looking up IBS manufactured code for POI {}: {}", poiForIbs, e.getMessage());
