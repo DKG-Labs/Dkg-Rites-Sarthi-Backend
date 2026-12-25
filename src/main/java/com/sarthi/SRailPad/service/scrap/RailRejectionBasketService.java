@@ -49,6 +49,10 @@ public class RailRejectionBasketService {
     private static final int TARGET_IMAGE_KB = 1400;
     private static final int MAX_PHOTOS_PER_TYPE = 5;
     private static final String IE_TYPE_PROCESS = "PROCESS_IE";
+    /** Same read-all roles as the Sleeper rejection basket (upper case, ROLE_ and underscores removed). */
+    private static final Set<String> READ_ALL_ROLES = Set.of(
+            "RAILWAY BOARD", "ZONAL RAILWAY", "CM", "CONTROL MANAGER", "CONTROLLING MANAGER", "SBU HEAD",
+            "ADMIN", "SUPER ADMIN", "RITES ADMIN");
 
     @Autowired private RailScrapVerificationRepository scrapRepo;
     @Autowired private RailScrapVerificationImageRepository imageRepo;
@@ -82,6 +86,16 @@ public class RailRejectionBasketService {
         scope.userId = user.getUserId() != null ? user.getUserId().longValue() : null;
         scope.userName = user.getFullName() != null && !user.getFullName().isBlank() ? user.getFullName() : user.getUsername();
         String role = user.getRoleName() != null ? user.getRoleName().toUpperCase() : "";
+
+        // A user holding several roles ("Rites Admin, Railway Board, R Process IE") sees every plant when any one of
+        // them is a read-all role; checked before the IE rule so an "IE" in the list doesn't hide all plants.
+        boolean readAll = Arrays.stream(role.split(","))
+                .map(r -> r.trim().replaceFirst("^ROLE_", "").replace('_', ' ').replaceAll("\\s+", " "))
+                .anyMatch(READ_ALL_ROLES::contains);
+        if (readAll) {
+            scope.allPlants = true;
+            return scope;
+        }
 
         List<RailPoiIeMapping> mappings = user.getUserId() != null
                 ? poiIeMappingRepo.findByIeUserId(user.getUserId()) : List.of();

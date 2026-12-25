@@ -2467,10 +2467,8 @@ public class UserServiceImpl implements UserService {
                 // Sync with sarthi_ibs_poi_mapping
                 if (mapping.getPoiCode() != null && !mapping.getPoiCode().trim().isEmpty()) {
                     String pCode = mapping.getPoiCode().trim();
-                    // poi_code is unique in sarthi_ibs_poi_mapping: when no 'erc' row matches, reuse the existing row
-                    // for this POI (e.g. product_type NULL) instead of inserting a duplicate → "already registered" error.
-                    SarthiIbsPoiMapping ibsMap = sarthiIbsPoiMappingRepository.findBestMatch(pCode, "erc")
-                            .or(() -> sarthiIbsPoiMappingRepository.findBestMatch(pCode, null))
+                    // ERC row of this POI (or a legacy row with no product); never the Rail Pad / Sleeper row of the same POI code
+                    SarthiIbsPoiMapping ibsMap = sarthiIbsPoiMappingRepository.findForProduct(pCode, "erc")
                             .orElse(new SarthiIbsPoiMapping());
                     if (ibsMap.getPoiCode() == null || ibsMap.getPoiCode().trim().isEmpty()) {
                         ibsMap.setPoiCode(pCode);   // keep the stored spelling of an existing row
@@ -2739,8 +2737,7 @@ public class UserServiceImpl implements UserService {
                 
                 String ibsCode = null;
                 if (u.getPoiCode() != null && !u.getPoiCode().trim().isEmpty()) {
-                    var ibsOpt = sarthiIbsPoiMappingRepository.findBestMatch(u.getPoiCode().trim(), "erc")
-                            .or(() -> sarthiIbsPoiMappingRepository.findBestMatch(u.getPoiCode().trim(), null));
+                    var ibsOpt = sarthiIbsPoiMappingRepository.findForProduct(u.getPoiCode().trim(), "erc");
                     if (ibsOpt.isPresent()) {
                         ibsCode = ibsOpt.get().getIbsVendorCode();
                     }
@@ -3053,8 +3050,7 @@ public class UserServiceImpl implements UserService {
 
                 // Sync IBS Vendor Code in sarthi_ibs_poi_mapping
                 if (plantId != null && !plantId.trim().isEmpty()) {
-                    SarthiIbsPoiMapping mapEntity = sarthiIbsPoiMappingRepository.findBestMatch(plantId, "sleeper")
-                            .or(() -> sarthiIbsPoiMappingRepository.findBestMatch(plantId, null))
+                    SarthiIbsPoiMapping mapEntity = sarthiIbsPoiMappingRepository.findForProduct(plantId, "sleeper")
                             .orElse(new SarthiIbsPoiMapping());
                     if (mapEntity.getPoiCode() == null || mapEntity.getPoiCode().trim().isEmpty()) {
                         mapEntity.setPoiCode(plantId);
@@ -3213,8 +3209,7 @@ public class UserServiceImpl implements UserService {
 
                 String ibsCode = null;
                 if (vp.getPlantId() != null && !vp.getPlantId().trim().isEmpty()) {
-                    var ibsOpt = sarthiIbsPoiMappingRepository.findBestMatch(vp.getPlantId().trim(), "sleeper")
-                            .or(() -> sarthiIbsPoiMappingRepository.findBestMatch(vp.getPlantId().trim(), null));
+                    var ibsOpt = sarthiIbsPoiMappingRepository.findForProduct(vp.getPlantId().trim(), "sleeper");
                     if (ibsOpt.isPresent()) {
                         ibsCode = ibsOpt.get().getIbsVendorCode();
                     }
@@ -3478,8 +3473,7 @@ public class UserServiceImpl implements UserService {
                 String ibsKey = (poiCode != null && !poiCode.trim().isEmpty()) ? poiCode.trim() : plantId;
                 if (ibsKey != null && !ibsKey.trim().isEmpty()
                         && plantDto.getIbsVendorCode() != null && !plantDto.getIbsVendorCode().trim().isEmpty()) {
-                    SarthiIbsPoiMapping mapEntity = sarthiIbsPoiMappingRepository.findBestMatch(ibsKey, "railpad")
-                            .or(() -> sarthiIbsPoiMappingRepository.findBestMatch(ibsKey, null))
+                    SarthiIbsPoiMapping mapEntity = sarthiIbsPoiMappingRepository.findForProduct(ibsKey, "railpad")
                             .orElse(new SarthiIbsPoiMapping());
                     if (mapEntity.getPoiCode() == null || mapEntity.getPoiCode().trim().isEmpty()) {
                         mapEntity.setPoiCode(ibsKey);
@@ -3673,16 +3667,14 @@ public class UserServiceImpl implements UserService {
                 String ibsCode = null;
                 if (rpm != null && rpm.getPoiCode() != null && !rpm.getPoiCode().trim().isEmpty()) {
                     final String rpmPoiCode = rpm.getPoiCode().trim();
-                    var ibsOpt = sarthiIbsPoiMappingRepository.findBestMatch(rpmPoiCode, "railpad")
-                            .or(() -> sarthiIbsPoiMappingRepository.findBestMatch(rpmPoiCode, null));
+                    var ibsOpt = sarthiIbsPoiMappingRepository.findForProduct(rpmPoiCode, "railpad");
                     if (ibsOpt.isPresent()) {
                         ibsCode = ibsOpt.get().getIbsVendorCode();
                     }
                 }
                 if ((ibsCode == null || ibsCode.trim().isEmpty()) && vp.getPlantId() != null && !vp.getPlantId().trim().isEmpty()) {
                     final String fallbackPlantId = vp.getPlantId().trim();
-                    var ibsOpt = sarthiIbsPoiMappingRepository.findBestMatch(fallbackPlantId, "railpad")
-                            .or(() -> sarthiIbsPoiMappingRepository.findBestMatch(fallbackPlantId, null));
+                    var ibsOpt = sarthiIbsPoiMappingRepository.findForProduct(fallbackPlantId, "railpad");
                     if (ibsOpt.isPresent()) {
                         ibsCode = ibsOpt.get().getIbsVendorCode();
                     }

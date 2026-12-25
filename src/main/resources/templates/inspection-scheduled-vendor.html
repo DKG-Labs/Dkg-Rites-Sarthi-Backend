@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Inspection Scheduled</title>
+</head>
+<body style="font-family: Arial, Helvetica, sans-serif; background:#f5f5f5; padding:20px;">
+
+<table style="max-width:700px;width:100%;background:#ffffff;margin:auto;border-collapse:collapse;border:1px solid #dddddd;">
+
+    <tr>
+        <td style="background:#198754;color:#ffffff;padding:15px;font-size:20px;font-weight:bold;">
+            SARTHI Portal
+        </td>
+    </tr>
+
+    <tr>
+        <td style="padding:20px;">
+
+            <p>Dear <strong th:text="${vendorName}"></strong>,</p>
+
+            <p>
+                Your Inspection Call has been scheduled in the SARTHI Portal. Please find the inspection schedule details below:
+            </p>
+
+            <table style="width:100%;border-collapse:collapse;" border="1" cellpadding="8">
+
+                <tr>
+                    <td><b>Inspection Call No</b></td>
+                    <td th:text="${callNo}"></td>
+                </tr>
+
+                <tr th:if="${productType != null and !#strings.isEmpty(productType)}">
+                    <td><b>Product Type</b></td>
+                    <td th:text="${productType}"></td>
+                </tr>
+
+                <tr>
+                    <td><b>Vendor Code</b></td>
+                    <td th:text="${vendorCode}"></td>
+                </tr>
+
+                <tr>
+                    <td><b>Scheduled Date</b></td>
+                    <td th:text="${scheduleDate}"></td>
+                </tr>
+
+                <tr>
+                    <td><b>Inspecting Engineer</b></td>
+                    <td>
+                        <span th:text="${ieName}"></span>
+                        <span th:if="${ieEmployeeCode != null and !#strings.isEmpty(ieEmployeeCode)}"
+                              th:text="' (' + ${ieEmployeeCode} + ')'"></span>
+                    </td>
+                </tr>
+
+                <tr>
+                    <td><b>Status</b></td>
+                    <td th:text="${status}"></td>
+                </tr>
+
+            </table>
+
+            <br/>
+
+            <p>
+                Please ensure readiness of the offered material and required inspection facilities at the place of inspection on the scheduled date.
+            </p>
+
+            <br/>
+
+            Regards,<br>
+            <b>SARTHI Team</b>
+
+        </td>
+    </tr>
+
+</table>
+
+</body>
+</html>
