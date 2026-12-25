@@ -155,8 +155,9 @@ public class ProcessRegisterServiceImpl implements ProcessRegisterService {
             dto.setHeatNo(primaryResult.getHeatNumber());
             dto.setLineNo(primaryResult.getLineNo());
             
-            // Combine remarks if multiple exist
-            String combinedRemarks = groupResults.stream().map(ProcessLineFinalResult::getAnnexureRemarks).filter(s -> s != null && !s.trim().isEmpty()).collect(Collectors.joining(" | "));
+            // Shift remark: the IE's edited annexure remark if saved, else the shift's process line final result remarks
+            String annexureRemarks = joinRemarks(groupResults, ProcessLineFinalResult::getAnnexureRemarks);
+            String combinedRemarks = annexureRemarks.isEmpty() ? joinRemarks(groupResults, ProcessLineFinalResult::getRemarks) : annexureRemarks;
             dto.setRemarks(combinedRemarks.isEmpty() ? null : combinedRemarks);
             dto.setHourLabels(getHourLabelsForShift(primaryResult.getShift()));
 
@@ -212,16 +213,25 @@ public class ProcessRegisterServiceImpl implements ProcessRegisterService {
                     .findFirstByInspectionCallNoAndLineNoOrderByCreatedAtDesc(callNo, primaryResult.getLineNo());
             }
             
-            String dieCheckRemark = "-";
-            if (staticCheck.isPresent()) {
-                Boolean isDieCheckOk = staticCheck.get().getForgingDieCheck();
-                if (isDieCheckOk != null && isDieCheckOk) {
-                    dieCheckRemark = "OK";
-                } else if (isDieCheckOk != null && !isDieCheckOk) {
-                    dieCheckRemark = "NOT OK";
+            String dieHourly = staticCheck.map(ProcessStaticPeriodicCheck::getDieCheckHourly).orElse(null);
+            if (dieHourly != null && !dieHourly.isBlank()) {
+                // Hour-wise die check: OK / NOT OK per hour, NO PRODUCTION shown as '-'; remark counts the NOT OK hours
+                List<String> dieData = dieHourlyValues(dieHourly);
+                int dieNotOk = (int) dieData.stream().filter("NOT OK"::equals).count();
+                rows.add(createRow(6, "Checking of Die (100%)", dieData, dieNotOk));
+            } else {
+                // Older static checks (single Yes/No) keep the previous remark
+                String dieCheckRemark = "-";
+                if (staticCheck.isPresent()) {
+                    Boolean isDieCheckOk = staticCheck.get().getForgingDieCheck();
+                    if (isDieCheckOk != null && isDieCheckOk) {
+                        dieCheckRemark = "OK";
+                    } else if (isDieCheckOk != null && !isDieCheckOk) {
+                        dieCheckRemark = "NOT OK";
+                    }
                 }
+                rows.add(createRow(6, "Checking of Die (100%)", mapHourly(null, null), dieCheckRemark));
             }
-            rows.add(createRow(6, "Checking of Die (100%)", mapHourly(null, null), dieCheckRemark));
 
             rows.add(createRow(7, "Quenching Temp & Duration (100%)", 
                 mapHourly(lotQuenching, d -> formatCombinedReadings(d.getQuenchingTemperature1(), d.getQuenchingDuration1())),
@@ -313,6 +323,22 @@ public class ProcessRegisterServiceImpl implements ProcessRegisterService {
                                     .thenComparing(ProcessInspectionRegisterResponseDTO::getLotNo));
 
         return responseList;
+    }
+
+    // "OK|NOT OK|NO PRODUCTION|…" → 8 hour cells; blank or NO PRODUCTION hours read '-'
+    private static List<String> dieHourlyValues(String hourly) {
+        String[] parts = hourly.split("\\|", -1);
+        List<String> values = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            String v = i < parts.length ? parts[i].trim().toUpperCase() : "";
+            values.add("OK".equals(v) || "NOT OK".equals(v) ? v : "-");
+        }
+        return values;
+    }
+
+    private static String joinRemarks(List<ProcessLineFinalResult> results, java.util.function.Function<ProcessLineFinalResult, String> field) {
+        return results.stream().map(field).filter(s -> s != null && !s.trim().isEmpty())
+                .map(String::trim).distinct().collect(Collectors.joining(" | "));
     }
 
     private boolean matchesAnyHeader(String shift, String lotNo, String createdBy, java.time.LocalDateTime createdAt, List<ProcessLineFinalResult> headers) {
