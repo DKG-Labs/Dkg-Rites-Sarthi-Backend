@@ -160,71 +160,30 @@ GROUP BY latest.batch_no
 
 
     @Query(value = """
-
-        SELECT
-            spm.company_name                       AS companyName,
-
-            vp.plant_name                          AS plantName,
-
-            di.plant_id                            AS plantId,
-
-            ifm.rio                                AS rio,
-
-            um.username                            AS ieName,
-
-            'Process'                 AS stageOfInspection,
-
-            di.shift                               AS shift,
-
-            COUNT(
-                DISTINCT CONCAT(
-                    di.inspection_date,
-                    '-',
-                    di.shift
-                )
-            )                                      AS shiftsWorked,
-
-           COUNT(
-                   CASE
-                       WHEN (
-                           TRIM(COALESCE(dds.visual_reason, '')) <> ''
-                           OR
-                           TRIM(COALESCE(dds.dim_reason, '')) <> ''
-                       )
-                       THEN dds.id
-                   END
-               ) AS rejectedSleepers
-
-        FROM demoulding_inspection di
-
-        LEFT JOIN demoulding_defective_sleepers dds
-               ON dds.inspection_id = di.id
-
+        -- Totals per plant / IE / shift first; plant, RIO and IE names are looked up on those few rows only
+        SELECT spm.company_name AS companyName, vp.plant_name AS plantName, a.plant_id AS plantId,
+               ifm.rio AS rio, um.username AS ieName, 'Process' AS stageOfInspection, a.shift AS shift,
+               SUM(a.shifts) AS shiftsWorked, SUM(a.rejected) AS rejectedSleepers
+        FROM (
+            SELECT di.plant_id, di.created_by, di.shift,
+                   COUNT(DISTINCT CONCAT(di.inspection_date, '-', di.shift)) AS shifts,
+                   COUNT(CASE WHEN (TRIM(COALESCE(dds.visual_reason, '')) <> ''
+                                    OR TRIM(COALESCE(dds.dim_reason, '')) <> '')
+                              THEN dds.id END) AS rejected
+            FROM demoulding_inspection di
+            LEFT JOIN demoulding_defective_sleepers dds ON dds.inspection_id = di.id
+            WHERE di.inspection_date BETWEEN :fromDate AND :toDate
+            GROUP BY di.plant_id, di.created_by, di.shift
+        ) a
         LEFT JOIN vendor_plant vp
-               ON vp.plant_id COLLATE utf8mb4_unicode_ci =
-                  di.plant_id COLLATE utf8mb4_unicode_ci
-
+               ON vp.plant_id COLLATE utf8mb4_unicode_ci = a.plant_id COLLATE utf8mb4_unicode_ci
         LEFT JOIN sleeper_pincode_poi_mapping spm
-               ON spm.vendor_code COLLATE utf8mb4_unicode_ci =
-                  vp.vendor_id COLLATE utf8mb4_unicode_ci
-
-        LEFT JOIN ie_fields_mapping ifm
-               ON ifm.plant_pincode COLLATE utf8mb4_unicode_ci =
-                  spm.pin_code COLLATE utf8mb4_unicode_ci
-
+               ON spm.vendor_code COLLATE utf8mb4_unicode_ci = vp.vendor_id COLLATE utf8mb4_unicode_ci
+        LEFT JOIN (SELECT DISTINCT plant_pincode, rio FROM ie_fields_mapping) ifm
+               ON ifm.plant_pincode COLLATE utf8mb4_unicode_ci = spm.pin_code COLLATE utf8mb4_unicode_ci
         LEFT JOIN user_master um
-               ON um.userid = di.created_by
-
-        WHERE di.inspection_date BETWEEN :fromDate AND :toDate
-
-        GROUP BY
-            spm.company_name,
-            vp.plant_name,
-            di.plant_id,
-            ifm.rio,
-            um.username,
-            di.shift
-
+               ON um.userid = a.created_by
+        GROUP BY spm.company_name, vp.plant_name, a.plant_id, ifm.rio, um.username, a.shift
         """, nativeQuery = true)
     List<Object[]> getProcessInspectionReport(
             @Param("fromDate") LocalDate fromDate,

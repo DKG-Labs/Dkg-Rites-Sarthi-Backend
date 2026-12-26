@@ -6,6 +6,9 @@ import com.sarthi.SRailPad.annexure.service.RailpadAnnexureService;
 import com.sarthi.SRailPad.dto.RailpadFinalIcEditDTO;
 import com.sarthi.SRailPad.entity.inspectionCall.RailInspectionCall;
 import com.sarthi.SRailPad.service.inspectionCall.RailInspectionCallService;
+import com.sarthi.entity.PoHeader;
+import com.sarthi.repository.PoHeaderRepository;
+import com.sarthi.repository.PoItemRepository;
 import com.sarthi.repository.UserMasterRepository;
 import com.sarthi.SRailPad.service.RailpadFinalIcEditService;
 import com.sarthi.SRailPad.service.RailpadFinalIcSaveChangesService;
@@ -81,6 +84,8 @@ public class RailpadAnnexureServiceImpl implements RailpadAnnexureService {
     private final RailpadFinalIcSaveChangesService icSaveChangesService;
     private final RailInspectionCallService inspectionCallService;
     private final UserMasterRepository userMasterRepository;
+    private final PoHeaderRepository poHeaderRepository;
+    private final PoItemRepository poItemRepository;
 
     @Override
     public RailpadAnnexureResponseDto getPolymerContent(String callNo, String icNumber) {
@@ -202,6 +207,7 @@ public class RailpadAnnexureServiceImpl implements RailpadAnnexureService {
         String testPadType = distinctText(allRows, "railpadType").stream().findFirst().orElse("");
         return RailpadAnnexureResponseDto.builder()
                 .callNo(call)
+                .ibsCaseNo(ibsCaseNo(raised))
                 .offeredQtyNos(offeredNos)
                 .lots(distinctText(allRows, "lotNo"))
                 .padType(raised != null && raised.getRailPadType() != null && !raised.getRailPadType().isBlank()
@@ -250,6 +256,19 @@ public class RailpadAnnexureServiceImpl implements RailpadAnnexureService {
             if (value != null && !value.toString().isBlank()) values.add(value.toString().trim());
         }
         return new ArrayList<>(values);
+    }
+
+    // IBS case no. as on the Rail Pad call lists: PO header case no., else the case no. of the call's PO item (Sr.)
+    private String ibsCaseNo(RailInspectionCall raised) {
+        if (raised == null || raised.getPoNo() == null || raised.getPoNo().isBlank()) return "";
+        PoHeader po = poHeaderRepository.findByPoNo(raised.getPoNo().trim()).orElse(null);
+        if (po == null) return "";
+        if (po.getCaseNo() != null && !po.getCaseNo().isBlank()) return po.getCaseNo().trim();
+        String sr = raised.getPoSr() == null ? "" : raised.getPoSr().trim();
+        return poItemRepository.findByPoHeader_Id(po.getId()).stream()
+                .filter(i -> i.getCaseNo() != null && !i.getCaseNo().isBlank())
+                .filter(i -> sr.isEmpty() || sr.equalsIgnoreCase(Objects.toString(i.getItemSrNo(), "").trim()))
+                .map(i -> i.getCaseNo().trim()).findFirst().orElse("");
     }
 
     // Vendor's lot numbers as raised in the call, in call order (shown as the annexure lot headings)

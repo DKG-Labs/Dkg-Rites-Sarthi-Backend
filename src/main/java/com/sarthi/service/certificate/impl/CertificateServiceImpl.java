@@ -2669,6 +2669,10 @@ public class CertificateServiceImpl implements CertificateService {
                 processIcDateStr = getIcDate(pmIcs[0].trim());
             }
         }
+        // Date of every linked process IC, in the same order as processIcNo (ITP Part B process statement)
+        String processIcDatesStr = processIcNoStr.isBlank() ? "" : java.util.Arrays.stream(processIcNoStr.split(","))
+                .map(String::trim).filter(ic -> !ic.isEmpty()).map(this::getIcDate)
+                .collect(java.util.stream.Collectors.joining(","));
 
         // 9. Build Certificate DTO
         start = System.currentTimeMillis();
@@ -2725,6 +2729,7 @@ public class CertificateServiceImpl implements CertificateService {
                 .rmIcDate(rmIcDateStr)
                 .processIcNo(processIcNoStr)
                 .processIcDate(processIcDateStr)
+                .processIcDates(processIcDatesStr)
                 .ercType(inspectionCall.getErcType())
                 .lotDetails(buildFinalLotDetails(lotDetails))
                 .build();

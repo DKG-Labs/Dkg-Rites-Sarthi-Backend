@@ -460,6 +460,16 @@ public class ProcessInspectionServiceImpl implements ProcessInspectionService {
             }
         }
 
+        // Keep the IE remark of images already uploaded up to date (editable until the IC)
+        java.util.Map<String, String> keptRemarks = com.sarthi.util.ImageRemarks.byExistingName(images);
+        for (InspectionImage dbImage : currentDbImages) {
+            if (keptRemarks.containsKey(dbImage.getImageName())
+                    && !java.util.Objects.equals(keptRemarks.get(dbImage.getImageName()), dbImage.getRemarks())) {
+                dbImage.setRemarks(keptRemarks.get(dbImage.getImageName()));
+                inspectionImageRepository.save(dbImage);
+            }
+        }
+
         // Upload and save only truly new images
         for (com.sarthi.dto.ImageCaptureDto imageDto : newImages) {
             String fileName = callNo.replaceAll("[^a-zA-Z0-9]", "_") + "_" + UUID.randomUUID().toString() + ".jpg";
@@ -473,6 +483,7 @@ public class ProcessInspectionServiceImpl implements ProcessInspectionService {
             imageEntity.setImageUrl(imageUrl);
             imageEntity.setLatitude(imageDto.getLatitude());
             imageEntity.setLongitude(imageDto.getLongitude());
+            imageEntity.setRemarks(com.sarthi.util.ImageRemarks.clean(imageDto.getRemarks()));
             imageEntity.setShift(shift);
             imageEntity.setDateOfInspection(dateOfInspection);
             imageEntity.setCreatedBy(userId);
@@ -572,6 +583,7 @@ public class ProcessInspectionServiceImpl implements ProcessInspectionService {
                 imgDto.setBase64Data(proxyUrl);
                 imgDto.setLatitude(img.getLatitude());
                 imgDto.setLongitude(img.getLongitude());
+                imgDto.setRemarks(img.getRemarks());
                 imageDtos.add(imgDto);
             }
         }

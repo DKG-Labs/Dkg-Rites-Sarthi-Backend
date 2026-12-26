@@ -304,8 +304,89 @@ public class CaseLetterServiceImpl implements CaseLetterService {
 
         // 2. Merge all input PDFs
         byte[] mergedBytes = mergeUploadedFiles(files);
+        byte[] compressedBytes = compressForStorage(mergedBytes);
+        log.info("Case letter {}: merged {} bytes, stored {} bytes", cleanCallNo, mergedBytes.length, compressedBytes.length);
+        long originalSize = originalInputSize > 0 ? originalInputSize : mergedBytes.length;
+        return storeCaseLetter(compressedBytes, cleanCallNo, icNumber, normalizedModule, effectiveStage, uploadedBy,
+                originalSize, files.size());
+    }
 
-        // 3. Compress the merged PDF: page images scaled to ~1600px (≈190 DPI on A4) and JPEG 0.85.
+    @Override
+    public Map<String, Object> prepareCaseLetterForSign(List<MultipartFile> files) {
+        byte[] compressed = compressForStorage(mergeUploadedFiles(files));
+        int totalPages = pageCount(compressed);
+        // Walk the files in merge order (top-to-bottom or bottom-to-top, as the IE chose): every page except
+        // the Inspection Certificate's own pages gets the signature
+        List<Integer> signPages = new ArrayList<>();
+        int page = 0;
+        int icPages = 0;
+        for (MultipartFile file : files) {
+            if (file == null || file.isEmpty()) continue;
+            int count = pageCount(readBytes(file));
+            boolean isIc = IC_FILE.matcher(Objects.toString(file.getOriginalFilename(), "")).matches();
+            for (int i = 1; i <= count; i++) {
+                if (!isIc && page + i <= totalPages) signPages.add(page + i);
+            }
+            if (isIc) icPages += count;
+            page += count;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("pdfBase64", Base64.getEncoder().encodeToString(compressed));
+        out.put("totalPages", totalPages);
+        out.put("icPages", icPages);
+        out.put("signPages", signPages);
+        return out;
+    }
+
+    // Case-letter file names are <order>_<srNo>_<KEY>.pdf. Not signed again: this call's IC (key "IC") and the
+    // linked RM / Process ICs (IC_RM, IC_PROCESS), which are already signed on their own calls.
+    // ANNEXURE_TO_IC and every other document are signed.
+    private static final java.util.regex.Pattern IC_FILE =
+            java.util.regex.Pattern.compile("^\\d+_\\d+_(IC|IC_RM|IC_PROCESS)\\.pdf$", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    @Override
+    @Transactional
+    public CaseLetterDocument saveSignedCaseLetter(MultipartFile signedFile, String callNo, String icNumber,
+                                                   String moduleType, String stage, String uploadedBy, int mergedDocCount) {
+        if (callNo == null || callNo.trim().isEmpty()) {
+            throw new IllegalArgumentException("Call Number is required");
+        }
+        if (signedFile == null || signedFile.isEmpty()) {
+            throw new IllegalArgumentException("Signed case letter file is required");
+        }
+        byte[] bytes = readBytes(signedFile);
+        String head = new String(bytes, 0, Math.min(bytes.length, 1024), java.nio.charset.StandardCharsets.ISO_8859_1);
+        if (!head.contains("%PDF-")) {
+            throw new IllegalArgumentException("Signed case letter is not a valid PDF");
+        }
+        String cleanCallNo = callNo.trim();
+        String normalizedModule = (moduleType != null ? moduleType.trim().toUpperCase() : "ERC");
+        String effectiveStage = resolveStage(cleanCallNo, normalizedModule, stage);
+        log.info("Signed case letter {}: stored {} bytes as received", cleanCallNo, bytes.length);
+        // Stored byte-for-byte: any rewrite would break the digital signature
+        return storeCaseLetter(bytes, cleanCallNo, icNumber, normalizedModule, effectiveStage, uploadedBy,
+                bytes.length, Math.max(mergedDocCount, 1));
+    }
+
+    private static byte[] readBytes(MultipartFile file) {
+        try {
+            return file.getBytes();
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to read file: " + file.getOriginalFilename(), e);
+        }
+    }
+
+    private static int pageCount(byte[] pdf) {
+        try (PDDocument doc = Loader.loadPDF(new RandomAccessReadBuffer(pdf))) {
+            return doc.getNumberOfPages();
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Could not read PDF pages: " + e.getMessage());
+        }
+    }
+
+    /** Case-letter compression used by save and by the e-sign preparation (same settings, same fallbacks). */
+    private byte[] compressForStorage(byte[] mergedBytes) {
+        // Compress the merged PDF: page images scaled to ~1600px (≈190 DPI on A4) and JPEG 0.85.
         //    Case-letter only (Correction Slips / IC Annexures keep their own setting). Safe rules: 1-bit scans
         //    untouched, images replaced only when smaller; the original is kept if compression doesn't help.
         byte[] compressedBytes;
@@ -320,9 +401,14 @@ public class CaseLetterServiceImpl implements CaseLetterService {
         if (compressedBytes == null || compressedBytes.length == 0 || compressedBytes.length >= mergedBytes.length) {
             compressedBytes = mergedBytes;
         }
-        log.info("Case letter {}: merged {} bytes, stored {} bytes", cleanCallNo, mergedBytes.length, compressedBytes.length);
+        return compressedBytes;
+    }
+
+    /** Uploads the final case letter bytes, supersedes the previous active one and records the new version. */
+    private CaseLetterDocument storeCaseLetter(byte[] compressedBytes, String cleanCallNo, String icNumber,
+                                               String normalizedModule, String effectiveStage, String uploadedBy,
+                                               long originalSize, int mergedDocCount) {
         long compressedSize = compressedBytes.length;
-        long originalSize = originalInputSize > 0 ? originalInputSize : mergedBytes.length;
 
         // 3. Resolve folder structure: ERC -> erc/ER, erc/EP, erc/EF; Sleeper -> sleeper/SF; Railpad -> railpad/RPP, railpad/RPF
         String folderPrefix = resolveCaseLetterFolder(cleanCallNo, normalizedModule, effectiveStage);
@@ -364,7 +450,7 @@ public class CaseLetterServiceImpl implements CaseLetterService {
                 .fileSizeOriginal(originalSize)
                 .fileSizeCompressed(compressedSize)
                 .contentType("application/pdf")
-                .mergedDocCount(files.size())
+                .mergedDocCount(mergedDocCount)
                 .uploadedBy(uploadedBy != null && !uploadedBy.isBlank() ? uploadedBy.trim() : "Inspecting Engineer")
                 .status("ACTIVE")
                 .build();

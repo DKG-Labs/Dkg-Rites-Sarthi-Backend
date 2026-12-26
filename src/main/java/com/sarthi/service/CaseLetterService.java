@@ -26,6 +26,23 @@ public interface CaseLetterService {
             String uploadedBy
     );
 
+    /**
+     * E-sign flow, step 1: merge + compress exactly as saving does, without storing.
+     * Returns pdfBase64, totalPages and icPages (pages of the Inspection Certificate file, which is not signed again).
+     */
+    Map<String, Object> prepareCaseLetterForSign(List<MultipartFile> files);
+
+    /** E-sign flow, step 2: store the digitally signed case letter as received (no merge / compression). */
+    CaseLetterDocument saveSignedCaseLetter(
+            MultipartFile signedFile,
+            String callNo,
+            String icNumber,
+            String moduleType,
+            String stage,
+            String uploadedBy,
+            int mergedDocCount
+    );
+
     CaseLetterDocument getLatestCaseLetter(String callNo);
 
     byte[] getCaseLetterPdf(Long id);

@@ -1383,34 +1383,20 @@ public class CallLetterServiceImpl implements CallLetterService {
                 java.util.Map<String, Integer> priorOfferedByBatch = new java.util.HashMap<>();
                 if (sleeperCall.getId() != null && sleeperCall.getPoNo() != null) {
                     try {
-                        List<com.sarthi.Sleeper.entity.FinalInspection.SleeperInspectionCall> poCalls =
-                                sleeperInspectionCallRepository.findByPoNoOrderByIdAsc(sleeperCall.getPoNo());
-                        if (poCalls != null) {
-                            for (com.sarthi.Sleeper.entity.FinalInspection.SleeperInspectionCall pc : poCalls) {
-                                if (pc == null || pc.getId() == null || pc.getId() >= sleeperCall.getId()) continue;
-                                // Withdrawn / cancelled calls release their sleepers, so they were never really offered
-                                String pcStatus = pc.getStatus() != null ? pc.getStatus().trim() : "";
-                                if (pcStatus.equalsIgnoreCase(com.sarthi.constant.AppConstant.WITHDRAWN_TYPE)
-                                        || pcStatus.toUpperCase().startsWith("CANCEL")) continue;
-                                if (isPlantMatch(sleeperCall.getPlantId(), pc.getPlantId(), null)) {
-                                    if (pc.getBatchesSelected() != null) {
-                                        for (com.sarthi.Sleeper.entity.FinalInspection.SleeperInspectionCallBatch pb : pc.getBatchesSelected()) {
-                                            if (pb == null || pb.getBatchNo() == null) continue;
-                                            String pbRaw = pb.getBatchNo().trim();
-                                            String pbClean = pbRaw.replaceAll("(?i)^batch\\s*[-_:]*\\s*", "").trim();
-                                            int offeredInPrior = 0;
-                                            if (pb.getGoodSleepers() != null) offeredInPrior += pb.getGoodSleepers().size();
-                                            if (pb.getBadSleepers() != null) offeredInPrior += pb.getBadSleepers().size();
-                                            // Batch numbers repeat across casting dates, so a prior call only counts
-                                            // when it offered the SAME batch (batch no + cast date). One key per batch
-                                            // so the count is added once (raw and clean keys used to double it).
-                                            String pk = priorOfferedKey(pbClean, pb.getCastDate());
-                                            if (offeredInPrior > 0 && pk != null) {
-                                                priorOfferedByBatch.merge(pk, offeredInPrior, Integer::sum);
-                                            }
-                                        }
-                                    }
-                                }
+                        for (Object[] row : sleeperInspectionCallRepository.findPriorOfferedByPo(sleeperCall.getPoNo(), sleeperCall.getId())) {
+                            String pcPlant = row[0] != null ? row[0].toString() : null;
+                            String pcStatus = row[1] != null ? row[1].toString().trim() : "";
+                            // Withdrawn / cancelled calls release their sleepers, so they were never really offered
+                            if (pcStatus.equalsIgnoreCase(com.sarthi.constant.AppConstant.WITHDRAWN_TYPE)
+                                    || pcStatus.toUpperCase().startsWith("CANCEL")) continue;
+                            if (row[2] == null || !isPlantMatch(sleeperCall.getPlantId(), pcPlant, null)) continue;
+                            String pbClean = row[2].toString().trim().replaceAll("(?i)^batch\\s*[-_:]*\\s*", "").trim();
+                            int offeredInPrior = row[4] != null ? ((Number) row[4]).intValue() : 0;
+                            // Batch numbers repeat across casting dates, so a prior call only counts
+                            // when it offered the SAME batch (batch no + cast date)
+                            String pk = priorOfferedKey(pbClean, row[3] != null ? row[3].toString() : null);
+                            if (offeredInPrior > 0 && pk != null) {
+                                priorOfferedByBatch.merge(pk, offeredInPrior, Integer::sum);
                             }
                         }
                     } catch (Exception ex) {

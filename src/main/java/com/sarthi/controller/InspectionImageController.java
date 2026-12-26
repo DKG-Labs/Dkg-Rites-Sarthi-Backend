@@ -197,6 +197,7 @@ public class InspectionImageController {
                         dto.setLatitude(img.getLatitude());
                         dto.setLongitude(img.getLongitude());
                         dto.setTimestamp(img.getCreatedAt() != null ? img.getCreatedAt().toString() : null);
+                        dto.setRemarks(img.getRemarks());
                         dtos.add(dto);
                     }
                 } else {
@@ -216,6 +217,7 @@ public class InspectionImageController {
                             dto.setLatitude(img.getLatitude());
                             dto.setLongitude(img.getLongitude());
                             dto.setTimestamp(img.getCreatedAt() != null ? img.getCreatedAt().toString() : null);
+                            dto.setRemarks(img.getRemarks());
                             dtos.add(dto);
                         }
                     }
@@ -251,6 +253,7 @@ public class InspectionImageController {
                             dto.setLatitude(img.getLatitude());
                             dto.setLongitude(img.getLongitude());
                             dto.setTimestamp(img.getCreatedAt() != null ? img.getCreatedAt().toString() : null);
+                            dto.setRemarks(img.getRemarks());
                             dtos.add(dto);
                         }
                     }
@@ -267,6 +270,7 @@ public class InspectionImageController {
                         dto.setLatitude(img.getLatitude());
                         dto.setLongitude(img.getLongitude());
                         dto.setTimestamp(img.getCreatedAt() != null ? img.getCreatedAt().toString() : null);
+                        dto.setRemarks(img.getRemarks());
                         dtos.add(dto);
                     }
                 }
@@ -316,6 +320,16 @@ public class InspectionImageController {
                     }
                 }
 
+                // Keep the IE remark of images already uploaded up to date (editable until the IC)
+                java.util.Map<String, String> keptRemarks = com.sarthi.util.ImageRemarks.byExistingName(images);
+                for (SleeperPhotoInspectionRecord dbImage : currentDbImages) {
+                    if (keptRemarks.containsKey(dbImage.getImageName())
+                            && !java.util.Objects.equals(keptRemarks.get(dbImage.getImageName()), dbImage.getRemarks())) {
+                        dbImage.setRemarks(keptRemarks.get(dbImage.getImageName()));
+                        sleeperPhotoInspectionRecordRepository.save(dbImage);
+                    }
+                }
+
                 // Upload and save new images into sleeper_photo_inspection_records
                 for (com.sarthi.dto.ImageCaptureDto imageDto : newImages) {
                     String fileName = callNo.replaceAll("[^a-zA-Z0-9]", "_") + "_" + java.util.UUID.randomUUID().toString() + ".jpg";
@@ -328,6 +342,7 @@ public class InspectionImageController {
                     imageEntity.setImageUrl(imageUrl);
                     imageEntity.setLatitude(imageDto.getLatitude());
                     imageEntity.setLongitude(imageDto.getLongitude());
+                    imageEntity.setRemarks(com.sarthi.util.ImageRemarks.clean(imageDto.getRemarks()));
                     imageEntity.setShift(request.getShift());
                     imageEntity.setDateOfInspection(request.getDateOfInspection());
                     imageEntity.setCreatedBy(request.getUserId());
@@ -345,6 +360,16 @@ public class InspectionImageController {
                     }
                 }
 
+                // Keep the IE remark of images already uploaded up to date (editable until the IC)
+                java.util.Map<String, String> keptRemarks = com.sarthi.util.ImageRemarks.byExistingName(images);
+                for (InspectionImage dbImage : currentDbImages) {
+                    if (keptRemarks.containsKey(dbImage.getImageName())
+                            && !java.util.Objects.equals(keptRemarks.get(dbImage.getImageName()), dbImage.getRemarks())) {
+                        dbImage.setRemarks(keptRemarks.get(dbImage.getImageName()));
+                        inspectionImageRepository.save(dbImage);
+                    }
+                }
+
                 // Upload and save new images in inspection_images
                 for (com.sarthi.dto.ImageCaptureDto imageDto : newImages) {
                     String fileName = callNo.replaceAll("[^a-zA-Z0-9]", "_") + "_" + java.util.UUID.randomUUID().toString() + ".jpg";
@@ -357,6 +382,7 @@ public class InspectionImageController {
                     imageEntity.setImageUrl(imageUrl);
                     imageEntity.setLatitude(imageDto.getLatitude());
                     imageEntity.setLongitude(imageDto.getLongitude());
+                    imageEntity.setRemarks(com.sarthi.util.ImageRemarks.clean(imageDto.getRemarks()));
                     imageEntity.setShift(request.getShift());
                     imageEntity.setDateOfInspection(request.getDateOfInspection());
                     imageEntity.setCreatedBy(request.getUserId());

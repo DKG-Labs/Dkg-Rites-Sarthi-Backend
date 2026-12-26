@@ -215,10 +215,15 @@ public class ProcessRegisterServiceImpl implements ProcessRegisterService {
             
             String dieHourly = staticCheck.map(ProcessStaticPeriodicCheck::getDieCheckHourly).orElse(null);
             if (dieHourly != null && !dieHourly.isBlank()) {
-                // Hour-wise die check: OK / NOT OK per hour, NO PRODUCTION shown as '-'; remark counts the NOT OK hours
+                // Hour-wise die check (empty hours = no production): any NOT OK → "N-Not Accepted",
+                // else any OK → "OK", else (all hours empty) → "No Production"
                 List<String> dieData = dieHourlyValues(dieHourly);
                 int dieNotOk = (int) dieData.stream().filter("NOT OK"::equals).count();
-                rows.add(createRow(6, "Checking of Die (100%)", dieData, dieNotOk));
+                if (dieNotOk > 0) {
+                    rows.add(createRow(6, "Checking of Die (100%)", dieData, dieNotOk));
+                } else {
+                    rows.add(createRow(6, "Checking of Die (100%)", dieData, dieData.contains("OK") ? "OK" : "-"));
+                }
             } else {
                 // Older static checks (single Yes/No) keep the previous remark
                 String dieCheckRemark = "-";
