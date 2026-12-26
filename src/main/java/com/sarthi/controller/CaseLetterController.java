@@ -131,6 +131,46 @@ public class CaseLetterController {
         }
     }
 
+    @PostMapping(value = "/prepare-sign", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Merge and compress the case letter for e-sign (not stored); returns pdfBase64, totalPages, icPages")
+    public ResponseEntity<Map<String, Object>> prepareForSign(@RequestParam("files") List<MultipartFile> files) {
+        try {
+            return ResponseEntity.ok(Map.of("status", "success", "data", caseLetterService.prepareCaseLetterForSign(files)));
+        } catch (IllegalArgumentException e) {
+            log.warn("Bad request for prepare-sign: {}", e.getMessage());
+            return ResponseEntity.badRequest().body(Map.of("status", "error", "message", e.getMessage()));
+        } catch (Exception e) {
+            log.error("Error preparing case letter for e-sign: {}", e.getMessage(), e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
+                    "status", "error", "message", "Failed to prepare Case Letter for e-sign: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping(value = "/save-signed", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Save the digitally signed Case Letter as received (no merge / compression)")
+    public ResponseEntity<Map<String, Object>> saveSignedCaseLetter(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("callNo") String callNo,
+            @RequestParam(value = "icNumber", required = false) String icNumber,
+            @RequestParam(value = "moduleType", required = false, defaultValue = "ERC") String moduleType,
+            @RequestParam(value = "stage", required = false) String stage,
+            @RequestParam(value = "uploadedBy", required = false) String uploadedBy,
+            @RequestParam(value = "mergedDocCount", required = false, defaultValue = "1") int mergedDocCount
+    ) {
+        try {
+            CaseLetterDocument doc = caseLetterService.saveSignedCaseLetter(
+                    file, callNo, icNumber, moduleType, stage, uploadedBy, mergedDocCount);
+            return ResponseEntity.ok(Map.of("status", "success", "message", "Signed case letter saved successfully", "data", doc));
+        } catch (IllegalArgumentException e) {
+            log.warn("Bad request for save-signed: {}", e.getMessage());
+            return ResponseEntity.badRequest().body(Map.of("status", "error", "message", e.getMessage()));
+        } catch (Exception e) {
+            log.error("Error saving signed Case Letter: {}", e.getMessage(), e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
+                    "status", "error", "message", "Failed to save signed Case Letter: " + e.getMessage()));
+        }
+    }
+
     @GetMapping({"/view/{callNo}", "/view/{callNo}.pdf"})
     @Operation(summary = "View saved Case Letter PDF inline in browser")
     public ResponseEntity<byte[]> viewCaseLetter(@PathVariable String callNo,

@@ -48,6 +48,10 @@ public class InspectionImage {
     @Column(name = "date_of_inspection")
     private String dateOfInspection;
 
+    /** IE remark for this image (max 200 characters), printed under the photo in the case-letter photo PDF. */
+    @Column(name = "remarks", length = 500)
+    private String remarks;
+
     @Column(name = "created_by")
     private String createdBy;
 

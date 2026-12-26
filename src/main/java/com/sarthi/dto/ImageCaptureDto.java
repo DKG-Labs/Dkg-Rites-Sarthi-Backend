@@ -11,4 +11,6 @@ public class ImageCaptureDto {
     private String preview;
     private String url;
     private String photoUrl;
+    /** IE remark for this image (max 200 characters). */
+    private String remarks;
 }

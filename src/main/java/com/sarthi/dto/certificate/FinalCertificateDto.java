@@ -202,6 +202,8 @@ public class FinalCertificateDto {
     private String rmIcDate;
     private String processIcNo;
     private String processIcDate;
+    /** Dates of all linked process ICs, comma-separated in processIcNo order. */
+    private String processIcDates;
     private String rejectedReason;
     
     /* ==================== Lot Details ==================== */

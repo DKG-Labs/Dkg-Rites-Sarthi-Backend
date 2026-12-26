@@ -18,6 +18,8 @@ import java.util.Map;
 @AllArgsConstructor
 public class RailpadAnnexureResponseDto {
     private String callNo;
+    /** IBS case no. of the call's PO (PO header, else the PO item of the call's Sr.), shown on the ITP. */
+    private String ibsCaseNo;
     /** Rail pad type as raised in the call (falls back to the saved tests' pad type). */
     private String padType;
     /** RDSO drawing no. of the call. */
