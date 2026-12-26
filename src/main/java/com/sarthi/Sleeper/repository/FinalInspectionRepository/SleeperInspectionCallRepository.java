@@ -1293,4 +1293,17 @@ ORDER BY ies.employee_code
               AND TRIM(COALESCE(bg.sleeper_category, g.sleeper_category, '')) <> ''
             """, nativeQuery = true)
     List<String> findOfferedSleeperCategories(@Param("callNo") String callNo);
+
+    /**
+     * Sleepers offered per batch in the earlier calls of a PO, counted in SQL: plant_id, status,
+     * batch_no, cast_date, offered (good + bad). Replaces loading every earlier call's batches and
+     * sleeper lists one by one.
+     */
+    @Query(value = "SELECT sic.plant_id, sic.status, sicb.batch_no, sicb.cast_date, "
+            + "  (SELECT COUNT(*) FROM sleeper_ic_good_sleepers g WHERE g.batch_id = sicb.id) "
+            + "+ (SELECT COUNT(*) FROM sleeper_ic_bad_sleepers b WHERE b.batch_id = sicb.id) AS offered "
+            + "FROM sleeper_inspection_call sic "
+            + "JOIN sleeper_inspection_call_batch sicb ON sicb.inspection_call_id = sic.id "
+            + "WHERE sic.po_no = :poNo AND sic.id < :beforeId", nativeQuery = true)
+    java.util.List<Object[]> findPriorOfferedByPo(@Param("poNo") String poNo, @Param("beforeId") Long beforeId);
 }
