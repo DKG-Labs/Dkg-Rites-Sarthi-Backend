@@ -933,20 +933,11 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 } else {
                     actualPercent = (testedCount * 100.0) / denominator;
                 }
-            } else if (isHeaderCompleted) {
-                // If header is marked completed but no individual row records exist
-                if (moduleId == 1) {
-                    actualPercent = 100.0;
-                } else if (moduleId == 2) {
-                    actualPercent = isTurnout ? 20.0 : 10.0;
-                } else if (moduleId == 3) {
-                    actualPercent = isTurnout ? 5.0 : 1.0;
-                } else {
-                    actualPercent = 0.0;
-                }
             }
 
-            boolean completed = (testedCount == 0) && isHeaderCompleted;
+            // IE saved this batch + module as Completed (header is per batchId) -> Completed,
+            // even if Tested % is slightly under the % rule.
+            boolean completed = isHeaderCompleted;
 
             // MODULE 1 → VISUAL (100% Mandatory)
             if (moduleId == 1) {
@@ -987,10 +978,6 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 dto.setTestingStatus("Completed");
             } else {
                 dto.setTestingStatus("Under Inspection");
-            }
-
-            if (bNo.startsWith("B48") || bNo.startsWith("B49")) {
-                System.out.println("FINAL_INSPECTION_DEBUG: bNo=" + bNo + ", batchId=" + dto.getBatchId() + ", modId=" + moduleId + ", testedCount=" + testedCount + ", denom=" + denominator + ", isHeaderCompleted=" + isHeaderCompleted + " -> actualPercent=" + actualPercent);
             }
 
             dto.setTestedPercentage(Math.round(Math.min(actualPercent, 100.0) * 100.0) / 100.0);
