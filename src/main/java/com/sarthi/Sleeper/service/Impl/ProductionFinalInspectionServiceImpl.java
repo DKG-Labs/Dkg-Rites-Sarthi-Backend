@@ -324,79 +324,6 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
         }
     }
 
-    /**
-     * Keeps only the batches whose live final-inspection testing meets the completion rule for all three modules,
-     * computed exactly like the IE's batch list (getAllBatchTesting): distinct active tested sleepers of the module /
-     * (declared sleepers - demoulding rejections); Visual 100%, Critical 10% (T-39) / 20% (T-45),
-     * Non-Critical 1% (T-39) / 5% (T-45).
-     */
-    private List<Long> keepBatchesMeetingLiveTestRule(List<Long> batchIds, String sleeperType, String plantId) {
-        if (batchIds == null || batchIds.isEmpty()) return batchIds;
-        List<Long> ids = new ArrayList<>(new java.util.LinkedHashSet<>(batchIds));
-
-        // Batch number (for demoulding rejections) and declared sleepers of each batch
-        Map<Long, String> batchNoById = new java.util.HashMap<>();
-        for (ProductionDeclaration d : productionDeclarationRepository.findByIdIn(ids)) {
-            if (d != null && d.getId() != null && d.getBatchNumber() != null) batchNoById.put(d.getId(), d.getBatchNumber().trim());
-        }
-        Map<Long, Long> sleepersById = new java.util.HashMap<>();
-        Map<Long, String> categoryById = new java.util.HashMap<>();
-        Map<Long, Map<Long, Set<String>>> testedByModule = new java.util.HashMap<>();   // module -> batch -> sleepers
-        for (int i = 0; i < ids.size(); i += 1000) {
-            List<Long> chunk = ids.subList(i, Math.min(i + 1000, ids.size()));
-            for (Object[] r : productionSleeperRepository.countSleepersByBatchIds(chunk)) {
-                if (r != null && r[0] != null && r[1] != null) sleepersById.put(((Number) r[0]).longValue(), ((Number) r[1]).longValue());
-            }
-            for (Object[] r : headerRepository.getSleeperCategoryByPdIds(chunk)) {
-                if (r != null && r[0] != null && r[1] != null) categoryById.put(((Number) r[0]).longValue(), r[1].toString());
-            }
-            for (long module = 1; module <= 3; module++) {
-                Map<Long, Set<String>> byBatch = testedByModule.computeIfAbsent(module, k -> new java.util.HashMap<>());
-                for (Object[] r : resultRepository.findTestedSleepersNative(chunk, module)) {
-                    if (r == null || r[0] == null || r[1] == null) continue;
-                    String key = r[1].toString().trim();
-                    if (!key.isEmpty()) byBatch.computeIfAbsent(((Number) r[0]).longValue(), k -> new java.util.HashSet<>()).add(key);
-                }
-            }
-            // Sleepers already offered in an issued Final IC count as visually checked: a batch offered in part
-            // (e.g. under a reused batch number) only needs its remaining sleepers tested.
-            Map<Long, Set<String>> visual = testedByModule.get(1L);
-            List<Long> partly = chunk.stream()
-                    .filter(id -> visual.getOrDefault(id, java.util.Collections.emptySet()).size() < sleepersById.getOrDefault(id, 0L))
-                    .toList();
-            productionBatchIcLockService.findIssuedIcSleeperNos(partly).forEach((pdId, nos) ->
-                    visual.computeIfAbsent(pdId, k -> new java.util.HashSet<>()).addAll(nos));
-        }
-        Map<String, Long> demouldRejected = new java.util.HashMap<>();
-        List<String> batchNos = new ArrayList<>(new java.util.HashSet<>(batchNoById.values()));
-        for (int i = 0; i < batchNos.size(); i += 1000) {
-            for (Object[] r : demouldingInspectionRepository.countDemouldingRejectedByBatchNos(
-                    batchNos.subList(i, Math.min(i + 1000, batchNos.size())), plantId)) {
-                if (r != null && r[0] != null && r[1] != null) demouldRejected.put(r[0].toString().trim(), ((Number) r[1]).longValue());
-            }
-        }
-
-        List<Long> passing = new ArrayList<>();
-        for (Long id : ids) {
-            long total = sleepersById.getOrDefault(id, 0L);
-            long valid = total - demouldRejected.getOrDefault(batchNoById.getOrDefault(id, ""), 0L);
-            if (valid <= 0) valid = total;
-            if (valid <= 0) continue;
-            boolean turnout = isTurnoutOrT45(sleeperType, categoryById.get(id));
-            double[] required = { 100.0, turnout ? 20.0 : 10.0, turnout ? 5.0 : 1.0 };
-            boolean ok = true;
-            for (int m = 1; m <= 3 && ok; m++) {
-                long tested = testedByModule.get((long) m).getOrDefault(id, java.util.Collections.emptySet()).size();
-                double pct = tested >= valid ? 100.0 : tested * 100.0 / valid;
-                ok = pct >= required[m - 1];
-            }
-            if (ok) passing.add(id);
-            else System.out.println("[completed-batches] batch " + id + " (" + batchNoById.get(id)
-                    + ") not offered: final inspection testing below the required %");
-        }
-        return passing;
-    }
-
     private boolean isTurnoutOrT45(String sleeperType, String sleeperCategory) {
         String combined = ((sleeperType != null ? sleeperType : "") + " " + (sleeperCategory != null ? sleeperCategory : "")).toLowerCase();
         return combined.contains("turnout") ||
@@ -847,7 +774,7 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                     testedSleepersByBatch.computeIfAbsent(bId, k -> new java.util.HashSet<>()).add(key);
                 }
             }
-            // Visual check: sleepers already offered in an issued Final IC count as checked (see keepBatchesMeetingLiveTestRule)
+            // Visual check: sleepers already offered in an issued Final IC count as checked
             if (Long.valueOf(1L).equals(moduleId)) {
                 productionBatchIcLockService.findIssuedIcSleeperNos(chunk).forEach((pdId, nos) ->
                         testedSleepersByBatch.computeIfAbsent(pdId, k -> new java.util.HashSet<>()).addAll(nos));
@@ -1390,15 +1317,6 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
     @Override
     public List<BatchInspectionResponseDto> getCompletedBatches(String sleeperType, String userId, String excludeCallNo, String plantId) {
 
-        // TEMP timing diagnostics for slow completed-batches API
-        final long cbStart = System.currentTimeMillis();
-        final long[] cbLast = {cbStart};
-        final java.util.function.Consumer<String> cbMark = step -> {
-            long now = System.currentTimeMillis();
-            System.out.println("[completed-batches TIMING] " + step + ": +" + (now - cbLast[0]) + " ms (total " + (now - cbStart) + " ms)");
-            cbLast[0] = now;
-        };
-
         String parsedUserId = userId != null ? userId.replace(":", "").trim() : "";
         String vendorCodeStr = userId != null ? userId.trim() : "";
         Long vendorId = 0L;
@@ -1410,21 +1328,13 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
 
         if (userOpt.isPresent()) {
             vendorId = userOpt.get().getUserId().longValue();
-        } else {
-            try {
-                vendorId = Long.parseLong(parsedUserId);
-            } catch (Exception ignored) {}
         }
-        cbMark.accept("user lookup (vendorId=" + vendorId + ")");
 
         List<Long> batchIds = new ArrayList<>(headerRepository.findCompletedBatchIdsBySleeperTypeAndVendor(
                 sleeperType, vendorId, vendorCodeStr, parsedUserId));
-        cbMark.accept("completed batch ids (" + batchIds.size() + ")");
 
-        // The saved "Completed" flag of a module is not trusted on its own: a batch is offered only when its live
-        // tested % meets the rule for all three modules (Visual 100%, Critical 10/20%, Non-Critical 1/5%).
-        batchIds = keepBatchesMeetingLiveTestRule(batchIds, sleeperType, plantId);
-        cbMark.accept("live test rule check (" + batchIds.size() + " pass)");
+        // A batch whose IE saved Visual, Critical and Non-Critical all as Completed (checked by the query above)
+        // is offered for the call; the live tested % is not re-checked here.
 
         // Lots rejected after a failed test are offered with every sleeper as rejected, even without final inspection
         for (Long rejectedId : productionDeclarationRepository.findIdsByLotStatusAndSleeperTypeAndVendor(
@@ -1465,7 +1375,7 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
         if (plantId != null && !plantId.isBlank()) {
             String cleanTargetPlant = plantId.replaceAll("[^0-9a-zA-Z]", "").toLowerCase();
             declarations = declarations.stream().filter(d -> {
-                if (d.getPlantId() == null || d.getPlantId().isBlank()) return true;
+                if (d.getPlantId() == null || d.getPlantId().isBlank()) return false;
                 String dPid = d.getPlantId().replaceAll("[^0-9a-zA-Z]", "").toLowerCase();
                 return dPid.equals(cleanTargetPlant) || dPid.contains(cleanTargetPlant) || cleanTargetPlant.contains(dPid);
             }).collect(Collectors.toList());
@@ -1507,7 +1417,6 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
         } else {
             raisedBadSleeperKeys.addAll(inspectionCallRepository.findAllRaisedBadSleeperKeys(null, targetVendorId));
         }
-        cbMark.accept("declarations + raised bad-sleeper keys (" + raisedBadSleeperKeys.size() + ")");
 
         // ── Expand batch numbers in-memory to leverage DB index on batch_number ──
         Set<String> expandedBatchNumbers = new HashSet<>();
@@ -1543,9 +1452,7 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 : Collections.emptyMap();
 
         // ── Bulk Upfront Fetch 4: ET Sleeper Details for all batch numbers ───
-        cbMark.accept("test results (" + (allResults != null ? allResults.size() : 0) + ")");
         List<EtSleeperDetails> allEtDetails = etSleeperDetailsRepository.findByEt_BatchNumberIn(expandedBatchNumbers);
-        cbMark.accept("ET details (" + (allEtDetails != null ? allEtDetails.size() : 0) + ")");
         Map<String, Set<Long>> etSleeperIdsByBatchNo = (allEtDetails != null)
                 ? allEtDetails.stream()
                 .filter(e -> e.getEt() != null && e.getEt().getBatchNumber() != null && e.getSleeperId() != null)
@@ -1571,9 +1478,7 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 : Collections.emptyMap();
 
         // ── Bulk Upfront Fetch 6: Production Sleepers for all batches ────────
-        cbMark.accept("demoulding (" + (allDemouldings != null ? allDemouldings.size() : 0) + ")");
         List<Object[]> allProdSleeperRows = productionSleeperRepository.getSleepersWithBatchIdByBatchIds(batchIds);
-        cbMark.accept("production sleepers (" + (allProdSleeperRows != null ? allProdSleeperRows.size() : 0) + ")");
         Map<Long, List<ProductionSleeper>> prodSleepersByBatchId = new HashMap<>();
         if (allProdSleeperRows != null) {
             for (Object[] row : allProdSleeperRows) {
@@ -1610,7 +1515,6 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 raisedSleeperIds.addAll(inspectionCallRepository.findRaisedBadSleeperIdsIn(chunk, trimmedExcludeCallNo));
             }
         }
-        cbMark.accept("raised sleepers (" + raisedSleeperIds.size() + " of " + candidateSleeperIds.size() + " candidates)");
 
         // ── Bulk Upfront Fetch 7: MOR Tests and Declarations ─────────────────
         List<MomentOfResistanceTest> allMorTests = momentOfResistanceTestRepository.findByBatchNumbersIn(expandedBatchNumbers);
@@ -1632,7 +1536,6 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
 
         // ── Bulk Upfront Fetch 8: Water Cube Tests ───────────────────────────
         List<WaterCubeStrengthTest> allWaterCubeTests = waterCubeStrengthTestRepository.findByBatchNumbersIn(expandedBatchNumbers);
-        cbMark.accept("MOR + water cube");
 
         List<BatchInspectionResponseDto> responseList = new ArrayList<>();
 
@@ -2126,7 +2029,6 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
             responseList.add(response);
         }
 
-        cbMark.accept("loop done (" + responseList.size() + " batches returned)");
         return responseList;
     }
 
