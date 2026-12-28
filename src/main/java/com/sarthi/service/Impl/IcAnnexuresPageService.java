@@ -6,6 +6,7 @@ import com.sarthi.dto.reports.IcAnnexuresReportDto;
 import com.sarthi.repository.WorkflowTransitionRepository;
 import com.sarthi.service.reports;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -30,6 +31,7 @@ public class IcAnnexuresPageService {
     private final RailWorkflowTransactionRepository railWorkflowTransactionRepository;
     private final SleeperWorkflowRepository sleeperWorkflowRepository;
     private final reports reportService;
+    private final NamedParameterJdbcTemplate jdbc;
 
     /** One issued IC, cheap columns only. */
     private record Key(String callNo, String icNo, String vendor, String poNo, String poSr, String stage,
@@ -42,6 +44,15 @@ public class IcAnnexuresPageService {
                                     LocalDate startDate, LocalDate endDate,
                                     String stage, String search, String searchType,
                                     LocalDate icFrom, LocalDate icTo, String poNumber,
+                                    String sortKey, String sortDir, int page, int size) {
+        return page(product, vendorPlantCode, zonalRailway, startDate, endDate, stage, search, searchType,
+                icFrom, icTo, poNumber, null, sortKey, sortDir, page, size);
+    }
+
+    public Map<String, Object> page(String product, String vendorPlantCode, String zonalRailway,
+                                    LocalDate startDate, LocalDate endDate,
+                                    String stage, String search, String searchType,
+                                    LocalDate icFrom, LocalDate icTo, String poNumber, List<String> itemCategory,
                                     String sortKey, String sortDir, int page, int size) {
         long t0 = System.nanoTime();
         String p = product == null ? "" : product.trim().toLowerCase();
@@ -72,6 +83,16 @@ public class IcAnnexuresPageService {
             // compare the PO part only: a call's PO can carry its item serial ("PO/001")
             String po = poNumber.trim().split("/")[0].trim();
             base.removeIf(k -> !po.equals(k.poNo() == null ? "" : k.poNo().trim().split("/")[0].trim()));
+        }
+
+        // ---- item category (same source as the Production Status page), one lookup for all listed calls ----
+        Map<String, String> catByCall = categoriesFor(isRailPad, isSleeper, base);
+        List<String> categories = catByCall.values().stream().filter(c -> c != null && !c.isBlank())
+                .distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        Set<String> wantCats = new HashSet<>();
+        if (itemCategory != null) itemCategory.forEach(c -> { if (c != null && !c.isBlank()) wantCats.add(c.trim().toLowerCase()); });
+        if (!wantCats.isEmpty()) {
+            base.removeIf(k -> !wantCats.contains(nz(catByCall.get(k.callNo().trim())).trim().toLowerCase()));
         }
 
         // ---- counts for the stage cards (before stage / search) ----
@@ -133,9 +154,46 @@ public class IcAnnexuresPageService {
         out.put("size", size);
         out.put("totalPages", size <= 0 ? 1 : Math.max(1, (int) Math.ceil(total / (double) size)));
         out.put("counts", counts);
+        out.put("categories", categories);
         out.put("serverMs", (System.nanoTime() - t0) / 1_000_000);
         out.put("keysMs", keysMs);                                         // list of all issued ICs (cheap columns)
         out.put("detailsMs", (System.nanoTime() - tDetails) / 1_000_000);  // full rows for this page
+        return out;
+    }
+
+    /**
+     * call no -> item category, as the Production Status page shows it:
+     * ERC inspection_calls.erc_type; Sleeper sleeper type -> category (bench / long-line masters); Rail Pad railpad_type.
+     */
+    private Map<String, String> categoriesFor(boolean isRailPad, boolean isSleeper, List<Key> keys) {
+        Map<String, String> out = new HashMap<>();
+        if (keys.isEmpty()) return out;
+        List<String> calls = keys.stream().map(k -> k.callNo().trim()).distinct().toList();
+        String sql = isSleeper ? """
+                SELECT TRIM(r.call_number) AS call_no, MIN(TRIM(cm.cat)) AS cat
+                FROM sleeper_final_result r
+                JOIN (SELECT TRIM(x.sleeper_type) AS st, MIN(x.sleeper_category) AS cat
+                      FROM (SELECT sleeper_type, sleeper_category FROM production_bench_group
+                            UNION SELECT sleeper_type, sleeper_category FROM production_longline_gang) x
+                      GROUP BY TRIM(x.sleeper_type)) cm
+                  ON CONVERT(cm.st USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(TRIM(r.sleeper_type) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                WHERE TRIM(r.call_number) IN (:calls)
+                GROUP BY TRIM(r.call_number)
+                """ : isRailPad ? """
+                SELECT TRIM(call_no) AS call_no, MAX(TRIM(railpad_type)) AS cat
+                FROM rail_final_inspection_lot_results
+                WHERE TRIM(call_no) IN (:calls)
+                GROUP BY TRIM(call_no)
+                """ : """
+                SELECT TRIM(ic_number) AS call_no, MAX(TRIM(erc_type)) AS cat
+                FROM inspection_calls
+                WHERE TRIM(ic_number) IN (:calls)
+                GROUP BY TRIM(ic_number)
+                """;
+        jdbc.query(sql, Map.of("calls", calls), rs -> {
+            String cat = rs.getString("cat");
+            if (cat != null && !cat.isBlank()) out.put(rs.getString("call_no"), cat.trim());
+        });
         return out;
     }
 
