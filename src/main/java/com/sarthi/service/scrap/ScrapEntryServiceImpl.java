@@ -224,6 +224,15 @@ public class ScrapEntryServiceImpl implements ScrapEntryService {
 
     @Override
     public List<BoardSummaryRowDto> getBoardSummary(String productType) {
+        return getBoardSummary(productType, null, null);
+    }
+
+    /**
+     * With a date range, Total Rejected and Total Scrapped count only that period; Pending stays the plant's
+     * current balance (all rejections not yet scrapped), whatever the range.
+     */
+    @Override
+    public List<BoardSummaryRowDto> getBoardSummary(String productType, LocalDate fromDate, LocalDate toDate) {
         // Aggregate process rejections by POI
         Map<String, Long> processRejMap = new HashMap<>();
         for (Object[] r : processLineFinalResultRepository.sumProcessRejectedGroupByPoi()) {
@@ -264,10 +273,28 @@ public class ScrapEntryServiceImpl implements ScrapEntryService {
             }
         }
 
+        boolean ranged = fromDate != null && toDate != null;
+        Map<String, Long> rangeRejMap = new HashMap<>();
+        Map<String, Long> rangeScrapMap = new HashMap<>();
+        if (ranged) {
+            for (Object[] r : processLineFinalResultRepository.sumProcessRejectedGroupByPoiBetween(fromDate, toDate)) {
+                if (r[0] != null) rangeRejMap.merge(r[0].toString(), ((Number) r[1]).longValue(), Long::sum);
+            }
+            for (Object[] r : finalCumulativeResultsRepository.sumFinalRejectedGroupByPoiBetween(fromDate, toDate)) {
+                if (r[0] != null) rangeRejMap.merge(r[0].toString(), ((Number) r[1]).longValue(), Long::sum);
+            }
+            for (Object[] r : scrapEntryRepo.sumScrappedGroupByPoiBetween(fromDate, toDate)) {
+                if (r[0] != null) rangeScrapMap.put(r[0].toString(), ((Number) r[1]).longValue());
+            }
+        }
+
         List<BoardSummaryRowDto> result = new ArrayList<>();
         for (String poi : allPoiCodes) {
-            long totalRej = processRejMap.getOrDefault(poi, 0L) + finalRejMap.getOrDefault(poi, 0L);
-            long totalScrap = scrapMap.getOrDefault(poi, 0L);
+            long allRej = processRejMap.getOrDefault(poi, 0L) + finalRejMap.getOrDefault(poi, 0L);
+            long allScrap = scrapMap.getOrDefault(poi, 0L);
+            long totalRej = ranged ? rangeRejMap.getOrDefault(poi, 0L) : allRej;
+            long totalScrap = ranged ? rangeScrapMap.getOrDefault(poi, 0L) : allScrap;
+            if (ranged && totalRej == 0 && totalScrap == 0) continue;
             String[] info = poiInfoMap.get(poi);
             result.add(new BoardSummaryRowDto(
                 poi,
@@ -275,7 +302,7 @@ public class ScrapEntryServiceImpl implements ScrapEntryService {
                 info != null ? info[1] : null,
                 totalRej,
                 totalScrap,
-                Math.max(0, totalRej - totalScrap),
+                Math.max(0, allRej - allScrap),
                 lastScrapDateMap.get(poi)
             ));
         }

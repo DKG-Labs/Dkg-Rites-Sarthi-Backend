@@ -34,12 +34,14 @@ public interface RailScrapVerificationRepository extends JpaRepository<RailScrap
     /** plant_id, product key, display product type, total scrapped, last scrapping date */
     @Query(value = """
             SELECT plant_id, UPPER(TRIM(product_type)), MAX(product_type),
-                   COALESCE(SUM(qty_scrapped), 0), MAX(scrapping_date)
+                   COALESCE(SUM(qty_scrapped), 0), MAX(scrapping_date),
+                   COALESCE(SUM(CASE WHEN scrapping_date BETWEEN :fromDate AND :toDate
+                                     THEN qty_scrapped ELSE 0 END), 0)
             FROM rail_scrap_verification
             WHERE status = 'ACTIVE'
             GROUP BY plant_id, UPPER(TRIM(product_type))
             """, nativeQuery = true)
-    List<Object[]> sumScrappedGrouped();
+    List<Object[]> sumScrappedGrouped(@Param("fromDate") LocalDate fromDate, @Param("toDate") LocalDate toDate);
 
     @Query(value = """
             SELECT MAX(CAST(SUBSTRING_INDEX(verification_no, '-', -1) AS UNSIGNED))
@@ -59,13 +61,15 @@ public interface RailScrapVerificationRepository extends JpaRepository<RailScrap
     @Query(value = """
             SELECT REPLACE(v.production_unit, ':', ''), UPPER(TRIM(r.product_type)), MAX(r.product_type),
                    COALESCE(SUM(r.rejected_qty), 0),
-                   COALESCE(SUM(CASE WHEN v.casting_date >= :since THEN r.rejected_qty ELSE 0 END), 0)
+                   COALESCE(SUM(CASE WHEN v.casting_date >= :since THEN r.rejected_qty ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN v.casting_date BETWEEN :fromDate AND :toDate
+                                     THEN r.rejected_qty ELSE 0 END), 0)
             FROM rail_ie_production_rejection r
             JOIN rail_ie_production_verification v ON v.id = r.verification_id
             WHERE r.rejected_qty > 0 AND r.product_type IS NOT NULL
             GROUP BY REPLACE(v.production_unit, ':', ''), UPPER(TRIM(r.product_type))
             """, nativeQuery = true)
-    List<Object[]> sumProcessRejectedGrouped(@Param("since") LocalDate since);
+    List<Object[]> sumProcessRejectedGrouped(@Param("since") LocalDate since, @Param("fromDate") LocalDate fromDate, @Param("toDate") LocalDate toDate);
 
     /** date, shift, verification id, request id, product type, batch no, reason, qty, IE id, IE name, created date */
     @Query(value = """
@@ -88,12 +92,14 @@ public interface RailScrapVerificationRepository extends JpaRepository<RailScrap
             SELECT REPLACE(l.plant_id, ':', ''), UPPER(TRIM(l.railpad_type)), MAX(l.railpad_type),
                    COALESCE(SUM(COALESCE(NULLIF(l.rejected_qty, 0), l.offered_qty, 0)), 0),
                    COALESCE(SUM(CASE WHEN l.date_of_inspection >= :since
+                                     THEN COALESCE(NULLIF(l.rejected_qty, 0), l.offered_qty, 0) ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN l.date_of_inspection BETWEEN :fromDate AND :toDate
                                      THEN COALESCE(NULLIF(l.rejected_qty, 0), l.offered_qty, 0) ELSE 0 END), 0)
             FROM rail_final_inspection_lot_results l
             WHERE UPPER(l.overall_status) = 'REJECTED' AND l.plant_id IS NOT NULL AND l.railpad_type IS NOT NULL
             GROUP BY REPLACE(l.plant_id, ':', ''), UPPER(TRIM(l.railpad_type))
             """, nativeQuery = true)
-    List<Object[]> sumFinalRejectedGrouped(@Param("since") LocalDate since);
+    List<Object[]> sumFinalRejectedGrouped(@Param("since") LocalDate since, @Param("fromDate") LocalDate fromDate, @Param("toDate") LocalDate toDate);
 
     /**
      * date, shift, lot result id, call no, lot no, product type, qty, IE id, IE name, created date,

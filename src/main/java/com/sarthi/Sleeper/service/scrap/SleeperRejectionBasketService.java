@@ -574,23 +574,49 @@ public class SleeperRejectionBasketService {
         return boardSummaryCache.get(this::loadBoardSummary);
     }
 
+    /**
+     * Railway Board summary for a date range: Total Rejected and Total Scrapped count only that period
+     * (rejection date / scrapping date); Pending stays the plant's current balance. Not cached.
+     */
+    public List<Map<String, Object>> getBoardSummary(LocalDate fromDate, LocalDate toDate) {
+        if (fromDate == null || toDate == null) return getBoardSummary();
+        return rangedSummaryCache
+                .computeIfAbsent(fromDate + "|" + toDate, k -> new com.sarthi.util.TimedValueCache<>(java.time.Duration.ofMinutes(5)))
+                .get(() -> {
+                    long start = System.nanoTime();
+                    startTimings();
+                    try {
+                        Scope scope = new Scope();
+                        scope.allPlants = true;
+                        return basketFor(scope, fromDate, toDate);
+                    } finally {
+                        logTimings("board-summary " + fromDate + ".." + toDate, start);
+                    }
+                });
+    }
+
+    /** Date-range summaries, one 5-minute cache per range; cleared together with the all-time summary */
+    private final Map<String, com.sarthi.util.TimedValueCache<List<Map<String, Object>>>> rangedSummaryCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private List<Map<String, Object>> loadBoardSummary() {
         long start = System.nanoTime();
         startTimings();
         try {
             Scope scope = new Scope();
             scope.allPlants = true;
-            return basketFor(scope);
+            return basketFor(scope, null, null);
         } finally {
             logTimings("board-summary", start);
         }
     }
 
     private List<Map<String, Object>> buildBasket(Object principal) {
-        return basketFor(timed("scope", () -> resolveScope(principal)));
+        return basketFor(timed("scope", () -> resolveScope(principal)), null, null);
     }
 
-    private List<Map<String, Object>> basketFor(Scope scope) {
+    private List<Map<String, Object>> basketFor(Scope scope, LocalDate fromDate, LocalDate toDate) {
+        boolean ranged = fromDate != null && toDate != null;
         if (!scope.allPlants && scope.plantIds.isEmpty()) return List.of();
         Loaded loaded = loadRejections(null);
         List<Rejection> rejections = loaded.list;
@@ -602,14 +628,16 @@ public class SleeperRejectionBasketService {
         Map<String, LocalDate> lastScrap = new HashMap<>();
         for (Rejection e : rejections) {
             long[] c = counts.computeIfAbsent(e.plantId, k -> new long[4]);
-            c[0]++;
+            if (!ranged || (e.date != null && !e.date.isBefore(fromDate) && !e.date.isAfter(toDate))) c[0]++;
             if (e.date != null && !e.date.isBefore(since)) c[1]++;
             if (!scrappedKeys.contains(e.plantKey())) c[2]++;
         }
         for (SleeperScrapVerification s : scraps) {
             long[] c = counts.computeIfAbsent(s.getPlantId(), k -> new long[4]);
-            c[3] += s.getQtyScrapped() != null ? s.getQtyScrapped() : 0;
             LocalDate d = s.getScrappingDate();
+            if (!ranged || (d != null && !d.isBefore(fromDate) && !d.isAfter(toDate))) {
+                c[3] += s.getQtyScrapped() != null ? s.getQtyScrapped() : 0;
+            }
             if (d != null && (lastScrap.get(s.getPlantId()) == null || d.isAfter(lastScrap.get(s.getPlantId())))) {
                 lastScrap.put(s.getPlantId(), d);
             }
@@ -617,6 +645,8 @@ public class SleeperRejectionBasketService {
         // IEs and vendors always see their own plants, even before the first rejection
         for (String pid : scope.plantIds) counts.computeIfAbsent(pid, k -> new long[4]);
         counts.keySet().removeIf(pid -> !scope.canSee(pid));
+        // With a date range, only plants that rejected or scrapped something in that period
+        if (ranged) counts.values().removeIf(c -> c[0] == 0 && c[3] == 0);
 
         Map<String, VendorPlant> plants = plantsFor(counts.keySet());
         Map<String, Long> production = productionSince(since, null);
@@ -874,6 +904,7 @@ public class SleeperRejectionBasketService {
     @Transactional
     public Map<String, Object> addVerification(Object principal, SleeperScrapVerificationRequest req) {
         boardSummaryCache.evict();
+        rangedSummaryCache.clear();
         Scope scope = resolveScope(principal);
         String pid = requirePlant(req.getPlantId());
         if (scope.userId == null || !scope.canScrap(pid)) {
@@ -924,6 +955,7 @@ public class SleeperRejectionBasketService {
     @Transactional
     public Map<String, Object> updateVerification(Object principal, Long id, SleeperScrapVerificationRequest req) {
         boardSummaryCache.evict();
+        rangedSummaryCache.clear();
         Scope scope = resolveScope(principal);
         SleeperScrapVerification s = getEditableOrThrow(scope, id);
         String reason = requireReason(req.getReason());
@@ -976,6 +1008,7 @@ public class SleeperRejectionBasketService {
     @Transactional
     public void deleteVerification(Object principal, Long id, String reason) {
         boardSummaryCache.evict();
+        rangedSummaryCache.clear();
         Scope scope = resolveScope(principal);
         SleeperScrapVerification s = getEditableOrThrow(scope, id);
         String why = requireReason(reason);

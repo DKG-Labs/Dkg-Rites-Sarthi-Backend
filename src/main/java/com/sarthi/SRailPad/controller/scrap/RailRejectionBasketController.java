@@ -40,8 +40,10 @@ public class RailRejectionBasketController {
     public ResponseEntity<List<Map<String, Object>>> getBoardSummary(
             @RequestParam(required = false) String vendorCode,
             @RequestParam(required = false) String plantId,
-            @RequestParam(required = false) String productType) {
-        return ResponseEntity.ok(service.getBoardSummary(vendorCode, plantId, productType));
+            @RequestParam(required = false) String productType,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate fromDate,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate toDate) {
+        return ResponseEntity.ok(service.getBoardSummary(vendorCode, plantId, productType, fromDate, toDate));
     }
 
     /** Rejection history of one plant + product type (stage = PROCESS / FINAL) */
