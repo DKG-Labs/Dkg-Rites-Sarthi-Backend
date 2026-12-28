@@ -228,9 +228,7 @@ public class CaseLetterServiceImpl implements CaseLetterService {
     public byte[] mergeUploadedFilesForPreview(List<MultipartFile> files) {
         // Same merge as saving, then a lighter copy for viewing; the saved case letter keeps full quality
         byte[] merged = mergeUploadedFiles(files);
-        // Compression disabled for now: preview is the merged PDF as-is
-        // byte[] preview = pdfCompressionService.compressForPreview(merged);
-        byte[] preview = merged;
+        byte[] preview = pdfCompressionService.compressForPreview(merged);
         log.info("Case letter preview: merged {} bytes, sent {} bytes", merged.length, preview.length);
         return preview;
     }
@@ -391,16 +389,15 @@ public class CaseLetterServiceImpl implements CaseLetterService {
         // Compress the merged PDF: page images scaled to ~1600px (≈190 DPI on A4) and JPEG 0.85.
         //    Case-letter only (Correction Slips / IC Annexures keep their own setting). Safe rules: 1-bit scans
         //    untouched, images replaced only when smaller; the original is kept if compression doesn't help.
-        // Compression disabled for now: the merged PDF is stored as-is
-        byte[] compressedBytes = mergedBytes;
-        // try {
-        //     compressedBytes = caseLetterCompressEnabled
-        //             ? pdfCompressionService.compressForStorage(mergedBytes, caseLetterMaxImageWidth, caseLetterJpegQuality)
-        //             : pdfCompressionService.compressPdf(mergedBytes);
-        // } catch (Exception e) {
-        //     log.warn("Case letter compression failed, saving uncompressed: {}", e.getMessage());
-        //     compressedBytes = mergedBytes;
-        // }
+        byte[] compressedBytes;
+        try {
+            compressedBytes = caseLetterCompressEnabled
+                    ? pdfCompressionService.compressForStorage(mergedBytes, caseLetterMaxImageWidth, caseLetterJpegQuality)
+                    : pdfCompressionService.compressPdf(mergedBytes);
+        } catch (Exception e) {
+            log.warn("Case letter compression failed, saving uncompressed: {}", e.getMessage());
+            compressedBytes = mergedBytes;
+        }
         if (compressedBytes == null || compressedBytes.length == 0 || compressedBytes.length >= mergedBytes.length) {
             compressedBytes = mergedBytes;
         }
