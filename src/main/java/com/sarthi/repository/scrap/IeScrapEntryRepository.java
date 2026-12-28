@@ -48,4 +48,17 @@ public interface IeScrapEntryRepository extends JpaRepository<IeScrapEntry, Inte
     """, nativeQuery = true)
     List<Object[]> sumScrappedGroupByPoi();
 
+
+    /** Pieces scrapped per place of inspection between the two dates (Railway Board date filter) */
+    @Query(value = """
+        SELECT poi_code AS poiCode,
+               COALESCE(SUM(no_of_pieces_scrapped), 0) AS totalScrapped
+        FROM ie_scrap_entry
+        WHERE status = 'ACTIVE'
+          AND poi_code IS NOT NULL
+          AND scrapping_date BETWEEN :fromDate AND :toDate
+        GROUP BY poi_code
+    """, nativeQuery = true)
+    List<Object[]> sumScrappedGroupByPoiBetween(@org.springframework.data.repository.query.Param("fromDate") java.time.LocalDate fromDate,
+                                                @org.springframework.data.repository.query.Param("toDate") java.time.LocalDate toDate);
 }

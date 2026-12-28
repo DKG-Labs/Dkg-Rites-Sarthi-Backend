@@ -57,8 +57,10 @@ public class ScrapEntryController {
 
     @GetMapping("/board-summary")
     public ResponseEntity<List<BoardSummaryRowDto>> getBoardSummary(
-            @RequestParam(required = false, defaultValue = "ERC") String productType) {
-        return ResponseEntity.ok(scrapEntryService.getBoardSummary(productType));
+            @RequestParam(required = false, defaultValue = "ERC") String productType,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+        return ResponseEntity.ok(scrapEntryService.getBoardSummary(productType, fromDate, toDate));
     }
 
     @GetMapping("/rejection-breakup")

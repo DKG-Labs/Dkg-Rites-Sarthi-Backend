@@ -17,6 +17,8 @@ public interface ScrapEntryService {
 
     List<BoardSummaryRowDto> getBoardSummary(String productType);
 
+    List<BoardSummaryRowDto> getBoardSummary(String productType, LocalDate fromDate, LocalDate toDate);
+
     RejectionBreakupDto getRejectionBreakup(String poiCode, LocalDate date, String stage, String shift, String lineName);
 
 

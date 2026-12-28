@@ -33,8 +33,10 @@ public class SleeperRejectionBasketController {
 
     /** Railway Board: every plant, read-only (same approach as ERC /board-summary) */
     @GetMapping("/board-summary")
-    public ResponseEntity<List<Map<String, Object>>> getBoardSummary() {
-        return ResponseEntity.ok(service.getBoardSummary());
+    public ResponseEntity<List<Map<String, Object>>> getBoardSummary(
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate fromDate,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate toDate) {
+        return ResponseEntity.ok(service.getBoardSummary(fromDate, toDate));
     }
 
     /** Pending sleepers of one plant (rejected, not yet scrapped), newest first */

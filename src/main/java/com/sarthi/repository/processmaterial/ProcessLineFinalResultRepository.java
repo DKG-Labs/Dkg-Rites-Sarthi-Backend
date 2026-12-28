@@ -1376,6 +1376,19 @@ public interface ProcessLineFinalResultRepository extends JpaRepository<ProcessL
     """, nativeQuery = true)
     List<Object[]> sumProcessRejectedGroupByPoi();
 
+    /** Process rejections per place of inspection, inspected between the two dates (Railway Board date filter) */
+    @Query(value = """
+        SELECT ic.place_of_inspection AS poiCode,
+               COALESCE(SUM(plfr.total_rejected), 0) AS totalRejected
+        FROM process_line_final_result plfr
+        JOIN inspection_calls ic ON plfr.inspection_call_no = ic.ic_number
+        WHERE ic.place_of_inspection IS NOT NULL
+          AND plfr.date_of_inspection BETWEEN :fromDate AND :toDate
+        GROUP BY ic.place_of_inspection
+    """, nativeQuery = true)
+    List<Object[]> sumProcessRejectedGroupByPoiBetween(@org.springframework.data.repository.query.Param("fromDate") java.time.LocalDate fromDate,
+                                                       @org.springframework.data.repository.query.Param("toDate") java.time.LocalDate toDate);
+
     @Query(value = """
         SELECT DISTINCT plfr.inspection_call_no
         FROM process_line_final_result plfr
