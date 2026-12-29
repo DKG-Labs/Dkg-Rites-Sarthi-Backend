@@ -812,6 +812,19 @@ public interface FinalCumulativeResultsRepository extends JpaRepository<FinalCum
     """, nativeQuery = true)
     List<Object[]> sumFinalRejectedGroupByPoi();
 
+    /** Final rejections per place of inspection, inspected between the two dates (Railway Board date filter) */
+    @Query(value = """
+        SELECT ic.place_of_inspection AS poiCode,
+               COALESCE(SUM(fcr.qty_now_rejected), 0) AS totalRejected
+        FROM final_cumulative_results fcr
+        JOIN inspection_calls ic ON fcr.inspection_call_no = ic.ic_number
+        WHERE ic.place_of_inspection IS NOT NULL
+          AND fcr.date_of_inspection BETWEEN :fromDate AND :toDate
+        GROUP BY ic.place_of_inspection
+    """, nativeQuery = true)
+    List<Object[]> sumFinalRejectedGroupByPoiBetween(@org.springframework.data.repository.query.Param("fromDate") java.time.LocalDate fromDate,
+                                                     @org.springframework.data.repository.query.Param("toDate") java.time.LocalDate toDate);
+
     @Query(value = """
         SELECT DISTINCT fcr.inspection_call_no
         FROM final_cumulative_results fcr

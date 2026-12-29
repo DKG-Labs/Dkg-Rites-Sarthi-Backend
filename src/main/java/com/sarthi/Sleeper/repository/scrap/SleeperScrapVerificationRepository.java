@@ -128,7 +128,7 @@ public interface SleeperScrapVerificationRepository extends JpaRepository<Sleepe
                 FROM inspection_test_result itr0
                 JOIN inspection_test_header ith0 ON ith0.id = itr0.test_header_id
                 JOIN production_declaration pd0 ON pd0.id = ith0.batch_id
-                WHERE UPPER(TRIM(itr0.result)) = 'REJECTED'
+                WHERE itr0.result = 'REJECTED'
                   AND itr0.sleeper_no IS NOT NULL AND TRIM(itr0.sleeper_no) <> ''
                   AND (:plantId = '' OR REPLACE(pd0.plant_id, ':', '') = :plantId)
                 GROUP BY ith0.batch_id, COALESCE(itr0.module_id, ith0.module_id), TRIM(itr0.sleeper_no)
@@ -138,7 +138,7 @@ public interface SleeperScrapVerificationRepository extends JpaRepository<Sleepe
             JOIN inspection_test_result first_itr ON first_itr.id = first_rej.first_id
             JOIN inspection_test_header first_ith ON first_ith.id = first_itr.test_header_id
             LEFT JOIN user_master um ON um.userid = first_ith.created_by
-            WHERE UPPER(TRIM(itr.result)) = 'REJECTED'
+            WHERE itr.result = 'REJECTED'
               AND COALESCE(itr.active, 1) = 1
               AND itr.sleeper_no IS NOT NULL AND TRIM(itr.sleeper_no) <> ''
               AND pd.plant_id IS NOT NULL

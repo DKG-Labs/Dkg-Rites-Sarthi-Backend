@@ -45,10 +45,10 @@ public class CaseLetterServiceImpl implements CaseLetterService {
     @Value("${pdf.compression.case-letter.enabled:true}")
     private boolean caseLetterCompressEnabled;
 
-    @Value("${pdf.compression.case-letter.max-image-width:1600}")
+    @Value("${pdf.compression.case-letter.max-image-width:1240}")
     private int caseLetterMaxImageWidth;
 
-    @Value("${pdf.compression.case-letter.jpeg-quality:0.85}")
+    @Value("${pdf.compression.case-letter.jpeg-quality:0.70}")
     private float caseLetterJpegQuality;
 
     @Value("${azure.storage.case-letter-container-name:sarthi-case-letter}")
@@ -335,6 +335,9 @@ public class CaseLetterServiceImpl implements CaseLetterService {
         out.put("totalPages", totalPages);
         out.put("icPages", icPages);
         out.put("signPages", signPages);
+        float[] min = smallestPageSize(compressed, signPages);
+        out.put("minPageWidth", min[0]);
+        out.put("minPageHeight", min[1]);
         return out;
     }
 
@@ -376,6 +379,33 @@ public class CaseLetterServiceImpl implements CaseLetterService {
         }
     }
 
+    /**
+     * Smallest width and height (pt) among the pages to be signed, so the signature box fits on every one of them.
+     * A rotated page counts both ways round, because the signer may place the box on either orientation.
+     */
+    private static float[] smallestPageSize(byte[] pdf, List<Integer> pages) {
+        try (PDDocument doc = Loader.loadPDF(new RandomAccessReadBuffer(pdf))) {
+            float minW = Float.MAX_VALUE;
+            float minH = Float.MAX_VALUE;
+            for (int pageNo : pages) {
+                PDPage page = doc.getPage(pageNo - 1);
+                float w = page.getCropBox().getWidth();
+                float h = page.getCropBox().getHeight();
+                int rotation = ((page.getRotation() % 360) + 360) % 360;
+                if (rotation == 90 || rotation == 270) {
+                    minW = Math.min(minW, Math.min(w, h));
+                    minH = Math.min(minH, Math.min(w, h));
+                } else {
+                    minW = Math.min(minW, w);
+                    minH = Math.min(minH, h);
+                }
+            }
+            return new float[]{minW, minH};
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Could not read PDF page sizes: " + e.getMessage());
+        }
+    }
+
     private static int pageCount(byte[] pdf) {
         try (PDDocument doc = Loader.loadPDF(new RandomAccessReadBuffer(pdf))) {
             return doc.getNumberOfPages();
@@ -386,7 +416,7 @@ public class CaseLetterServiceImpl implements CaseLetterService {
 
     /** Case-letter compression used by save and by the e-sign preparation (same settings, same fallbacks). */
     private byte[] compressForStorage(byte[] mergedBytes) {
-        // Compress the merged PDF: page images scaled to ~1600px (≈190 DPI on A4) and JPEG 0.85.
+        // Compress the merged PDF: page images scaled to ~1240px (≈150 DPI on A4) and JPEG 0.70.
         //    Case-letter only (Correction Slips / IC Annexures keep their own setting). Safe rules: 1-bit scans
         //    untouched, images replaced only when smaller; the original is kept if compression doesn't help.
         byte[] compressedBytes;

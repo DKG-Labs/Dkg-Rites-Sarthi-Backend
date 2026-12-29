@@ -703,6 +703,7 @@ public class reportsController {
                         @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate icFrom,
                         @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate icTo,
                         @RequestParam(required = false) String poNumber,
+                        @RequestParam(required = false) java.util.List<String> itemCategory,
                         @RequestParam(required = false, defaultValue = "poWise") String sortKey,
                         @RequestParam(required = false, defaultValue = "asc") String sortDir,
                         @RequestParam(defaultValue = "0") int page,
@@ -710,7 +711,7 @@ public class reportsController {
                 try {
                         return new ResponseEntity<Object>(ResponseBuilder.getSuccessResponse(
                                         icAnnexuresPageService.page(product, vendorPlantCode, zonalRailway, startDate, endDate,
-                                                        stage, search, searchType, icFrom, icTo, poNumber,
+                                                        stage, search, searchType, icFrom, icTo, poNumber, itemCategory,
                                                         sortKey, sortDir, page, Math.min(size, 500))), HttpStatus.OK);
                 } catch (Exception e) {
                         e.printStackTrace();

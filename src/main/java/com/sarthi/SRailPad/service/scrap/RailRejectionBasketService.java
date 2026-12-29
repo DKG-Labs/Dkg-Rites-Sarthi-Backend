@@ -134,7 +134,7 @@ public class RailRejectionBasketService {
     // =====================================================================
 
     public List<Map<String, Object>> getBasket(Object principal, String vendorCode, String plantId, String productType) {
-        return basketFor(resolveScope(principal), vendorCode, plantId, productType);
+        return basketFor(resolveScope(principal), vendorCode, plantId, productType, null, null);
     }
 
     /** Unfiltered Railway Board summary is the same for every viewer: cached 5 min, cleared on any scrap change */
@@ -143,44 +143,62 @@ public class RailRejectionBasketService {
 
     /** Railway Board summary (same approach as ERC board-summary): every plant, read-only, no per-user scope. */
     public List<Map<String, Object>> getBoardSummary(String vendorCode, String plantId, String productType) {
+        return getBoardSummary(vendorCode, plantId, productType, null, null);
+    }
+
+    /**
+     * With a date range, Total Rejected and Total Scrapped count only that period; Pending stays the plant's
+     * current balance. Only the unfiltered, all-time summary is cached.
+     */
+    public List<Map<String, Object>> getBoardSummary(String vendorCode, String plantId, String productType,
+                                                     LocalDate fromDate, LocalDate toDate) {
         Scope scope = new Scope();
         scope.allPlants = true;
-        boolean unfiltered = isBlank(vendorCode) && isBlank(plantId) && isBlank(productType);
+        boolean ranged = fromDate != null && toDate != null;
+        boolean unfiltered = isBlank(vendorCode) && isBlank(plantId) && isBlank(productType) && !ranged;
         return unfiltered
-                ? boardSummaryCache.get(() -> basketFor(scope, null, null, null))
-                : basketFor(scope, vendorCode, plantId, productType);
+                ? boardSummaryCache.get(() -> basketFor(scope, null, null, null, null, null))
+                : basketFor(scope, vendorCode, plantId, productType, ranged ? fromDate : null, ranged ? toDate : null);
     }
 
     private static boolean isBlank(String s) {
         return s == null || s.isBlank();
     }
 
-    private List<Map<String, Object>> basketFor(Scope scope, String vendorCode, String plantId, String productType) {
+    private List<Map<String, Object>> basketFor(Scope scope, String vendorCode, String plantId, String productType,
+                                                LocalDate fromDate, LocalDate toDate) {
+        boolean ranged = fromDate != null;
+        // No range: the "in range" sums cover every date, so they equal the all-time totals
+        LocalDate rangeFrom = ranged ? fromDate : LocalDate.of(1900, 1, 1);
+        LocalDate rangeTo = ranged ? toDate : LocalDate.of(9999, 12, 31);
         LocalDate since = LocalDate.now().minusDays(PRODUCTION_DAYS - 1L);
         Map<String, RailVendorPlants> plants = plantMap();
         Map<String, BasketRow> rows = new LinkedHashMap<>();
 
-        for (Object[] r : scrapRepo.sumProcessRejectedGrouped(since)) {
+        for (Object[] r : scrapRepo.sumProcessRejectedGrouped(since, rangeFrom, rangeTo)) {
             BasketRow row = row(rows, str(r[0]), str(r[1]), str(r[2]));
             if (row == null) continue;
             row.processRejected += num(r[3]);
             row.rejected30 += num(r[4]);
+            row.processRejectedInRange += num(r[5]);
         }
-        for (Object[] r : scrapRepo.sumFinalRejectedGrouped(since)) {
+        for (Object[] r : scrapRepo.sumFinalRejectedGrouped(since, rangeFrom, rangeTo)) {
             BasketRow row = row(rows, str(r[0]), str(r[1]), str(r[2]));
             if (row == null) continue;
             row.finalRejected += num(r[3]);
             row.rejected30 += num(r[4]);
+            row.finalRejectedInRange += num(r[5]);
         }
         for (Object[] r : scrapRepo.sumProductionGrouped(since)) {
             BasketRow row = row(rows, str(r[0]), str(r[1]), str(r[2]));
             if (row != null) row.production30 += num(r[3]);
         }
-        for (Object[] r : scrapRepo.sumScrappedGrouped()) {
+        for (Object[] r : scrapRepo.sumScrappedGrouped(rangeFrom, rangeTo)) {
             BasketRow row = row(rows, str(r[0]), str(r[1]), str(r[2]));
             if (row == null) continue;
             row.scrapped += num(r[3]);
             row.lastScrapDate = toDate(r[4]);
+            row.scrappedInRange += num(r[5]);
         }
 
         String vendorFilter = normPlant(vendorCode);
@@ -191,14 +209,17 @@ public class RailRejectionBasketService {
             if (!scope.canSee(row.plantId)) continue;
             // Only plants with something in the basket (rejections or scraps)
             if (row.processRejected + row.finalRejected + row.scrapped == 0) continue;
+            // With a date range, only plants that rejected or scrapped something in that period
+            if (ranged && row.processRejectedInRange + row.finalRejectedInRange + row.scrappedInRange == 0) continue;
             RailVendorPlants plant = plants.get(row.plantId);
             String rowVendor = plant != null ? normPlant(plant.getVendorCode()) : null;
             if (vendorFilter != null && !vendorFilter.equals(rowVendor)) continue;
             if (plantFilter != null && !plantFilter.equals(row.plantId)) continue;
             if (typeFilter != null && !typeFilter.equals(row.productKey)) continue;
 
-            long totalRejected = row.processRejected + row.finalRejected;
-            long pendingRaw = totalRejected - row.scrapped;
+            long allRejected = row.processRejected + row.finalRejected;
+            long pendingRaw = allRejected - row.scrapped;
+            long totalRejected = ranged ? row.processRejectedInRange + row.finalRejectedInRange : allRejected;
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("plantId", row.plantId);
             m.put("vendorCode", plant != null ? plant.getVendorCode() : null);
@@ -207,10 +228,10 @@ public class RailRejectionBasketService {
             m.put("productType", row.productType);
             m.put("productionLast30Days", row.production30);
             m.put("rejectedLast30Days", row.rejected30);
-            m.put("processRejected", row.processRejected);
-            m.put("finalRejected", row.finalRejected);
+            m.put("processRejected", ranged ? row.processRejectedInRange : row.processRejected);
+            m.put("finalRejected", ranged ? row.finalRejectedInRange : row.finalRejected);
             m.put("totalRejected", totalRejected);
-            m.put("totalScrapped", row.scrapped);
+            m.put("totalScrapped", ranged ? row.scrappedInRange : row.scrapped);
             m.put("pendingScrapQty", Math.max(0, pendingRaw));
             // Rejections were reduced after scrapping: more scrapped than currently rejected
             m.put("balanceMismatch", pendingRaw < 0);
@@ -227,6 +248,7 @@ public class RailRejectionBasketService {
     private static final class BasketRow {
         String plantId, productKey, productType;
         long processRejected, finalRejected, rejected30, production30, scrapped;
+        long processRejectedInRange, finalRejectedInRange, scrappedInRange;
         LocalDate lastScrapDate;
     }
 

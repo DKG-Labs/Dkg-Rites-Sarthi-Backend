@@ -1650,46 +1650,92 @@ ORDER BY defect_count DESC
                        CONCAT(CONVERT(TRIM(ibs.batch_no) USING utf8mb4) COLLATE utf8mb4_unicode_ci, '|',
                               CONVERT(COALESCE(frs.sleeper_code, CAST(frs.sleeper_id AS CHAR)) USING utf8mb4) COLLATE utf8mb4_unicode_ci) AS sk,
                        CASE
-                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%moment of resistance%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%resistance%' THEN 9
-                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%moment of failure%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%modulus of failure%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%failure%' THEN 10
-                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%sbt%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%static bend%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%rupture%' THEN 6
-                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%nftc%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%ftc%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%track circuit%' THEN 7
-                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%dowel%' THEN 4
-                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%end damage%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%crack%' THEN 2
-                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%honey%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%surface%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%void%' THEN 3
-                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%dimension%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%rail seat%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%gauge%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%toe%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%length%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%width%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%height%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%depth%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%slope%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%twist%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%camber%' THEN 1
-                         WHEN LOWER(COALESCE(frs.reason, '')) LIKE '%insert%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%sink%'
-                           OR LOWER(COALESCE(frs.reason, '')) LIKE '%tilt%' THEN 5
+                         WHEN LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%moment of resistance%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%resistance%' THEN 9
+                         WHEN LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%moment of failure%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%modulus of failure%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%failure%' THEN 10
+                         WHEN LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%sbt%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%static bend%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%rupture%' THEN 6
+                         WHEN LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%nftc%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%ftc%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%track circuit%' THEN 7
+                         WHEN LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%dowel%' THEN 4
+                         WHEN LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%end damage%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%crack%' THEN 2
+                         WHEN LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%honey%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%surface%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%void%' THEN 3
+                         WHEN LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%dimension%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%rail seat%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%gauge%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%toe%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%length%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%width%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%height%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%depth%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%slope%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%twist%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%camber%' THEN 1
+                         WHEN LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%insert%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%sink%'
+                           OR LOWER(COALESCE(pr.reason_text, frs.reason, '')) LIKE '%tilt%' THEN 5
                          ELSE 8
                        END AS grp
                 FROM final_call_rejected_sleepers frs
                 JOIN ie_batch_summary ibs ON ibs.id = frs.batch_id
+                LEFT JOIN (
+                    SELECT REPLACE(pd.plant_id, ':', '') COLLATE utf8mb4_unicode_ci AS plant_id,
+                           TRIM(pd.batch_number) COLLATE utf8mb4_unicode_ci AS batch_no,
+                           TRIM(itr.sleeper_no) COLLATE utf8mb4_unicode_ci AS sleeper_no,
+                           GROUP_CONCAT(DISTINCT TRIM(itr.rejection_reason) SEPARATOR ' / ') AS reason_text
+                    FROM inspection_test_result itr
+                    JOIN inspection_test_header ith ON ith.id = itr.test_header_id
+                    JOIN production_declaration pd ON pd.id = ith.batch_id
+                    WHERE itr.result = 'REJECTED'
+                      AND itr.sleeper_no IS NOT NULL AND TRIM(itr.sleeper_no) <> ''
+                      AND TRIM(COALESCE(itr.rejection_reason, '')) <> ''
+                      AND pd.batch_number COLLATE utf8mb4_unicode_ci IN (SELECT TRIM(b2.batch_no) COLLATE utf8mb4_unicode_ci FROM ie_batch_summary b2 WHERE TRIM(b2.call_no) IN (:callNos))
+                    GROUP BY plant_id, batch_no, sleeper_no
+                ) pr ON TRIM(COALESCE(frs.reason, '')) IN ('', 'Rejected')
+                    AND pr.plant_id = REPLACE(ibs.plant_id, ':', '') COLLATE utf8mb4_unicode_ci
+                    AND pr.batch_no = TRIM(ibs.batch_no) COLLATE utf8mb4_unicode_ci
+                    AND pr.sleeper_no = TRIM(frs.sleeper_code) COLLATE utf8mb4_unicode_ci
                 WHERE TRIM(ibs.call_no) IN (:callNos)
             ) t
             GROUP BY t.call_no
             """, nativeQuery = true)
     List<Object[]> getIcDefectBreakupByCalls(@Param("callNos") java.util.Collection<String> callNos);
+
+    /**
+     * Splits each IC's rejected sleepers by stage. Row: call_no, rejected sleepers on the IC (distinct batch + sleeper),
+     * of which rejected at demoulding by the Process IE (same plant, batch and sleeper number, with a visual or
+     * dimensional reason). The rest are Final rejections (Visual / Critical / Non-Critical Dimension cards and the IC).
+     */
+    @Query(value = """
+            SELECT t.call_no, COUNT(*) AS ic_rejected, SUM(CASE WHEN dm.sleeper_no IS NULL THEN 0 ELSE 1 END) AS by_demoulding
+            FROM (
+                SELECT DISTINCT TRIM(ibs.call_no) AS call_no,
+                       SUBSTRING_INDEX(REPLACE(ibs.plant_id, ':', ''), '/', 1) COLLATE utf8mb4_unicode_ci AS plant_id,
+                       TRIM(ibs.batch_no) COLLATE utf8mb4_unicode_ci AS batch_no,
+                       TRIM(frs.sleeper_code) COLLATE utf8mb4_unicode_ci AS sleeper_no
+                FROM final_call_rejected_sleepers frs
+                JOIN ie_batch_summary ibs ON ibs.id = frs.batch_id
+                WHERE TRIM(ibs.call_no) IN (:callNos)
+            ) t
+            LEFT JOIN (
+                SELECT DISTINCT SUBSTRING_INDEX(REPLACE(di.plant_id, ':', ''), '/', 1) COLLATE utf8mb4_unicode_ci AS plant_id,
+                       TRIM(di.batch_no) COLLATE utf8mb4_unicode_ci AS batch_no,
+                       TRIM(d.sleeper_no) COLLATE utf8mb4_unicode_ci AS sleeper_no
+                FROM demoulding_defective_sleepers d
+                JOIN demoulding_inspection di ON di.id = d.inspection_id
+                WHERE (TRIM(COALESCE(d.visual_reason, '')) <> '' OR TRIM(COALESCE(d.dim_reason, '')) <> '')
+                  AND TRIM(di.batch_no) COLLATE utf8mb4_unicode_ci IN (SELECT TRIM(b2.batch_no) COLLATE utf8mb4_unicode_ci FROM ie_batch_summary b2 WHERE TRIM(b2.call_no) IN (:callNos))
+            ) dm ON dm.plant_id = t.plant_id AND dm.batch_no = t.batch_no AND dm.sleeper_no = t.sleeper_no
+            GROUP BY t.call_no
+            """, nativeQuery = true)
+    List<Object[]> getIcRejectionSplitByCalls(@Param("callNos") java.util.Collection<String> callNos);
 
     /**
      * Process inspection (demoulding) report: every demoulding inspection in the range with its rejected-sleeper count.
