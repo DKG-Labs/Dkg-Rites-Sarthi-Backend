@@ -29,8 +29,8 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ItpObservationServiceImpl implements ItpObservationService {
 
-    /** Raw material and final ITPs are stored separately by stage. */
-    private static final Set<String> STAGES = Set.of("ER", "EF");
+    /** Raw material, process and final ITPs are stored separately by stage. */
+    private static final Set<String> STAGES = Set.of("ER", "EP", "EF");
     private static final int MAX_TEXT = 4000;
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
     private static final DateTimeFormatter SHOWN = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");

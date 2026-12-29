@@ -112,10 +112,10 @@ public class ProcessRegisterServiceImpl implements ProcessRegisterService {
         List<ProcessTestingFinishingData> allFinishing = testingFinishingRepository.findByInspectionCallNo(callNo);
         List<ProcessFinalCheckData> allFinalCheck = finalCheckRepository.findByInspectionCallNo(callNo);
 
-        // 4. Group Headers by GroupKey: dateOfInspection|shift|lotNo
+        // 4. Group Headers by GroupKey: dateOfInspection|shift|lotNo|lineNo — one register sheet per line per shift
         Map<String, List<ProcessLineFinalResult>> groupedHeaders = allFinalResults.stream().collect(Collectors.groupingBy(r -> {
             LocalDate rDate = r.getDateOfInspection() != null ? r.getDateOfInspection() : (r.getCreatedAt() != null ? r.getCreatedAt().toLocalDate() : null);
-            return (rDate != null ? rDate.toString() : "") + "|" + r.getShift() + "|" + r.getLotNumber();
+            return (rDate != null ? rDate.toString() : "") + "|" + r.getShift() + "|" + r.getLotNumber() + "|" + r.getLineNo();
         }));
 
         List<ProcessInspectionRegisterResponseDTO> responseList = new ArrayList<>();
@@ -322,10 +322,12 @@ public class ProcessRegisterServiceImpl implements ProcessRegisterService {
             responseList.add(dto);
         }
         
-        // Sort response list by date, then shift, then lotNo
+        // Sort response list by date, then shift, then lotNo, then line
         responseList.sort(Comparator.comparing(ProcessInspectionRegisterResponseDTO::getDate)
                                     .thenComparing(ProcessInspectionRegisterResponseDTO::getShift)
-                                    .thenComparing(ProcessInspectionRegisterResponseDTO::getLotNo));
+                                    .thenComparing(ProcessInspectionRegisterResponseDTO::getLotNo)
+                                    .thenComparing(ProcessInspectionRegisterResponseDTO::getLineNo,
+                                            Comparator.nullsLast(Comparator.naturalOrder())));
 
         return responseList;
     }
