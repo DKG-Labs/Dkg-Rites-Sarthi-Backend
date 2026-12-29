@@ -138,9 +138,15 @@ public class SleeperRejectionBasketService {
         String role = normRole(user.getRoleName());
         scope.roleIeType = role.contains("PROCESS") ? "PROCESS_IE" : "MAIN_IE";
 
+        // role_name may hold several comma-separated roles; a read-all role (Railway Board, Admin...) sees every
+        // plant even when the same user also holds an IE role
+        boolean readAll = Arrays.stream(Objects.toString(user.getRoleName(), "").split(","))
+                .map(SleeperRejectionBasketService::normRole).anyMatch(READ_ALL_ROLES::contains);
+        scope.allPlants = readAll;
+
         List<SleeperPoiIeMapping> mappings = user.getUserId() != null
                 ? poiIeMappingRepo.findByIeUserId(user.getUserId()) : List.of();
-        if (!mappings.isEmpty() || IE_WORD.matcher(role).find()) {
+        if (!mappings.isEmpty() || (!readAll && IE_WORD.matcher(role).find())) {
             // Process IE and Main IE: their mapped plants, where they can also record scrap verifications
             for (SleeperPoiIeMapping m : mappings) {
                 String pid = normPlant(m.getPlantId());
@@ -151,13 +157,7 @@ public class SleeperRejectionBasketService {
             }
             return scope;
         }
-        // role_name may hold several comma-separated roles
-        boolean readAll = Arrays.stream(Objects.toString(user.getRoleName(), "").split(","))
-                .map(SleeperRejectionBasketService::normRole).anyMatch(READ_ALL_ROLES::contains);
-        if (readAll) {
-            scope.allPlants = true; // RITES Admin, CM, Railway Board: read-only
-            return scope;
-        }
+        if (readAll) return scope; // RITES Admin, CM, Railway Board: read-only
         // Vendors (whatever their role is named): only the plants registered to them in vendor_plant, read-only.
         // Vendor code is stored with and without a leading ':'. A user owning no plant gets nothing.
         List<VendorPlant> own = new ArrayList<>();

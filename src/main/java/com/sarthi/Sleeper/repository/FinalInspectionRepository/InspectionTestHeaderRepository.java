@@ -1709,6 +1709,35 @@ ORDER BY defect_count DESC
     List<Object[]> getIcDefectBreakupByCalls(@Param("callNos") java.util.Collection<String> callNos);
 
     /**
+     * Splits each IC's rejected sleepers by stage. Row: call_no, rejected sleepers on the IC (distinct batch + sleeper),
+     * of which rejected at demoulding by the Process IE (same plant, batch and sleeper number, with a visual or
+     * dimensional reason). The rest are Final rejections (Visual / Critical / Non-Critical Dimension cards and the IC).
+     */
+    @Query(value = """
+            SELECT t.call_no, COUNT(*) AS ic_rejected, SUM(CASE WHEN dm.sleeper_no IS NULL THEN 0 ELSE 1 END) AS by_demoulding
+            FROM (
+                SELECT DISTINCT TRIM(ibs.call_no) AS call_no,
+                       SUBSTRING_INDEX(REPLACE(ibs.plant_id, ':', ''), '/', 1) COLLATE utf8mb4_unicode_ci AS plant_id,
+                       TRIM(ibs.batch_no) COLLATE utf8mb4_unicode_ci AS batch_no,
+                       TRIM(frs.sleeper_code) COLLATE utf8mb4_unicode_ci AS sleeper_no
+                FROM final_call_rejected_sleepers frs
+                JOIN ie_batch_summary ibs ON ibs.id = frs.batch_id
+                WHERE TRIM(ibs.call_no) IN (:callNos)
+            ) t
+            LEFT JOIN (
+                SELECT DISTINCT SUBSTRING_INDEX(REPLACE(di.plant_id, ':', ''), '/', 1) COLLATE utf8mb4_unicode_ci AS plant_id,
+                       TRIM(di.batch_no) COLLATE utf8mb4_unicode_ci AS batch_no,
+                       TRIM(d.sleeper_no) COLLATE utf8mb4_unicode_ci AS sleeper_no
+                FROM demoulding_defective_sleepers d
+                JOIN demoulding_inspection di ON di.id = d.inspection_id
+                WHERE (TRIM(COALESCE(d.visual_reason, '')) <> '' OR TRIM(COALESCE(d.dim_reason, '')) <> '')
+                  AND TRIM(di.batch_no) COLLATE utf8mb4_unicode_ci IN (SELECT TRIM(b2.batch_no) COLLATE utf8mb4_unicode_ci FROM ie_batch_summary b2 WHERE TRIM(b2.call_no) IN (:callNos))
+            ) dm ON dm.plant_id = t.plant_id AND dm.batch_no = t.batch_no AND dm.sleeper_no = t.sleeper_no
+            GROUP BY t.call_no
+            """, nativeQuery = true)
+    List<Object[]> getIcRejectionSplitByCalls(@Param("callNos") java.util.Collection<String> callNos);
+
+    /**
      * Process inspection (demoulding) report: every demoulding inspection in the range with its rejected-sleeper count.
      * Columns: id, batch_no, bench_no (ticked benches/gangs, comma separated), plant_id, casting_date, sleeper_type,
      * inspection day, rejected (sleepers with a visual or dimensional reason).
