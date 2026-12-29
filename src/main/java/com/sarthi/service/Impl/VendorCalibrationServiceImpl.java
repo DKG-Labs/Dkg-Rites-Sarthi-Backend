@@ -21,6 +21,7 @@ import com.sarthi.repository.VendorCalibrationDetailRepository;
 import com.sarthi.repository.VendorCalibrationHeaderRepository;
 import com.sarthi.repository.rawmaterial.InspectionCallRepository;
 import com.sarthi.service.VendorCalibrationService;
+import com.sarthi.service.calibration.VendorCalibrationFileStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +33,7 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -55,6 +57,9 @@ public class VendorCalibrationServiceImpl implements VendorCalibrationService {
     @Autowired
     private InspectionCallRepository inspectionCallRepository;
 
+    @Autowired
+    private VendorCalibrationFileStore fileStore;
+
     @Override
     public VendorCalibrationHeaderResponseDto createOrUpdateCalibrationGroup(VendorCalibrationHeaderRequestDto requestDto, String userId) {
         logger.info("Saving/updating calibration group for vendor: {}, category: {}", requestDto.getVendorCode(), requestDto.getCategory());
@@ -69,12 +74,12 @@ public class VendorCalibrationServiceImpl implements VendorCalibrationService {
                 throw new IllegalArgumentException("Category is required");
             }
 
-            // Save Base64 file if present
+            // Certificate file (base64 data URL) goes to Azure Blob; the column keeps the blob name
             String savedFilePath = requestDto.getCertificateFilePath();
             if (requestDto.getCertificateFileBase64() != null && !requestDto.getCertificateFileBase64().isEmpty()) {
                 savedFilePath = requestDto.getCertificateFileBase64();
-                logger.info("Calibration certificate file stored in DB as Base64 string");
             }
+            savedFilePath = fileStore.store(requestDto.getVendorCode(), savedFilePath, "combined");
 
             VendorCalibrationHeader header;
             boolean isNew = true;
@@ -175,8 +180,7 @@ public class VendorCalibrationServiceImpl implements VendorCalibrationService {
     public List<VendorCalibrationHeaderResponseDto> getCalibrationsByVendor(String vendorCode) {
         logger.info("Fetching calibration records for vendor: {}", vendorCode);
         try {
-            List<VendorCalibrationHeader> headers = headerRepository.findByVendorCode(vendorCode);
-            return headers.stream().map(this::mapToResponseDto).collect(Collectors.toList());
+            return mapAll(headerRepository.findByVendorCode(vendorCode));
         } catch (Exception e) {
             logger.error("Error fetching calibration records: {}", e.getMessage(), e);
             throw new BusinessException(new ErrorDetails(
@@ -192,8 +196,7 @@ public class VendorCalibrationServiceImpl implements VendorCalibrationService {
     public List<VendorCalibrationHeaderResponseDto> getCalibrationsByCreatedBy(String createdBy) {
         logger.info("Fetching calibration records by createdBy: {}", createdBy);
         try {
-            List<VendorCalibrationHeader> headers = headerRepository.findByCreatedBy(createdBy);
-            return headers.stream().map(this::mapToResponseDto).collect(Collectors.toList());
+            return mapAll(headerRepository.findByCreatedBy(createdBy));
         } catch (Exception e) {
             logger.error("Error fetching calibration records by createdBy: {}", e.getMessage(), e);
             throw new BusinessException(new ErrorDetails(
@@ -312,13 +315,24 @@ public class VendorCalibrationServiceImpl implements VendorCalibrationService {
         return mapToResponseDto(detail.getVendorCalibrationHeader());
     }
 
+    /** Maps headers sharing one file cache: the combined certificate is stored on every category header. */
+    private List<VendorCalibrationHeaderResponseDto> mapAll(List<VendorCalibrationHeader> headers) {
+        Map<String, String> files = new HashMap<>();
+        return headers.stream().map(h -> mapToResponseDto(h, files)).collect(Collectors.toList());
+    }
+
     private VendorCalibrationHeaderResponseDto mapToResponseDto(VendorCalibrationHeader header) {
+        return mapToResponseDto(header, new HashMap<>());
+    }
+
+    /** Blob-stored files are returned as base64 data URLs, as the screens expect (API unchanged). */
+    private VendorCalibrationHeaderResponseDto mapToResponseDto(VendorCalibrationHeader header, Map<String, String> files) {
         VendorCalibrationHeaderResponseDto dto = new VendorCalibrationHeaderResponseDto();
         dto.setId(header.getId());
         dto.setVendorCode(header.getVendorCode());
 
         dto.setCategory(header.getCategory());
-        dto.setCertificateFilePath(header.getCertificateFilePath());
+        dto.setCertificateFilePath(fileStore.resolve(header.getCertificateFilePath(), files));
         dto.setCreatedBy(header.getCreatedBy());
         dto.setCreatedDate(header.getCreatedDate());
         dto.setUpdatedBy(header.getUpdatedBy());
@@ -342,7 +356,7 @@ public class VendorCalibrationServiceImpl implements VendorCalibrationService {
                 dDto.setMakeModel(detail.getMakeModel());
                 dDto.setMasterEquipNoCertValidity(detail.getMasterEquipNoCertValidity());
                 dDto.setMasterEquipNablDetails(detail.getMasterEquipNablDetails());
-                dDto.setItemCertificateFile(detail.getItemCertificateFile());
+                dDto.setItemCertificateFile(fileStore.resolve(detail.getItemCertificateFile(), files));
                 dDto.setNotificationDays(detail.getNotificationDays());
                 dDto.setCalibrationStatus(detail.getCalibrationStatus());
                 detailsList.add(dDto);
@@ -355,12 +369,7 @@ public class VendorCalibrationServiceImpl implements VendorCalibrationService {
 
     public List<VendorCalibrationHeaderResponseDto> getByVendorCode(String vendorCode) {
 
-        List<VendorCalibrationHeader> headers =
-                headerRepository.findByVendorCode(vendorCode);
-
-        return headers.stream()
-                .map(this::mapToResponseDto)
-                .toList();
+        return mapAll(headerRepository.findByVendorCode(vendorCode));
     }
 
 
@@ -575,8 +584,8 @@ public class VendorCalibrationServiceImpl implements VendorCalibrationService {
                 ));
             }
 
-            String fileData = safeString(payload.get("fileData")); // Combined certificate base64
-            String fileName = safeString(payload.get("fileName")); // File name
+            // Combined certificate (base64) → Azure Blob once; every category header keeps the same blob name
+            String fileData = fileStore.store(vendorCode, safeString(payload.get("fileData")), "combined");
 
             List<Map<String, Object>> items = (List<Map<String, Object>>) payload.get("items");
             if (items == null || items.isEmpty()) {
@@ -680,7 +689,7 @@ public class VendorCalibrationServiceImpl implements VendorCalibrationService {
                     detail.setMakeModel(safeString(itemMap.get("makeModel")));
                     detail.setMasterEquipNoCertValidity(safeString(itemMap.get("masterEquipNoCertValidity")));
                     detail.setMasterEquipNablDetails(safeString(itemMap.get("masterEquipNablDetails")));
-                    detail.setItemCertificateFile(safeString(itemMap.get("itemCertificateFile")));
+                    detail.setItemCertificateFile(fileStore.store(vendorCode, safeString(itemMap.get("itemCertificateFile")), "items"));
 
                     // Notification days
                     Object notifDaysObj = itemMap.get("notificationDays");
