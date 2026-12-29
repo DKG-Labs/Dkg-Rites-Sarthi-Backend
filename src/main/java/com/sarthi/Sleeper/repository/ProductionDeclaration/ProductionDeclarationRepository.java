@@ -2102,6 +2102,9 @@ ORDER BY
      * Sleepers of the given production declarations already offered (good or bad) in a call whose Final IC is
      * issued: rows of (declaration id, sleeper id, sleeper no). Matched by sleeper id, so a reused batch number of
      * another casting never counts.
+     * Every branch starts from the requested declarations (indexed declaration_id), never from the whole
+     * good / bad sleeper tables. Bad sleepers: bench path first; the longline path only for sleepers without a
+     * chamber declaration (same rows as the former COALESCE(chamber, longline) filter).
      */
     @Query(value = """
     SELECT t.pd_id, t.id, t.sleeper_no
@@ -2119,13 +2122,21 @@ ORDER BY
         JOIN sleeper_ic_good_sleepers g ON g.sleeper_id = ps.id
         WHERE lg.declaration_id IN (:pdIds)
         UNION ALL
-        SELECT COALESCE(ch.declaration_id, lg.declaration_id), ps.id, ps.sleeper_no, b.batch_id
-        FROM sleeper_ic_bad_sleepers b
-        JOIN production_sleeper ps ON ps.id = b.sleeper_id
+        SELECT ch.declaration_id, ps.id, ps.sleeper_no, b.batch_id
+        FROM production_stress_chamber ch
+        JOIN production_bench_group bg ON bg.chamber_id = ch.id
+        JOIN production_sleeper ps ON ps.bench_group_id = bg.id
+        JOIN sleeper_ic_bad_sleepers b ON b.sleeper_id = ps.id
+        WHERE ch.declaration_id IN (:pdIds)
+        UNION ALL
+        SELECT lg.declaration_id, ps.id, ps.sleeper_no, b.batch_id
+        FROM production_longline_gang lg
+        JOIN production_sleeper ps ON ps.gang_id = lg.id
+        JOIN sleeper_ic_bad_sleepers b ON b.sleeper_id = ps.id
         LEFT JOIN production_bench_group bg ON bg.id = ps.bench_group_id
         LEFT JOIN production_stress_chamber ch ON ch.id = bg.chamber_id
-        LEFT JOIN production_longline_gang lg ON lg.id = ps.gang_id
-        WHERE COALESCE(ch.declaration_id, lg.declaration_id) IN (:pdIds)
+        WHERE lg.declaration_id IN (:pdIds)
+          AND ch.declaration_id IS NULL
     ) t
     JOIN sleeper_inspection_call_batch cb ON cb.id = t.batch_id
     JOIN sleeper_inspection_call sic ON sic.id = cb.inspection_call_id
