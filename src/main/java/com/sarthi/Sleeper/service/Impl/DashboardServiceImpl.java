@@ -232,9 +232,6 @@ public class DashboardServiceImpl implements DashboardService {
                 () -> icFiguresByPlant(fyStartDate, periodEndDate));
         java.util.concurrent.CompletableFuture<Map<String, long[]>> cfIcPeriod = java.util.concurrent.CompletableFuture.supplyAsync(
                 () -> icFiguresByPlant(periodStartDate, periodEndDate));
-        java.util.concurrent.CompletableFuture<List<Object[]>> cfProc = java.util.concurrent.CompletableFuture.supplyAsync(
-                () -> timedAnalysisQuery("process rejection", () -> inspectionTestResultRepository.getProcessRejection(
-                        from, to, fyStart, fyEnd, periodStart, periodEnd)));
         java.util.concurrent.CompletableFuture<List<Object[]>> cfMaster = java.util.concurrent.CompletableFuture.supplyAsync(
                 () -> timedAnalysisQuery("plant master", () -> productionDeclarationRepository.getPlantMasterData()));
         // Same as ERC: only units with a final IC issued in the selected period (matches Download IC & Annexures)
@@ -249,14 +246,11 @@ public class DashboardServiceImpl implements DashboardService {
 
         Set<String> icPlants = cfIcPlants.join();
 
-        // plantId -> {fy, period}
-        Map<String, long[]> processMap = toWindowMap(cfProc.join());
-        Map<String, long[]> icFy = cfIcFy.join();          // plant key -> {inspected, accepted, rejected}
+        Map<String, long[]> icFy = cfIcFy.join();          // plant key -> {inspected, accepted, rejected, rejected at demoulding}
         Map<String, long[]> icPeriod = cfIcPeriod.join();
 
         List<MonthlyAnalysisDto> result = new ArrayList<>();
         java.util.Set<String> seenPlants = new java.util.HashSet<>();
-        long[] none = new long[2];
 
         for (Object[] o : cfMaster.join()) {
             String plantId = (String) o[0];
@@ -264,9 +258,8 @@ public class DashboardServiceImpl implements DashboardService {
             String pk = analysisPlantKey(plantId);
             if (!seenPlants.add(pk)) continue;
 
-            long[] proc = processMap.getOrDefault(pk, none);
-            long[] icF = icFy.getOrDefault(pk, new long[3]);
-            long[] icP = icPeriod.getOrDefault(pk, new long[3]);
+            long[] icF = icFy.getOrDefault(pk, new long[4]);
+            long[] icP = icPeriod.getOrDefault(pk, new long[4]);
 
             MonthlyAnalysisDto dto = new MonthlyAnalysisDto();
             dto.setPlantId(plantId);
@@ -275,16 +268,17 @@ public class DashboardServiceImpl implements DashboardService {
             dto.setZonalRailway((String) o[3]);
 
             dto.setFyInspected(icF[0]);
-            dto.setFyProcessRejection(proc[0]);
-            dto.setFyFinalRejection(icF[2]);
+            // IC rejected split by stage: Process = rejected at demoulding, Final = the rest
+            dto.setFyProcessRejection(icF[3]);
+            dto.setFyFinalRejection(icF[2] - icF[3]);
             dto.setFyAcceptance(icF[1]);
-            dto.setFyRejectionPercentage(rejectionPct(proc[0] + icF[2], icF[0]));
+            dto.setFyRejectionPercentage(rejectionPct(icF[2], icF[0]));
 
             dto.setMonthInspected(icP[0]);
-            dto.setMonthProcessRejection(proc[1]);
-            dto.setMonthFinalRejection(icP[2]);
+            dto.setMonthProcessRejection(icP[3]);
+            dto.setMonthFinalRejection(icP[2] - icP[3]);
             dto.setMonthAcceptance(icP[1]);
-            dto.setMonthRejectionPercentage(rejectionPct(proc[1] + icP[2], icP[0]));
+            dto.setMonthRejectionPercentage(rejectionPct(icP[2], icP[0]));
 
             result.add(dto);
         }
@@ -2614,18 +2608,23 @@ public class DashboardServiceImpl implements DashboardService {
         Map<String, long[]> byPlant = new HashMap<>();
         if (plantByCall.isEmpty()) return byPlant;
 
-        Map<String, long[]> icByCall = new HashMap<>();   // offered, accepted, rejected
+        Map<String, long[]> icByCall = new HashMap<>();   // offered, accepted, rejected, rejected at demoulding
         for (Object[] r : inspectionTestHeaderRepository.getFinalAcceptedByCalls(plantByCall.keySet())) {
-            icByCall.put(r[0].toString().trim(), new long[] { qNum(r[3]), qNum(r[1]), qNum(r[5]) });
+            icByCall.put(r[0].toString().trim(), new long[] { qNum(r[3]), qNum(r[1]), qNum(r[5]), 0L });
+        }
+        // Of the IC's rejected sleepers, those rejected at demoulding (rest = Final: Visual / Dimension cards and IC)
+        for (Object[] r : inspectionTestHeaderRepository.getIcRejectionSplitByCalls(plantByCall.keySet())) {
+            long[] ic = icByCall.get(r[0].toString().trim());
+            if (ic != null) ic[3] = Math.min(ic[2], qNum(r[2]));
         }
         for (Map.Entry<String, String> e : plantByCall.entrySet()) {
             long[] ic = icByCall.get(e.getKey());
             if (ic == null) {
                 long[] b = batchFiguresByCall.getOrDefault(e.getKey(), new long[2]);
-                ic = new long[] { b[0], b[1], Math.max(0L, b[0] - b[1]) };
+                ic = new long[] { b[0], b[1], Math.max(0L, b[0] - b[1]), 0L };
             }
             byPlant.merge(analysisPlantKey(e.getValue()), ic,
-                    (x, y) -> new long[] { x[0] + y[0], x[1] + y[1], x[2] + y[2] });
+                    (x, y) -> new long[] { x[0] + y[0], x[1] + y[1], x[2] + y[2], x[3] + y[3] });
         }
         return byPlant;
     }
