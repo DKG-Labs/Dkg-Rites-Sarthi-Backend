@@ -12,6 +12,9 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ChemicalAnalysisResponseDTO {
+
+    // ERC type of the call (inspection_calls.erc_type): MK-III / MK-V / ERC-J
+    private String ercType;
     // Header information
     private String inspectionCallNo;
     private String manufacturer;

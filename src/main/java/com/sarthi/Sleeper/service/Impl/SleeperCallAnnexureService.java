@@ -98,14 +98,15 @@ public class SleeperCallAnnexureService {
         ctx.put("declarationIds", pdIds);
         out.put("context", ctx);
 
-        out.put("rm", rawMaterial(plantId, firstCast, lastCast));
-        out.put("fi", finalInspection(plantId, batchNos, pdIds, firstCast, lastCast));
+        Set<LocalDate> castDays = new HashSet<>(castDates);
+        out.put("rm", rawMaterial(plantId, firstCast, lastCast, batchKeys));
+        out.put("fi", finalInspection(plantId, batchNos, pdIds, batchKeys, castDays, (String) call.get("sleeper_type")));
         return out;
     }
 
     // ---------------------------------------------------------------- General shift RM (Annexures A-H)
 
-    private Map<String, Object> rawMaterial(String plantId, LocalDate firstCast, LocalDate lastCast) {
+    private Map<String, Object> rawMaterial(String plantId, LocalDate firstCast, LocalDate lastCast, Set<String> batchKeys) {
         Map<String, Object> rm = new LinkedHashMap<>();
         List<Object[]> tasks = new ArrayList<>();
         if (firstCast == null) {
@@ -152,10 +153,10 @@ public class SleeperCallAnnexureService {
         task(tasks, rm, "sgciReceipts", () -> jdbc.queryForList(
                 "SELECT date_of_receipt, grade_type, manufacturer, invoice_number, rites_ic_number, rites_ic_date, total_qty_received "
                         + "FROM sgci_insert_inventory WHERE plant_id = :plant AND date_of_receipt <= :to ORDER BY date_of_receipt DESC LIMIT 5", p));
-        // Annexure-E: moisture analysis of the casting days
-        task(tasks, rm, "moisture", () -> withChildren(jdbc.queryForList(
+        // Annexure-E: moisture analysis of the call's batches only (batch no. + entry date = casting date)
+        task(tasks, rm, "moisture", () -> withChildren(ofBatches(jdbc.queryForList(
                 "SELECT * FROM moisture_analysis_entry WHERE plant_id = :plant AND entry_date BETWEEN :cf AND :to ORDER BY entry_date, entry_time, id",
-                new MapSqlParameterSource(p.getValues()).addValue("cf", Date.valueOf(firstCast))),
+                new MapSqlParameterSource(p.getValues()).addValue("cf", Date.valueOf(firstCast))), "batch_no", "entry_date", batchKeys),
                 "moisture_section", "entry_id", "sections"));
         joinAll(tasks);
         return rm;
@@ -163,8 +164,8 @@ public class SleeperCallAnnexureService {
 
     // ---------------------------------------------------------------- Final inspection (Annexures 1-4)
 
-    private Map<String, Object> finalInspection(String plantId, List<String> batchNos, List<Long> pdIds,
-                                                LocalDate firstCast, LocalDate lastCast) {
+    private Map<String, Object> finalInspection(String plantId, List<String> batchNos, List<Long> pdIds, Set<String> batchKeys,
+                                                Set<LocalDate> castDays, String sleeperType) {
         Map<String, Object> fi = new LinkedHashMap<>();
         List<Object[]> tasks = new ArrayList<>();
         MapSqlParameterSource p = new MapSqlParameterSource()
@@ -172,23 +173,32 @@ public class SleeperCallAnnexureService {
                 .addValue("nos", batchNos)
                 .addValue("pds", pdIds.isEmpty() ? List.of(-1L) : pdIds);
 
-        task(tasks, fi, "steamCube", () -> withChildren(jdbc.queryForList(
+        // Batch tests: the call's batches by batch no. AND casting date (a batch no. can repeat on other days)
+        task(tasks, fi, "steamCube", () -> withChildren(ofBatches(jdbc.queryForList(
                 "SELECT * FROM steam_cube_testing WHERE plant_id = :plant AND batch_no IN (:nos) ORDER BY date_of_casting, id", p),
+                "batch_no", "date_of_casting", batchKeys),
                 "steam_cube_testing_details", "steam_cube_testing_id", "cubes"));
-        task(tasks, fi, "waterCube", () -> withChildren(jdbc.queryForList(
+        task(tasks, fi, "waterCube", () -> withChildren(ofBatches(jdbc.queryForList(
                 "SELECT * FROM water_cube_strength_test WHERE plant_id = :plant AND batch_number IN (:nos) ORDER BY casting_date, id", p),
+                "batch_number", "casting_date", batchKeys),
                 "water_cube_strength_detail", "strength_test_id", "cubes"));
+        // MF: linked to the call's declarations, or (no link) the call's batch no. + casting date
         task(tasks, fi, "mf", () -> withChildren(jdbc.queryForList(
-                "SELECT * FROM modulus_of_failure WHERE plant_id = :plant AND (declaration_id IN (:pds) OR batch_no IN (:nos)) ORDER BY casting_date, id", p),
+                "SELECT * FROM modulus_of_failure WHERE plant_id = :plant AND (declaration_id IN (:pds) OR batch_no IN (:nos)) ORDER BY casting_date, id", p)
+                .stream().filter(r -> (r.get("declaration_id") != null && pdIds.contains(((Number) r.get("declaration_id")).longValue()))
+                        || (isCallBatch(r, "batch_no", "casting_date", batchKeys) && sameSleeperType(r.get("sleeper_type"), sleeperType)))
+                .collect(Collectors.toList()),
                 "mf_test_details", "modulus_of_failure_id", "tests"));
-        task(tasks, fi, "mr", () -> withChildren(jdbc.queryForList(
+        task(tasks, fi, "mr", () -> withChildren(ofType(ofBatches(jdbc.queryForList(
                 "SELECT * FROM moment_of_resistance_test WHERE plant_id = :plant AND batch_number IN (:nos) ORDER BY date_of_testing, id", p),
+                "batch_number", "casting_date", batchKeys), sleeperType),
                 "moment_of_resistance_detail", "mr_test_id", "details"));
-        if (firstCast != null) {
+        // MOR has no batch no.: only the samples taken on the call's casting days
+        if (!castDays.isEmpty()) {
             task(tasks, fi, "mor", () -> jdbc.queryForList(
-                    "SELECT * FROM mor_test_result WHERE plant_id = :plant AND sampling_date BETWEEN :from AND :to ORDER BY testing_date, id",
-                    new MapSqlParameterSource(p.getValues()).addValue("from", Date.valueOf(firstCast))
-                            .addValue("to", Date.valueOf(lastCast.plusDays(35)))));
+                    "SELECT * FROM mor_test_result WHERE plant_id = :plant AND sampling_date IN (:days) ORDER BY testing_date, id",
+                    new MapSqlParameterSource(p.getValues()).addValue("days",
+                            castDays.stream().sorted().map(Date::valueOf).collect(Collectors.toList()))));
         }
 
         // Annexure-2 (critical) / Annexure-3 (non-critical) readings and visual rejections, per sleeper
@@ -203,11 +213,12 @@ public class SleeperCallAnnexureService {
                         + "WHERE h.batch_id IN (:pds) AND UPPER(r.result) <> 'PENDING' AND (h.module_id IN (2, 3) OR (h.module_id = 1 AND UPPER(r.result) = 'REJECTED')) "
                         + "ORDER BY h.module_id, pd.batch_number, r.sleeper_no, p.id", p));
         // Demoulding defects of the call's batches (Annexure-1)
-        task(tasks, fi, "demouldingDefects", () -> jdbc.queryForList(
-                "SELECT di.batch_no, di.casting_date, di.inspection_date, di.bench_no, di.process_status, di.visual_check, di.dim_check, "
+        task(tasks, fi, "demouldingDefects", () -> ofType(ofBatches(jdbc.queryForList(
+                "SELECT di.batch_no, di.casting_date, di.sleeper_type, di.inspection_date, di.bench_no, di.process_status, di.visual_check, di.dim_check, "
                         + "di.overall_remarks, d.sleeper_no, d.visual_reason, d.dim_reason "
                         + "FROM demoulding_inspection di JOIN demoulding_defective_sleepers d ON d.inspection_id = di.id "
-                        + "WHERE di.plant_id = :plant AND di.batch_no IN (:nos) ORDER BY di.casting_date, di.batch_no, d.id", p));
+                        + "WHERE di.plant_id = :plant AND di.batch_no IN (:nos) ORDER BY di.casting_date, di.batch_no, d.id", p),
+                "batch_no", "casting_date", batchKeys), sleeperType));
         joinAll(tasks);
         return fi;
     }
@@ -243,6 +254,46 @@ public class SleeperCallAnnexureService {
     private static InvalidInputException invalid(String message) {
         return new InvalidInputException(new ErrorDetails(400, AppConstant.ERROR_TYPE_CODE_VALIDATION,
                 AppConstant.ERROR_TYPE_VALIDATION, message));
+    }
+
+    /** Rows of the call's batches: batch no. + casting date both match. A row whose date can't be read is kept. */
+    private static List<Map<String, Object>> ofBatches(List<Map<String, Object>> rows, String batchCol, String dateCol, Set<String> batchKeys) {
+        return rows.stream().filter(r -> isCallBatch(r, batchCol, dateCol, batchKeys)).collect(Collectors.toList());
+    }
+
+    private static boolean isCallBatch(Map<String, Object> r, String batchCol, String dateCol, Set<String> batchKeys) {
+        LocalDate d = lenientDate(r.get(dateCol));
+        if (d == null) return true; // date missing / unreadable: the batch no. already matched in SQL
+        return batchKeys.contains(key(String.valueOf(r.get(batchCol)), d));
+    }
+
+    /** Rows of the call's sleeper type (rows without a type are kept). */
+    private static List<Map<String, Object>> ofType(List<Map<String, Object>> rows, String sleeperType) {
+        return rows.stream().filter(r -> sameSleeperType(r.get("sleeper_type"), sleeperType)).collect(Collectors.toList());
+    }
+
+    /** Same sleeper type / drawing, ignoring case, spaces and punctuation ("RT 8527" = "RT-8527"); blank on either side matches. */
+    static boolean sameSleeperType(Object rowType, String callType) {
+        String a = rowType == null ? "" : rowType.toString().toUpperCase().replaceAll("[^A-Z0-9]", "");
+        String b = callType == null ? "" : callType.toUpperCase().replaceAll("[^A-Z0-9]", "");
+        return a.isEmpty() || b.isEmpty() || a.equals(b) || a.contains(b) || b.contains(a);
+    }
+
+    /** Date from a DATE / DATETIME column or text in yyyy-MM-dd, dd-MM-yyyy or dd/MM/yyyy; null if unreadable. */
+    private static LocalDate lenientDate(Object o) {
+        try {
+            return toLocalDate(o);
+        } catch (RuntimeException e) {
+            String s = String.valueOf(o).trim();
+            for (String f : new String[]{"dd-MM-yyyy", "dd/MM/yyyy", "d-M-yyyy", "d/M/yyyy"}) {
+                try {
+                    return LocalDate.parse(s.length() > 10 ? s.substring(0, 10) : s, java.time.format.DateTimeFormatter.ofPattern(f));
+                } catch (RuntimeException ignored) {
+                    // try the next format
+                }
+            }
+            return null;
+        }
     }
 
     private static String key(String batchNo, LocalDate d) {
