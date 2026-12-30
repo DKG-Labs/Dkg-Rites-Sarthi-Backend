@@ -290,11 +290,13 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
                    ON pim.poiCode = ic.placeOfInspection
             LEFT JOIN com.sarthi.entity.UserMaster um
                    ON um.employeeCode = pim.employeeCode
-            WHERE wt.workflowTransitionId IN (
-                SELECT MAX(wt2.workflowTransitionId)
-                FROM WorkflowTransition wt2
-                GROUP BY wt2.requestId
+            WHERE NOT EXISTS (
+                SELECT 1 FROM WorkflowTransition newer
+                WHERE newer.requestId = wt.requestId
+                  AND newer.workflowTransitionId > wt.workflowTransitionId
             )
+            AND (wt.requestId IS NOT NULL OR wt.workflowTransitionId = (
+                SELECT MAX(wn.workflowTransitionId) FROM WorkflowTransition wn WHERE wn.requestId IS NULL))
             AND wt.status IN ('INSPECTION_COMPLETE_CONFIRM', 'GENERATE_IC', 'DSC_SIGN_IC')
             AND UPPER(COALESCE(wt.status, '')) NOT LIKE '%CANCEL%'
             AND UPPER(COALESCE(wt.status, '')) <> 'BLOCKED'
@@ -326,11 +328,13 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
                    ON pim.poiCode = ic.placeOfInspection
             LEFT JOIN com.sarthi.entity.UserMaster um
                    ON um.employeeCode = pim.employeeCode
-            WHERE wt.workflowTransitionId IN (
-                SELECT MAX(wt2.workflowTransitionId)
-                FROM WorkflowTransition wt2
-                GROUP BY wt2.requestId
+            WHERE NOT EXISTS (
+                SELECT 1 FROM WorkflowTransition newer
+                WHERE newer.requestId = wt.requestId
+                  AND newer.workflowTransitionId > wt.workflowTransitionId
             )
+            AND (wt.requestId IS NOT NULL OR wt.workflowTransitionId = (
+                SELECT MAX(wn.workflowTransitionId) FROM WorkflowTransition wn WHERE wn.requestId IS NULL))
             AND wt.status IN ('DSC_SIGN_IC', 'Completed')
             AND UPPER(COALESCE(wt.status, '')) NOT LIKE '%CANCEL%'
             AND UPPER(COALESCE(wt.status, '')) <> 'BLOCKED'
@@ -364,11 +368,13 @@ public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTran
                    ON pim.poiCode = ic.placeOfInspection
             LEFT JOIN com.sarthi.entity.UserMaster um
                    ON um.employeeCode = pim.employeeCode
-            WHERE wt.workflowTransitionId IN (
-                SELECT MAX(wt2.workflowTransitionId)
-                FROM WorkflowTransition wt2
-                GROUP BY wt2.requestId
+            WHERE NOT EXISTS (
+                SELECT 1 FROM WorkflowTransition newer
+                WHERE newer.requestId = wt.requestId
+                  AND newer.workflowTransitionId > wt.workflowTransitionId
             )
+            AND (wt.requestId IS NOT NULL OR wt.workflowTransitionId = (
+                SELECT MAX(wn.workflowTransitionId) FROM WorkflowTransition wn WHERE wn.requestId IS NULL))
             AND (UPPER(COALESCE(wt.status, '')) IN ('SEND_CALL_TO_IBS', 'SENT_TO_IBS', 'CLOSED', 'CANCELLED', 'CANCEL', 'COMPLETED-CANCELLED', 'BLOCKED') 
                  OR UPPER(COALESCE(wt.action, '')) IN ('SEND_CALL_TO_IBS', 'SENT_TO_IBS', 'SEND CALL TO IBS', 'CANCEL', 'CANCEL_CALL', 'CANCELLED', 'BLOCKED')
                  OR UPPER(COALESCE(wt.status, '')) LIKE '%CANCEL%'
