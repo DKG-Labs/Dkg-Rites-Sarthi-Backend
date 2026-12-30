@@ -201,17 +201,41 @@ public class ProductionBatchIcLockService {
         return ids;
     }
 
+    /**
+     * Issued-IC sleeper numbers per declaration, kept 10 minutes. Used only by the visual-check list (display counts),
+     * which asks for up to 1000 declarations on every load; edit / save checks use findIssuedIcSleeperIds (never cached).
+     */
+    private static final com.sarthi.util.TtlCache<Long, Set<String>> ISSUED_IC_SLEEPER_NOS_CACHE =
+            new com.sarthi.util.TtlCache<>(10 * 60 * 1000L);
+
     /** Sleeper numbers already covered by an issued Final IC, per declaration id (only declarations that have some). */
     public java.util.Map<Long, Set<String>> findIssuedIcSleeperNos(java.util.Collection<Long> productionDeclarationIds) {
         java.util.Map<Long, Set<String>> byPd = new java.util.HashMap<>();
         if (productionDeclarationIds == null || productionDeclarationIds.isEmpty()) {
             return byPd;
         }
+        // Serve cached declarations; query only the rest, in one go
+        List<Long> missing = new java.util.ArrayList<>();
+        for (Long id : productionDeclarationIds) {
+            if (id == null) continue;
+            Set<String> cached = ISSUED_IC_SLEEPER_NOS_CACHE.peek(id);
+            if (cached == null) missing.add(id);
+            else if (!cached.isEmpty()) byPd.put(id, cached);
+        }
+        if (missing.isEmpty()) {
+            return byPd;
+        }
+        java.util.Map<Long, Set<String>> loaded = new java.util.HashMap<>();
         for (Object[] r : productionDeclarationRepository
-                .findIssuedIcSleepersByDeclarationIds(productionDeclarationIds, IC_ISSUED_ACTIONS)) {
+                .findIssuedIcSleepersByDeclarationIds(missing, IC_ISSUED_ACTIONS)) {
             if (r == null || !(r[0] instanceof Number pd) || r[2] == null) continue;
             String no = r[2].toString().trim();
-            if (!no.isEmpty()) byPd.computeIfAbsent(pd.longValue(), k -> new java.util.HashSet<>()).add(no);
+            if (!no.isEmpty()) loaded.computeIfAbsent(pd.longValue(), k -> new java.util.HashSet<>()).add(no);
+        }
+        for (Long id : missing) {
+            Set<String> nos = loaded.getOrDefault(id, Set.of());
+            ISSUED_IC_SLEEPER_NOS_CACHE.put(id, nos);   // empty set cached too: "no issued IC sleepers"
+            if (!nos.isEmpty()) byPd.put(id, nos);
         }
         return byPd;
     }
