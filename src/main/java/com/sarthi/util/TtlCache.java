@@ -34,6 +34,16 @@ public final class TtlCache<K, V> {
         }
     }
 
+    /** Fresh cached value of the key, or null (no loading). For callers that batch-load many keys in one query. */
+    public V peek(K key) {
+        return freshValue(key);
+    }
+
+    /** Stores a value loaded elsewhere (e.g. one bulk query for many keys). Null values are not stored. */
+    public void put(K key, V value) {
+        if (value != null) entries.put(key, new Entry<>(value, System.currentTimeMillis()));
+    }
+
     public void clear() {
         entries.clear();
     }
