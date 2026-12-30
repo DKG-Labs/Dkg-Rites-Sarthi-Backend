@@ -2157,13 +2157,15 @@ ORDER BY
     ) t
     JOIN sleeper_inspection_call_batch cb ON cb.id = t.batch_id
     JOIN sleeper_inspection_call sic ON sic.id = cb.inspection_call_id
-    -- Issued calls are read once (derived table) and joined; a per-row EXISTS with COLLATE could not use the
-    -- request_id index and scanned sleeper_workflow_transaction for every sleeper row (prod DB overload)
-    JOIN (
-        SELECT DISTINCT w.request_id
+    -- "Is this call issued?" per found row, through the request_id index (idx_swt_req). request_id is
+    -- utf8mb4_0900_ai_ci and call_no utf8mb4_unicode_ci, so call_no is converted, which keeps the index usable.
+    -- NO_SEMIJOIN stops MySQL from building the full issued-call list (a whole-table read) on every call.
+    WHERE EXISTS (
+        SELECT /*+ NO_SEMIJOIN() */ 1
         FROM sleeper_workflow_transaction w
-        WHERE UPPER(w.action) IN (:actions)
-    ) issued ON issued.request_id = (sic.call_no COLLATE utf8mb4_0900_ai_ci)
+        WHERE w.request_id = (sic.call_no COLLATE utf8mb4_0900_ai_ci)
+          AND UPPER(w.action) IN (:actions)
+    )
     """, nativeQuery = true)
     List<Object[]> findIssuedIcSleepersByDeclarationIds(@Param("pdIds") java.util.Collection<Long> pdIds,
                                                         @Param("actions") java.util.Collection<String> actions);
