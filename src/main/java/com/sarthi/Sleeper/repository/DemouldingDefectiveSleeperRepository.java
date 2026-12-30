@@ -22,34 +22,22 @@ WHERE i.batch_no = :batchNo
     Set<String> findRejectedSleeperNos(@Param("batchNo") String batchNo);  */
 
     @Query(value = """
-SELECT d.sleeper_no
+SELECT DISTINCT TRIM(d.sleeper_no)
 FROM demoulding_defective_sleepers d
 JOIN demoulding_inspection i 
   ON i.id = d.inspection_id
-WHERE i.batch_no = :batchNo
+WHERE REPLACE(UPPER(i.batch_no), ' ', '') = REPLACE(UPPER(:batchNo), ' ', '')
 AND (
     :plantId IS NULL OR :plantId = '' 
     OR i.plant_id = :plantId 
     OR REPLACE(i.plant_id, ':', '') = REPLACE(:plantId, ':', '')
-    OR i.plant_id LIKE CONCAT('%', REPLACE(:plantId, ':', ''), '%')
-    OR :plantId LIKE CONCAT('%', REPLACE(i.plant_id, ':', ''), '%')
 )
-AND i.id = (
-    SELECT MAX(sub.id) 
-    FROM demoulding_inspection sub 
-    WHERE sub.batch_no = :batchNo
-      AND (
-          :plantId IS NULL OR :plantId = '' 
-          OR sub.plant_id = :plantId 
-          OR REPLACE(sub.plant_id, ':', '') = REPLACE(:plantId, ':', '')
-          OR sub.plant_id LIKE CONCAT('%', REPLACE(:plantId, ':', ''), '%')
-          OR :plantId LIKE CONCAT('%', REPLACE(sub.plant_id, ':', ''), '%')
-      )
-)
+AND d.sleeper_no IS NOT NULL
+AND TRIM(d.sleeper_no) <> ''
 AND (
-    (d.visual_reason IS NOT NULL AND d.visual_reason <> '')
+    (d.visual_reason IS NOT NULL AND TRIM(d.visual_reason) <> '')
     OR
-    (d.dim_reason IS NOT NULL AND d.dim_reason <> '')
+    (d.dim_reason IS NOT NULL AND TRIM(d.dim_reason) <> '')
 )
 """, nativeQuery = true)
     Set<String> findRejectedSleeperNos(@Param("batchNo") String batchNo, @Param("plantId") String plantId);
@@ -68,8 +56,6 @@ AND (
     :plantId IS NULL OR :plantId = '' 
     OR i.plant_id = :plantId 
     OR REPLACE(i.plant_id, ':', '') = REPLACE(:plantId, ':', '')
-    OR i.plant_id LIKE CONCAT('%', REPLACE(:plantId, ':', ''), '%')
-    OR :plantId LIKE CONCAT('%', REPLACE(i.plant_id, ':', ''), '%')
 )
 AND d.sleeper_no IS NOT NULL
 AND TRIM(d.sleeper_no) <> ''
