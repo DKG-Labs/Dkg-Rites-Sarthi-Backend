@@ -37,6 +37,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 @Service
 public class DashboardServiceImpl implements DashboardService {
+    // Final accepted / rejected / offered summary per filter: reads the whole final-result history, so it is
+    // cached for 5 minutes (a new IC shows on the card within 5 minutes)
+    private static final com.sarthi.util.TtlCache<String, List<Object[]>> FINAL_SUMMARY_CACHE =
+            new com.sarthi.util.TtlCache<>(5 * 60 * 1000L);
+
     // CM filter pushed into the cm-* call queries
     @Autowired
     private com.sarthi.service.CmCallScopeService cmCallScopeService;
@@ -2398,10 +2403,12 @@ public class DashboardServiceImpl implements DashboardService {
             final String feDate = eDate;
             final java.time.LocalDateTime fStart = startLdt;
             final java.time.LocalDateTime fEnd = endLdt;
+            // Whole-history final summary (one of the heaviest DB queries): cached 5 min per filter
+            final String finalKey = (byPlants ? "P" + fPlantIds : "V" + fv) + "|" + fz + "|" + fsDate + "|" + feDate;
             java.util.concurrent.CompletableFuture<List<Object[]>> cfFinal = java.util.concurrent.CompletableFuture.supplyAsync(
-                    () -> timedSummaryQuery("final accepted", () -> byPlants
+                    () -> FINAL_SUMMARY_CACHE.get(finalKey, () -> timedSummaryQuery("final accepted", () -> byPlants
                             ? sleeperFinalResultRepository.getSleeperFinalSummaryByPlants(fPlantIds, fz, fsDate, feDate)
-                            : sleeperFinalResultRepository.getSleeperFinalSummaryFiltered(fv, fz, fsDate, feDate)));
+                            : sleeperFinalResultRepository.getSleeperFinalSummaryFiltered(fv, fz, fsDate, feDate))));
             java.util.concurrent.CompletableFuture<Long> cfIc = java.util.concurrent.CompletableFuture.supplyAsync(
                     () -> timedSummaryQuery("ic issued", () -> (fv == null && fz == null)
                             ? sleeperWorkflowRepository.countSleeperIcIssuedByDate(fStart, fEnd)

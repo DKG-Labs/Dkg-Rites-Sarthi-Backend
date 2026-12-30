@@ -994,38 +994,60 @@ public ProductionDeclarationResponseDto update(Long id, ProductionDeclarationReq
     }
 
     private Map<Long, String> loadSleeperTypeMap() {
+        return mergeSleeperTypes(repository.findStressDeclarationSleeperTypes(), repository.findLongLineDeclarationSleeperTypes());
+    }
+
+    private static final int IN_CHUNK = 1000;
+
+    /**
+     * Sleeper type per declaration, only for the declarations being listed (same rules as the full map, so the
+     * listed rows get the same type). Avoids reading every bench group of every declaration for one page.
+     */
+    private Map<Long, String> sleeperTypeMapFor(java.util.Collection<ProductionDeclaration> entities) {
+        List<Long> ids = entities.stream().map(ProductionDeclaration::getId).filter(java.util.Objects::nonNull).distinct().toList();
+        List<Object[]> stress = new java.util.ArrayList<>();
+        List<Object[]> longLine = new java.util.ArrayList<>();
+        for (int i = 0; i < ids.size(); i += IN_CHUNK) {
+            List<Long> chunk = ids.subList(i, Math.min(i + IN_CHUNK, ids.size()));
+            stress.addAll(repository.findStressDeclarationSleeperTypesFor(chunk));
+            longLine.addAll(repository.findLongLineDeclarationSleeperTypesFor(chunk));
+        }
+        return mergeSleeperTypes(stress, longLine);
+    }
+
+    /** Latest production-declaration workflow status (module 11) of the listed declarations only, keyed by id. */
+    private Map<String, String> statusMapFor(java.util.Collection<ProductionDeclaration> entities) {
+        List<String> ids = entities.stream().map(ProductionDeclaration::getId).filter(java.util.Objects::nonNull)
+                .map(String::valueOf).distinct().toList();
+        Map<String, String> statusMap = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += IN_CHUNK) {
+            for (Object[] row : sleeperWorkflowRepository.findLatestStatusesFor(11L, ids.subList(i, Math.min(i + IN_CHUNK, ids.size())))) {
+                statusMap.putIfAbsent(String.valueOf(row[0]), String.valueOf(row[1]));
+            }
+        }
+        return statusMap;
+    }
+
+    // Bench-group (stress) types first, then long-line; a non-grade type (not "M-55…") replaces a grade-only one
+    private static Map<Long, String> mergeSleeperTypes(List<Object[]> stressTypes, List<Object[]> longLineTypes) {
         Map<Long, String> sleeperTypeMap = new HashMap<>();
-        List<Object[]> stressTypes = repository.findStressDeclarationSleeperTypes();
-        if (stressTypes != null) {
-            for (Object[] row : stressTypes) {
-                if (row != null && row.length >= 2 && row[0] != null && row[1] != null) {
-                    Long id = ((Number) row[0]).longValue();
-                    String type = row[1].toString().trim();
-                    if (!type.isEmpty()) {
-                        boolean isGrade = type.matches("^(?i)M\\s*-?\\s*\\d+.*");
-                        if (!sleeperTypeMap.containsKey(id) || (!isGrade && sleeperTypeMap.get(id).matches("^(?i)M\\s*-?\\s*\\d+.*"))) {
-                            sleeperTypeMap.put(id, type);
-                        }
-                    }
-                }
-            }
-        }
-        List<Object[]> longLineTypes = repository.findLongLineDeclarationSleeperTypes();
-        if (longLineTypes != null) {
-            for (Object[] row : longLineTypes) {
-                if (row != null && row.length >= 2 && row[0] != null && row[1] != null) {
-                    Long id = ((Number) row[0]).longValue();
-                    String type = row[1].toString().trim();
-                    if (!type.isEmpty()) {
-                        boolean isGrade = type.matches("^(?i)M\\s*-?\\s*\\d+.*");
-                        if (!sleeperTypeMap.containsKey(id) || (!isGrade && sleeperTypeMap.get(id).matches("^(?i)M\\s*-?\\s*\\d+.*"))) {
-                            sleeperTypeMap.put(id, type);
-                        }
-                    }
-                }
-            }
-        }
+        addSleeperTypes(sleeperTypeMap, stressTypes);
+        addSleeperTypes(sleeperTypeMap, longLineTypes);
         return sleeperTypeMap;
+    }
+
+    private static void addSleeperTypes(Map<Long, String> sleeperTypeMap, List<Object[]> rows) {
+        if (rows == null) return;
+        for (Object[] row : rows) {
+            if (row == null || row.length < 2 || row[0] == null || row[1] == null) continue;
+            Long id = ((Number) row[0]).longValue();
+            String type = row[1].toString().trim();
+            if (type.isEmpty()) continue;
+            boolean isGrade = type.matches("^(?i)M\\s*-?\\s*\\d+.*");
+            if (!sleeperTypeMap.containsKey(id) || (!isGrade && sleeperTypeMap.get(id).matches("^(?i)M\\s*-?\\s*\\d+.*"))) {
+                sleeperTypeMap.put(id, type);
+            }
+        }
     }
 
     @Override
@@ -1074,16 +1096,9 @@ public ProductionDeclarationResponseDto update(Long id, ProductionDeclarationReq
             return Collections.emptyList();
         }
 
-        Map<String, String> statusMap = sleeperWorkflowRepository
-                .findAllLatestStatuses(11L)
-                .stream()
-                .collect(Collectors.toMap(
-                        obj -> String.valueOf(obj[0]),
-                        obj -> String.valueOf(obj[1]),
-                        (a, b) -> a
-                ));
-
-        Map<Long, String> sleeperTypeMap = buildSleeperTypeMap();
+        // Statuses and sleeper types of the listed declarations only (not of every declaration)
+        Map<String, String> statusMap = statusMapFor(entities);
+        Map<Long, String> sleeperTypeMap = sleeperTypeMapFor(entities);
 
         return entities.stream()
                 .map(entity -> mapToResponse(entity, statusMap, sleeperTypeMap))
@@ -1110,15 +1125,9 @@ public ProductionDeclarationResponseDto update(Long id, ProductionDeclarationReq
                     Collections.emptyList(), p, sz, result.getTotalElements());
         }
 
-        Map<String, String> statusMap = sleeperWorkflowRepository
-                .findAllLatestStatuses(11L)
-                .stream()
-                .collect(Collectors.toMap(
-                        obj -> String.valueOf(obj[0]),
-                        obj -> String.valueOf(obj[1]),
-                        (a, b) -> a
-                ));
-        Map<Long, String> sleeperTypeMap = buildSleeperTypeMap();
+        // Statuses and sleeper types of this page only
+        Map<String, String> statusMap = statusMapFor(result.getContent());
+        Map<Long, String> sleeperTypeMap = sleeperTypeMapFor(result.getContent());
 
         List<ProductionDeclarationResponseDto> content = result.getContent().stream()
                 .map(entity -> mapToResponse(entity, statusMap, sleeperTypeMap))
@@ -1231,14 +1240,8 @@ public ProductionDeclarationResponseDto update(Long id, ProductionDeclarationReq
             return Collections.emptyList();
         }
 
-        Map<String, String> statusMap = sleeperWorkflowRepository
-                .findAllLatestStatuses(11L)
-                .stream()
-                .collect(Collectors.toMap(
-                        obj -> String.valueOf(obj[0]),
-                        obj -> String.valueOf(obj[1]),
-                        (a, b) -> a
-                ));
+        // Statuses of the listed declarations only
+        Map<String, String> statusMap = statusMapFor(entities);
 
         // productionDeclarationId -> its water cube conditions (a later test overrides an earlier one)
         Map<Long, WaterCubeStrengthTestRepository.WaterCubeConditionView> conditionByProdId = new java.util.HashMap<>();
@@ -1246,7 +1249,7 @@ public ProductionDeclarationResponseDto update(Long id, ProductionDeclarationReq
             conditionByProdId.put(v.getProductionDeclarationId(), v);
         }
 
-        Map<Long, String> sleeperTypeMap = buildSleeperTypeMap();
+        Map<Long, String> sleeperTypeMap = sleeperTypeMapFor(entities);
 
         return entities.stream()
                 .map(entity -> {
@@ -1436,14 +1439,8 @@ public ProductionDeclarationResponseDto update(Long id, ProductionDeclarationReq
 
         List<ProductionDeclaration> entities = entityPage.getContent();
 
-        // Fetch all statuses in one query
-        Map<String, String> statusMap = sleeperWorkflowRepository
-                .findAllStatusesByModuleId(11L)
-                .stream()
-                .collect(Collectors.toMap(
-                        obj -> String.valueOf(obj[0]),
-                        obj -> String.valueOf(obj[1])
-                ));
+        // Statuses of this page only, in one query per 1000 ids
+        Map<String, String> statusMap = statusMapFor(entities);
 
         //  Map to DTO
         List<ProductionDeclarationResponseDto> responseList = entities.stream()
@@ -1595,16 +1592,9 @@ public ProductionDeclarationResponseDto update(Long id, ProductionDeclarationReq
             return Collections.emptyList();
         }
 
-        Map<String, String> statusMap = sleeperWorkflowRepository
-                .findAllLatestStatuses(11L)
-                .stream()
-                .collect(Collectors.toMap(
-                        obj -> String.valueOf(obj[0]),
-                        obj -> String.valueOf(obj[1]),
-                        (a, b) -> a
-                ));
-
-        Map<Long, String> sleeperTypeMap = buildSleeperTypeMap();
+        // Statuses and sleeper types of this user's declarations only
+        Map<String, String> statusMap = statusMapFor(entities);
+        Map<Long, String> sleeperTypeMap = sleeperTypeMapFor(entities);
 
         return entities.stream()
                 .map(entity -> mapToResponse(entity, statusMap, sleeperTypeMap))
