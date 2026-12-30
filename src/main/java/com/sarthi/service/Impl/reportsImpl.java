@@ -4432,6 +4432,17 @@ public class reportsImpl implements reports {
                                         rly, poNo, poDate, vendorDetails, poQty, uom, acceptedQty, balanceQty, pdfPath,
                                         icIssuedCount);
                         if (isRailpad) dto.setProcessIcIssuedCount(processIcByPo.getOrDefault(poNo.trim(), 0L));
+                        // ERC PO in MT: accepted qty is counted in clips (Nos), so convert to MT as on the IC (1.088 kg per clip)
+                        if (isErc && (rawUom.equals("mt") || rawUom.equals("mts") || rawUom.equals("mts.") || rawUom.equals("metric ton"))) {
+                                java.math.BigDecimal poMt = row[4] != null ? new java.math.BigDecimal(row[4].toString().trim()) : java.math.BigDecimal.ZERO;
+                                java.math.BigDecimal accMt = java.math.BigDecimal.valueOf(acceptedQty)
+                                                .multiply(new java.math.BigDecimal("1.088"))
+                                                .divide(new java.math.BigDecimal("1000"), 3, java.math.RoundingMode.HALF_UP);
+                                java.math.BigDecimal balMt = poMt.subtract(accMt).max(java.math.BigDecimal.ZERO).setScale(3, java.math.RoundingMode.HALF_UP);
+                                dto.setPoQuantityMt(poMt.setScale(3, java.math.RoundingMode.HALF_UP).doubleValue());
+                                dto.setAcceptedQtyMt(accMt.doubleValue());
+                                dto.setBalanceQuantityMt(balMt.doubleValue());
+                        }
                         list.add(dto);
                 }
                 return list;

@@ -22,11 +22,15 @@ public class PoIssuedDetailDto {
     private Long icIssuedCount;
     // Rail Pad only: number of Process ICs issued against this PO (set after construction)
     private Long processIcIssuedCount;
+    // ERC POs ordered in MT only: quantities in MT (accepted clips converted at 1.088 kg each); null otherwise
+    private Double poQuantityMt;
+    private Double acceptedQtyMt;
+    private Double balanceQuantityMt;
 
     public PoIssuedDetailDto(String railwayZone, String poNumber, LocalDateTime poDate, String vendor,
                              Long poQuantity, String uom, Long acceptedQtyAfterFinalInspection,
                              Long balanceQuantity, String pdfPath, Long icIssuedCount) {
         this(railwayZone, poNumber, poDate, vendor, poQuantity, uom, acceptedQtyAfterFinalInspection,
-                balanceQuantity, pdfPath, icIssuedCount, null);
+                balanceQuantity, pdfPath, icIssuedCount, null, null, null, null);
     }
 }
