@@ -60,5 +60,8 @@ public class DemouldingInspection {
             cascade = CascadeType.ALL,
             orphanRemoval = true
     )
+    // Lists that map many inspections (e.g. getAll) load the defective sleepers of up to 100 inspections per query
+    // instead of one query per inspection (1,225 queries in 5 min on prod). Same rows, fewer round trips.
+    @org.hibernate.annotations.BatchSize(size = 100)
     private List<DemouldingDefectiveSleeper> defectiveSleepers = new ArrayList<>();
 }

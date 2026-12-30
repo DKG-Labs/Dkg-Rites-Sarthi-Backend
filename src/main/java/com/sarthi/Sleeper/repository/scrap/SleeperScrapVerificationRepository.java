@@ -50,13 +50,15 @@ public interface SleeperScrapVerificationRepository extends JpaRepository<Sleepe
             SELECT d.id, d.bench_gang_no, d.sequence_no, d.sleeper_no, d.visual_reason, d.dim_reason, d.created_date,
                    i.id, i.plant_id, i.vendor_code, i.batch_no, i.bench_no, i.casting_date, i.inspection_date,
                    i.sleeper_type, i.shift, i.line_shed_no, i.created_by, um.full_name, i.created_date
-            FROM demoulding_defective_sleepers d
-            JOIN demoulding_inspection i ON i.id = d.inspection_id
+            FROM demoulding_inspection i
+            STRAIGHT_JOIN demoulding_defective_sleepers d ON d.inspection_id = i.id
             LEFT JOIN user_master um ON um.userid = i.created_by
             WHERE (TRIM(COALESCE(d.visual_reason, '')) <> '' OR TRIM(COALESCE(d.dim_reason, '')) <> '')
               AND i.plant_id IS NOT NULL
               AND (:plantId = '' OR REPLACE(i.plant_id, ':', '') = :plantId)
             """, nativeQuery = true)
+    // Same inner join, same rows and columns: STRAIGHT_JOIN only makes MySQL start from the plant's inspections and
+    // reach their defects through the inspection_id index, instead of reading all ~383,000 defective sleepers first.
     List<Object[]> findDemouldingRejections(@Param("plantId") String plantId);
 
     // ---------- Final inspection rejections (Main IE): one row per rejected sleeper ----------
