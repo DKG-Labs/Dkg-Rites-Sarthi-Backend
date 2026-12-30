@@ -160,6 +160,64 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 .collect(Collectors.toList()));
     }
 
+    /**
+     * Leaves out sleepers already rejected in Demoulding or in another Final Inspection module.
+     * Prevents cross-section re-checking, overwriting, duplicate rejection rows, or accidental reset to PENDING.
+     */
+    private void dropRejectedElsewhereSleepers(InspectionSaveRequestDto dto) {
+        if (dto.getSleepers() == null || dto.getSleepers().isEmpty()) return;
+        if (dto.getBatchId() == null || dto.getModuleId() == null) return;
+
+        ProductionDeclaration decl = productionDeclarationRepository.findBatchById(dto.getBatchId());
+        Set<String> demouldRejectedNorm = new HashSet<>();
+        if (decl != null && decl.getBatchNumber() != null && !decl.getBatchNumber().isBlank()) {
+            Set<String> rawDemould = demouldingDefectiveSleeperRepository
+                    .findRejectedSleeperNos(decl.getBatchNumber(), decl.getPlantId());
+            if (rawDemould != null) {
+                for (String sNo : rawDemould) {
+                    if (sNo != null && !sNo.isBlank()) {
+                        demouldRejectedNorm.add(sNo.trim().toUpperCase());
+                    }
+                }
+            }
+        }
+
+        List<InspectionTestResult> allActive = resultRepository
+                .findByTestHeader_BatchIdAndActiveTrue(dto.getBatchId());
+        Set<Long> otherModuleRejectedIds = new HashSet<>();
+        Set<String> otherModuleRejectedNos = new HashSet<>();
+        for (InspectionTestResult r : allActive) {
+            if (!"REJECTED".equalsIgnoreCase(r.getResult())) continue;
+            if (r.getModuleId() == null || r.getModuleId().equals(dto.getModuleId())) continue;
+            if (r.getSleeperId() != null) {
+                otherModuleRejectedIds.add(r.getSleeperId());
+            }
+            if (r.getSleeperNo() != null && !r.getSleeperNo().isBlank()) {
+                otherModuleRejectedNos.add(r.getSleeperNo().trim().toUpperCase());
+            }
+        }
+
+        if (demouldRejectedNorm.isEmpty() && otherModuleRejectedIds.isEmpty() && otherModuleRejectedNos.isEmpty()) {
+            return;
+        }
+
+        dto.setSleepers(dto.getSleepers().stream()
+                .filter(sl -> {
+                    String sNoNorm = sl.getSleeperNo() != null ? sl.getSleeperNo().trim().toUpperCase() : "";
+                    if (!sNoNorm.isEmpty() && demouldRejectedNorm.contains(sNoNorm)) {
+                        return false;
+                    }
+                    if (sl.getSleeperId() != null && otherModuleRejectedIds.contains(sl.getSleeperId())) {
+                        return false;
+                    }
+                    if (!sNoNorm.isEmpty() && otherModuleRejectedNos.contains(sNoNorm)) {
+                        return false;
+                    }
+                    return true;
+                })
+                .collect(Collectors.toList()));
+    }
+
     @Transactional
     @Override
     public void saveInspection(InspectionSaveRequestDto dto) {
@@ -171,6 +229,10 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                         .map(sl -> new Object[]{sl.getSleeperId(), sl.getSleeperNo()})
                         .toList());
         dropFrozenSleepers(dto);
+        dropRejectedElsewhereSleepers(dto);
+        if (dto.getSleepers() == null || dto.getSleepers().isEmpty()) {
+            return;
+        }
         try {
             InspectionModule module = moduleRepository
                     .findById(dto.getModuleId())
@@ -365,12 +427,31 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
         String batchNo = decl != null ? decl.getBatchNumber() : productionDeclarationRepository.getBatchNoById(batchId);
         String plantId = decl != null ? decl.getPlantId() : null;
 
-        Long demouldRejected =
-                demouldingInspectionRepository.countDemouldingRejected(batchNo, plantId);
-        if (demouldRejected == null) demouldRejected = 0L;
+        Set<String> rejectedElsewhereSet = new HashSet<>();
+        Set<String> demouldNos = demouldingDefectiveSleeperRepository
+                .findRejectedSleeperNos(batchNo, plantId);
+        if (demouldNos != null) {
+            for (String sNo : demouldNos) {
+                if (sNo != null && !sNo.isBlank()) {
+                    rejectedElsewhereSet.add("NO:" + sNo.trim().toUpperCase());
+                }
+            }
+        }
+        List<InspectionTestResult> allActiveResults = resultRepository
+                .findByTestHeader_BatchIdAndActiveTrue(batchId);
+        for (InspectionTestResult r : allActiveResults) {
+            if (!"REJECTED".equalsIgnoreCase(r.getResult())) continue;
+            if (r.getModuleId() == null || r.getModuleId().equals(moduleId)) continue;
+            if (r.getSleeperNo() != null && !r.getSleeperNo().isBlank()) {
+                rejectedElsewhereSet.add("NO:" + r.getSleeperNo().trim().toUpperCase());
+            } else if (r.getSleeperId() != null) {
+                rejectedElsewhereSet.add("ID:" + r.getSleeperId());
+            }
+        }
+        long unavailableSleepers = rejectedElsewhereSet.size();
 
         double total = (totalSleepers != null ? totalSleepers : 0L);
-        double validSleepers = total - demouldRejected;
+        double validSleepers = total - unavailableSleepers;
         if (validSleepers <= 0) {
             validSleepers = total;
         }
@@ -378,7 +459,7 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
         double testedPercentage = 0;
 
         if (validSleepers > 0 && testedSleepers > 0) {
-            if (testedSleepers >= validSleepers || (testedSleepers + demouldRejected) >= total) {
+            if (testedSleepers >= validSleepers || (testedSleepers + unavailableSleepers) >= total) {
                 testedPercentage = 100.0;
             } else {
                 testedPercentage = (testedSleepers * 100.0) / validSleepers;
@@ -469,6 +550,10 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                         .map(sl -> new Object[]{sl.getSleeperId(), sl.getSleeperNo()})
                         .toList());
         dropFrozenSleepers(dto);
+        dropRejectedElsewhereSleepers(dto);
+        if (dto.getSleepers() == null || dto.getSleepers().isEmpty()) {
+            return;
+        }
 
         InspectionModule module = moduleRepository
                 .findById(dto.getModuleId())
@@ -1175,14 +1260,21 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 .filter(r -> "REJECTED".equalsIgnoreCase(r.getResult()))
                 .filter(r -> r.getSleeperNo() != null && !r.getSleeperNo().isBlank() && r.getModuleId() != null)
                 .collect(Collectors.toMap(
-                        r -> r.getSleeperNo().trim(),
+                        r -> r.getSleeperNo().trim().toUpperCase(),
                         InspectionTestResult::getModuleId,
                         (a, b) -> b
                 ));
 
         // Reason of the first rejection, so a form that re-saves a sleeper rejected in another module sends it back
         Map<Long, String> rejectedReasonMap = firstRejectionReasonBySleeperId(results);
-        Map<String, String> rejectedReasonMapByNo = firstRejectionReasonBySleeperNo(results);
+        Map<String, String> rejectedReasonMapByNo = firstRejectionReasonBySleeperNo(results)
+                .entrySet().stream()
+                .filter(e -> e.getKey() != null && !e.getKey().isBlank())
+                .collect(Collectors.toMap(
+                        e -> e.getKey().trim().toUpperCase(),
+                        Map.Entry::getValue,
+                        (a, b) -> a
+                ));
 
         // ONLY ACTIVE RECORDS FOR MODULE
         List<InspectionTestResult> moduleResults =
@@ -1204,10 +1296,14 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                         (a, b) -> b
                 ));
 
-        // Demoulding rejected
-        Set<String> rejectedSet =
+        // Demoulding rejected (normalized trim + uppercase so whitespace/casing never hides a rejection)
+        Set<String> rawRejectedSet =
                 demouldingDefectiveSleeperRepository
                         .findRejectedSleeperNos(declaration.getBatchNumber(), declaration.getPlantId());
+        Set<String> rejectedSet = rawRejectedSet == null ? Set.of() : rawRejectedSet.stream()
+                .filter(no -> no != null && !no.isBlank())
+                .map(no -> no.trim().toUpperCase())
+                .collect(Collectors.toSet());
 
         BatchInspectionDetailDto dto = new BatchInspectionDetailDto();
 
@@ -1244,6 +1340,7 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                     sd.setSleeperNo(s.getSleeperNo());
 
                     String sNo = s.getSleeperNo() != null ? s.getSleeperNo().trim() : "";
+                    String sNoNorm = sNo.toUpperCase();
 
                     // LOT rejection (water cube test failed): every sleeper of the batch is rejected
                     if (waterCubeLotService.isRejected(declaration)) {
@@ -1254,13 +1351,14 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
 
                     }
                     // DEMOULDING rejection
-                    else if (rejectedSet.contains(s.getSleeperNo()) || (!sNo.isEmpty() && rejectedSet.contains(sNo))) {
+                    else if (!sNoNorm.isEmpty() && rejectedSet.contains(sNoNorm)) {
 
                         sd.setStatus("REJECTED");
                         sd.setModuleId(4L);
+                        sd.setRejectionReason("Rejected in Demoulding");
 
                     }
-                    // REJECTED in ANY inspection module
+                    // REJECTED in ANY inspection module (by sleeperId when present; by normalized sleeperNo only when sleeperId is null)
                     else if (s.getId() != null && rejectedMap.containsKey(s.getId())) {
 
                         sd.setStatus("REJECTED");
@@ -1268,11 +1366,11 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                         sd.setRejectionReason(rejectedReasonMap.get(s.getId()));
 
                     }
-                    else if (s.getId() == null && !sNo.isEmpty() && rejectedMapByNo.containsKey(sNo)) {
+                    else if (s.getId() == null && !sNoNorm.isEmpty() && rejectedMapByNo.containsKey(sNoNorm)) {
 
                         sd.setStatus("REJECTED");
-                        sd.setModuleId(rejectedMapByNo.get(sNo));
-                        sd.setRejectionReason(rejectedReasonMapByNo.get(sNo));
+                        sd.setModuleId(rejectedMapByNo.get(sNoNorm));
+                        sd.setRejectionReason(rejectedReasonMapByNo.get(sNoNorm));
 
                     }
                     // Selected module result
@@ -2392,10 +2490,14 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 moduleResults.stream()
                         .collect(Collectors.groupingBy(InspectionTestResult::getSleeperId));
 
-        // Demoulding rejected
-        Set<String> rejectedSet =
+        // Demoulding rejected (normalized trim + uppercase so whitespace/casing never hides a rejection)
+        Set<String> rawRejectedSet =
                 demouldingDefectiveSleeperRepository
                         .findRejectedSleeperNos(declaration.getBatchNumber(), declaration.getPlantId());
+        Set<String> rejectedSet = rawRejectedSet == null ? Set.of() : rawRejectedSet.stream()
+                .filter(no -> no != null && !no.isBlank())
+                .map(no -> no.trim().toUpperCase())
+                .collect(Collectors.toSet());
 
         //  String sleeperType = productionSleeperRepository.getSleeperTypeByBatch(batchId);
         List<String> sleeperTypes;
