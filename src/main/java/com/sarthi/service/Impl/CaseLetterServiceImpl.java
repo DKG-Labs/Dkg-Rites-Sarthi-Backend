@@ -313,8 +313,18 @@ public class CaseLetterServiceImpl implements CaseLetterService {
 
     @Override
     public Map<String, Object> prepareCaseLetterForSign(List<MultipartFile> files) {
-        byte[] compressed = compressForStorage(mergeUploadedFiles(files));
+        // Step timings in the log, to see where a slow e-sign save spends its time (merge vs compression)
+        long t0 = System.currentTimeMillis();
+        long inBytes = files == null ? 0 : files.stream().filter(Objects::nonNull).mapToLong(MultipartFile::getSize).sum();
+        byte[] merged = mergeUploadedFiles(files);
+        long tMerged = System.currentTimeMillis();
+        byte[] compressed = compressForStorage(merged);
+        long tCompressed = System.currentTimeMillis();
         int totalPages = pageCount(compressed);
+        log.info("Case letter prepare-sign: {} files {} MB, merge {} ms -> {} MB, compress {} ms -> {} MB, {} pages",
+                files == null ? 0 : files.size(), String.format("%.1f", inBytes / 1048576.0), tMerged - t0,
+                String.format("%.1f", merged.length / 1048576.0), tCompressed - tMerged,
+                String.format("%.1f", compressed.length / 1048576.0), totalPages);
         // Walk the files in merge order (top-to-bottom or bottom-to-top, as the IE chose): every page except
         // the Inspection Certificate's own pages gets the signature
         List<Integer> signPages = new ArrayList<>();

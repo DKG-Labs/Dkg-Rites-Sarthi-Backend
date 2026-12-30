@@ -113,7 +113,7 @@ public class AnnexureService {
      * @param callNo The inspection call number
      * @return Aggregated report data
      */
-    public ChemicalAnalysisResponseDTO getChemicalAnalysisData(String callNo) {
+    private ChemicalAnalysisResponseDTO buildChemicalAnalysisData(String callNo) {
         log.info("Fetching Chemical Analysis data for call no: {}", callNo);
 
         // 1. Fetch Basic Info / Header Metadata
@@ -277,7 +277,7 @@ public class AnnexureService {
      * @param callNo The inspection call number
      * @return Aggregated dimensional check data
      */
-    public DimensionalCheckResponseDTO getDimensionalCheckData(String callNo) {
+    private DimensionalCheckResponseDTO buildDimensionalCheckData(String callNo) {
         log.info("Fetching Dimensional Check data for call no: {}", callNo);
 
         // 1. Fetch Basic Info / Header Metadata (Manufacturer, Cert No, etc.)
@@ -411,7 +411,7 @@ public class AnnexureService {
      * @param callNo The inspection call number
      * @return Aggregated report data
      */
-    public FinalChemicalAnalysisResponseDTO getFinalChemicalAnalysisData(String callNo) {
+    private FinalChemicalAnalysisResponseDTO buildFinalChemicalAnalysisData(String callNo) {
         log.info("Fetching Final Chemical Analysis data for call no: {}", callNo);
 
         // 1. Fetch Basic Info / Header Metadata
@@ -494,7 +494,7 @@ public class AnnexureService {
      * @param callNo The inspection call number
      * @return Aggregated report data with multi-page support
      */
-    public HardnessAnnexureResponseDTO getFinalHardnessTestData(String callNo) {
+    private HardnessAnnexureResponseDTO buildFinalHardnessTestData(String callNo) {
         log.info("Fetching Final Hardness Test data for call no: {}", callNo);
 
         // 1. Fetch Basic Info / Header Metadata
@@ -618,7 +618,7 @@ public class AnnexureService {
     /**
      * Fetches and aggregates data for the Final Toe Load Test Annexure (Annexure-XI).
      */
-    public ToeLoadAnnexureResponseDTO getFinalToeLoadTestData(String callNo) {
+    private ToeLoadAnnexureResponseDTO buildFinalToeLoadTestData(String callNo) {
         // Fetch metadata
         InspectionCall call = inspectionCallRepository.findByIcNumber(callNo).orElse(null);
         String manufacturer = "RITES LTD (QA DIVISION)"; 
@@ -718,7 +718,7 @@ public class AnnexureService {
     /**
      * Fetches and aggregates data for the Final Weight Test Annexure (Annexure-XV).
      */
-    public WeightAnnexureResponseDTO getFinalWeightTestData(String callNo) {
+    private WeightAnnexureResponseDTO buildFinalWeightTestData(String callNo) {
         log.info("Fetching Final Weight Test data for call no: {}", callNo);
 
         // Fetch metadata
@@ -823,7 +823,7 @@ public class AnnexureService {
      * @param callNo The inspection call number
      * @return Aggregated dimensional inspection report data
      */
-    public FinalDimensionalAnnexureResponseDTO getFinalDimensionalAnnexureData(String callNo) {
+    private FinalDimensionalAnnexureResponseDTO buildFinalDimensionalAnnexureData(String callNo) {
         log.info("Fetching Final Dimensional Inspection data for call no: {}", callNo);
 
         // 1. Fetch Metadata
@@ -991,7 +991,7 @@ public class AnnexureService {
                 .build();
     }
 
-    public FinalInclusionAnnexureResponseDTO getFinalInclusionAnnexureData(String callNo) {
+    private FinalInclusionAnnexureResponseDTO buildFinalInclusionAnnexureData(String callNo) {
         log.info("Fetching Process Inspection Annexure data for call no: {}", callNo);
 
         Optional<InspectionCall> callOpt = inspectionCallRepository.findByIcNumber(callNo);
@@ -1297,7 +1297,7 @@ public class AnnexureService {
     /**
      * Endpoint to fetch data for Application & Deflection Annexure.
      */
-    public FinalApplicationDeflectionResponseDTO getFinalApplicationDeflectionData(String callNo) {
+    private FinalApplicationDeflectionResponseDTO buildFinalApplicationDeflectionData(String callNo) {
         log.info("Fetching Application & Deflection data for call: {}", callNo);
 
         InspectionCall call = inspectionCallRepository.findByIcNumber(callNo)
@@ -1411,5 +1411,69 @@ public class AnnexureService {
         if (value == null) return true;
         double val = value.doubleValue();
         return val < 40.0 || val > 44.0;
+    }
+
+    // ---- ERC type (MK-III / MK-V / ERC-J) on every annexure response, so the header needs no extra API call ----
+
+    private String ercTypeOf(String callNo) {
+        if (callNo == null || callNo.isBlank()) return null;
+        return inspectionCallRepository.findErcTypeByIcNumberIn(List.of(callNo)).stream()
+                .map(r -> r[1] == null ? null : r[1].toString().trim())
+                .filter(t -> t != null && !t.isEmpty())
+                .findFirst().orElse(null);
+    }
+
+    public ChemicalAnalysisResponseDTO getChemicalAnalysisData(String callNo) {
+        ChemicalAnalysisResponseDTO dto = buildChemicalAnalysisData(callNo);
+        if (dto != null) dto.setErcType(ercTypeOf(callNo));
+        return dto;
+    }
+
+    public DimensionalCheckResponseDTO getDimensionalCheckData(String callNo) {
+        DimensionalCheckResponseDTO dto = buildDimensionalCheckData(callNo);
+        if (dto != null) dto.setErcType(ercTypeOf(callNo));
+        return dto;
+    }
+
+    public FinalChemicalAnalysisResponseDTO getFinalChemicalAnalysisData(String callNo) {
+        FinalChemicalAnalysisResponseDTO dto = buildFinalChemicalAnalysisData(callNo);
+        if (dto != null) dto.setErcType(ercTypeOf(callNo));
+        return dto;
+    }
+
+    public HardnessAnnexureResponseDTO getFinalHardnessTestData(String callNo) {
+        HardnessAnnexureResponseDTO dto = buildFinalHardnessTestData(callNo);
+        if (dto != null) dto.setErcType(ercTypeOf(callNo));
+        return dto;
+    }
+
+    public ToeLoadAnnexureResponseDTO getFinalToeLoadTestData(String callNo) {
+        ToeLoadAnnexureResponseDTO dto = buildFinalToeLoadTestData(callNo);
+        if (dto != null) dto.setErcType(ercTypeOf(callNo));
+        return dto;
+    }
+
+    public WeightAnnexureResponseDTO getFinalWeightTestData(String callNo) {
+        WeightAnnexureResponseDTO dto = buildFinalWeightTestData(callNo);
+        if (dto != null) dto.setErcType(ercTypeOf(callNo));
+        return dto;
+    }
+
+    public FinalDimensionalAnnexureResponseDTO getFinalDimensionalAnnexureData(String callNo) {
+        FinalDimensionalAnnexureResponseDTO dto = buildFinalDimensionalAnnexureData(callNo);
+        if (dto != null) dto.setErcType(ercTypeOf(callNo));
+        return dto;
+    }
+
+    public FinalInclusionAnnexureResponseDTO getFinalInclusionAnnexureData(String callNo) {
+        FinalInclusionAnnexureResponseDTO dto = buildFinalInclusionAnnexureData(callNo);
+        if (dto != null) dto.setErcType(ercTypeOf(callNo));
+        return dto;
+    }
+
+    public FinalApplicationDeflectionResponseDTO getFinalApplicationDeflectionData(String callNo) {
+        FinalApplicationDeflectionResponseDTO dto = buildFinalApplicationDeflectionData(callNo);
+        if (dto != null) dto.setErcType(ercTypeOf(callNo));
+        return dto;
     }
 }
