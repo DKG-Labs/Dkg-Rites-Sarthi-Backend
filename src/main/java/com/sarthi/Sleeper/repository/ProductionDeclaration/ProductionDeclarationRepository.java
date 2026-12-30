@@ -88,6 +88,23 @@ WHERE g.sleeperType IS NOT NULL AND g.sleeperType <> ''
 """)
     List<Object[]> findLongLineDeclarationSleeperTypes();
 
+    /** Same as findStressDeclarationSleeperTypes, only for the given declarations (indexed declaration_id). */
+    @Query("""
+SELECT c.declaration.id, b.sleeperType
+FROM ProductionBenchGroup b
+JOIN b.chamber c
+WHERE c.declaration.id IN :ids AND b.sleeperType IS NOT NULL AND b.sleeperType <> ''
+""")
+    List<Object[]> findStressDeclarationSleeperTypesFor(@Param("ids") java.util.Collection<Long> ids);
+
+    /** Same as findLongLineDeclarationSleeperTypes, only for the given declarations (indexed declaration_id). */
+    @Query("""
+SELECT g.declaration.id, g.sleeperType
+FROM ProductionLongLineGang g
+WHERE g.declaration.id IN :ids AND g.sleeperType IS NOT NULL AND g.sleeperType <> ''
+""")
+    List<Object[]> findLongLineDeclarationSleeperTypesFor(@Param("ids") java.util.Collection<Long> ids);
+
     ProductionDeclaration findFirstByBatchNumberOrderByIdDesc(String batchNumber);
 
     @Query(value = "SELECT * FROM production_declaration WHERE TRIM(batch_number) = :batchNo OR batch_number = :batchNo OR batch_number LIKE CONCAT('%', :batchNo, '%') ORDER BY id DESC LIMIT 1", nativeQuery = true)
@@ -2140,11 +2157,13 @@ ORDER BY
     ) t
     JOIN sleeper_inspection_call_batch cb ON cb.id = t.batch_id
     JOIN sleeper_inspection_call sic ON sic.id = cb.inspection_call_id
-    WHERE EXISTS (
-        SELECT 1 FROM sleeper_workflow_transaction w
-        WHERE w.request_id = (sic.call_no COLLATE utf8mb4_0900_ai_ci)
-          AND UPPER(w.action) IN (:actions)
-    )
+    -- Issued calls are read once (derived table) and joined; a per-row EXISTS with COLLATE could not use the
+    -- request_id index and scanned sleeper_workflow_transaction for every sleeper row (prod DB overload)
+    JOIN (
+        SELECT DISTINCT w.request_id
+        FROM sleeper_workflow_transaction w
+        WHERE UPPER(w.action) IN (:actions)
+    ) issued ON issued.request_id = (sic.call_no COLLATE utf8mb4_0900_ai_ci)
     """, nativeQuery = true)
     List<Object[]> findIssuedIcSleepersByDeclarationIds(@Param("pdIds") java.util.Collection<Long> pdIds,
                                                         @Param("actions") java.util.Collection<String> actions);

@@ -506,6 +506,23 @@ AND s.workflowTransitionId IN (
 """)
     List<Object[]> findAllLatestStatuses(@Param("moduleId") Long moduleId);
 
+    /** Same as findAllLatestStatuses, only for the given request ids (index module_id, request_id, transition id). */
+    @Query("""
+SELECT s.requestId, s.status
+FROM SleeperWorkflowTransaction s
+WHERE s.moduleId = :moduleId
+AND s.requestId IN :requestIds
+AND s.workflowTransitionId IN (
+    SELECT MAX(s2.workflowTransitionId)
+    FROM SleeperWorkflowTransaction s2
+    WHERE s2.moduleId = :moduleId
+    AND s2.requestId IN :requestIds
+    GROUP BY s2.requestId
+)
+""")
+    List<Object[]> findLatestStatusesFor(@Param("moduleId") Long moduleId,
+                                         @Param("requestIds") java.util.Collection<String> requestIds);
+
     @Query("""
 SELECT t FROM SleeperWorkflowTransaction t
 WHERE t.requestId = :plantId
