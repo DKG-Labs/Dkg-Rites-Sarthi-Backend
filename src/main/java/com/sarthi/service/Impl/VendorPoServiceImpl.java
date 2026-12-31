@@ -119,6 +119,20 @@ public class VendorPoServiceImpl implements VendorPoService {
                     String altCode = vendorCode.startsWith(":") ? vendorCode.substring(1) : ":" + vendorCode;
                     poHeaders = poHeaderRepository.findAllByVendorCodeAndItemCatDescrWithItems(altCode, type);
                 }
+                // Sleeper vendors also hold PSC Special Sleepers POs (saved via PO sync), list them with Mainline POs
+                if (isSleeper) {
+                    List<PoHeader> special = poHeaderRepository.findAllByVendorCodeAndItemCatDescrWithItems(vendorCode, "PSC Special Sleepers");
+                    if (special.isEmpty()) {
+                        String altCode = vendorCode.startsWith(":") ? vendorCode.substring(1) : ":" + vendorCode;
+                        special = poHeaderRepository.findAllByVendorCodeAndItemCatDescrWithItems(altCode, "PSC Special Sleepers");
+                    }
+                    if (!special.isEmpty()) {
+                        java.util.Map<Object, PoHeader> merged = new java.util.LinkedHashMap<>();
+                        for (PoHeader p : poHeaders) merged.putIfAbsent(p.getId() != null ? p.getId() : p, p);
+                        for (PoHeader p : special) merged.putIfAbsent(p.getId() != null ? p.getId() : p, p);
+                        poHeaders = new java.util.ArrayList<>(merged.values());
+                    }
+                }
             } else {
                 poHeaders = poHeaderRepository.findAllByVendorCodeWithItems(vendorCode);
                 if (poHeaders.isEmpty()) {
