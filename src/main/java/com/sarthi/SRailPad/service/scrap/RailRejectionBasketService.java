@@ -150,6 +150,20 @@ public class RailRejectionBasketService {
      * With a date range, Total Rejected and Total Scrapped count only that period; Pending stays the plant's
      * current balance. Only the unfiltered, all-time summary is cached.
      */
+    /**
+     * Board summary for the signed-in user: read-all roles (Railway Board, CM, Admin...) and other non-IE users
+     * keep the all-plant summary; an IE sees only their mapped plants and a vendor only their own plants.
+     */
+    public List<Map<String, Object>> getBoardSummary(Object principal, String vendorCode, String plantId, String productType,
+                                                     LocalDate fromDate, LocalDate toDate) {
+        Scope scope = resolveScope(principal);
+        if (scope.allPlants) {
+            return getBoardSummary(vendorCode, plantId, productType, fromDate, toDate);
+        }
+        boolean ranged = fromDate != null && toDate != null;
+        return basketFor(scope, vendorCode, plantId, productType, ranged ? fromDate : null, ranged ? toDate : null);
+    }
+
     public List<Map<String, Object>> getBoardSummary(String vendorCode, String plantId, String productType,
                                                      LocalDate fromDate, LocalDate toDate) {
         Scope scope = new Scope();
