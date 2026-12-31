@@ -270,7 +270,17 @@ public class MainIeInspectionServiceImpl implements MainIeInspectionService {
             // Find best matching declaration by offered sleepers or casting date or max sleepers
             ProductionDeclaration declaration = null;
             if (!candidates.isEmpty()) {
-                if (!batchGoodSleeperNos.isEmpty()) {
+                // The same batch no. can be cast on consecutive days (e.g. 44 + 52 turnout lots) with the same sleeper
+                // numbering, so the call batch's own cast date decides first; the sleeper-number match comes after.
+                if (batch.getCastDate() != null) {
+                    for (ProductionDeclaration cand : candidates) {
+                        if (cand.getCastingDate() != null && cand.getCastingDate().toString().equals(batch.getCastDate().trim())) {
+                            declaration = cand;
+                            break;
+                        }
+                    }
+                }
+                if (declaration == null && !batchGoodSleeperNos.isEmpty()) {
                     for (ProductionDeclaration cand : candidates) {
                         if (cand.getChambers() != null) {
                             boolean hasMatch = cand.getChambers().stream()
