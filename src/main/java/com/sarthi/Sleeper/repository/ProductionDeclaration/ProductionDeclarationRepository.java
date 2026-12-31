@@ -2124,8 +2124,8 @@ ORDER BY
      * chamber declaration (same rows as the former COALESCE(chamber, longline) filter).
      */
     @Query(value = """
-    SELECT t.pd_id, t.id, t.sleeper_no
-    FROM (
+    -- 1) every IC sleeper row of the declarations (good + bad, bench and longline paths); built once
+    WITH t AS (
         SELECT ch.declaration_id AS pd_id, ps.id, ps.sleeper_no, g.batch_id
         FROM production_stress_chamber ch
         JOIN production_bench_group bg ON bg.chamber_id = ch.id
@@ -2154,18 +2154,26 @@ ORDER BY
         LEFT JOIN production_stress_chamber ch ON ch.id = bg.chamber_id
         WHERE lg.declaration_id IN (:pdIds)
           AND ch.declaration_id IS NULL
-    ) t
-    JOIN sleeper_inspection_call_batch cb ON cb.id = t.batch_id
-    JOIN sleeper_inspection_call sic ON sic.id = cb.inspection_call_id
-    -- "Is this call issued?" per found row, through the request_id index (idx_swt_req). request_id is
-    -- utf8mb4_0900_ai_ci and call_no utf8mb4_unicode_ci, so call_no is converted, which keeps the index usable.
-    -- NO_SEMIJOIN stops MySQL from building the full issued-call list (a whole-table read) on every call.
-    WHERE EXISTS (
-        SELECT /*+ NO_SEMIJOIN() */ 1
-        FROM sleeper_workflow_transaction w
-        WHERE w.request_id = (sic.call_no COLLATE utf8mb4_0900_ai_ci)
-          AND UPPER(w.action) IN (:actions)
+    ),
+    -- 2) "is this call issued?" once per call batch (a few hundred), not once per sleeper row (~260k):
+    --    through the request_id index (idx_swt_req); request_id is utf8mb4_0900_ai_ci and call_no
+    --    utf8mb4_unicode_ci, so call_no is converted, which keeps the index usable
+    issued AS (
+        SELECT cb.id AS batch_id
+        FROM (SELECT DISTINCT batch_id FROM t) tb
+        JOIN sleeper_inspection_call_batch cb ON cb.id = tb.batch_id
+        JOIN sleeper_inspection_call sic ON sic.id = cb.inspection_call_id
+        WHERE EXISTS (
+            SELECT /*+ NO_SEMIJOIN() */ 1
+            FROM sleeper_workflow_transaction w
+            WHERE w.request_id = (sic.call_no COLLATE utf8mb4_0900_ai_ci)
+              AND UPPER(w.action) IN (:actions)
+        )
     )
+    -- 3) the sleeper rows of issued batches (same rows as before)
+    SELECT t.pd_id, t.id, t.sleeper_no
+    FROM t
+    JOIN issued i ON i.batch_id = t.batch_id
     """, nativeQuery = true)
     List<Object[]> findIssuedIcSleepersByDeclarationIds(@Param("pdIds") java.util.Collection<Long> pdIds,
                                                         @Param("actions") java.util.Collection<String> actions);
