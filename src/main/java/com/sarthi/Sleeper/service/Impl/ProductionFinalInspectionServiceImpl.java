@@ -859,11 +859,6 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                     testedSleepersByBatch.computeIfAbsent(bId, k -> new java.util.HashSet<>()).add(key);
                 }
             }
-            // Visual check: sleepers already offered in an issued Final IC count as checked
-            if (Long.valueOf(1L).equals(moduleId)) {
-                productionBatchIcLockService.findIssuedIcSleeperNos(chunk).forEach((pdId, nos) ->
-                        testedSleepersByBatch.computeIfAbsent(pdId, k -> new java.util.HashSet<>()).addAll(nos));
-            }
         }
 
         Map<Long, LocalDate> latestTestingDates = new java.util.HashMap<>();
@@ -901,6 +896,28 @@ public class ProductionFinalInspectionServiceImpl implements ProductionFinalInsp
                 if (row[0] != null) {
                     demouldRejectedCounts.put(((String) row[0]).trim(), ((Number) row[1]).longValue());
                 }
+            }
+        }
+
+        // Visual check: sleepers already offered in an issued Final IC count as checked. Only looked up for
+        // batches still under 100% by their own tests: issued sleepers only add to "tested", and the % is capped
+        // at 100, so a batch already at 100% gives the same status and % with or without them (most of a
+        // plant's history), and the heavy issued-IC query no longer runs for the whole history on every load.
+        if (Long.valueOf(1L).equals(moduleId)) {
+            List<Long> underHundred = new ArrayList<>();
+            for (BatchTestingListResponseDto dto : workflowsCompletedList) {
+                long tested = testedSleepersByBatch.getOrDefault(dto.getBatchId(), java.util.Collections.emptySet()).size();
+                Long dbCount = actualDbSleeperCounts.get(dto.getBatchId());
+                double total = (dbCount != null && dbCount > 0) ? dbCount : (dto.getNoOfSleepers() != null ? dto.getNoOfSleepers() : 0.0);
+                String bNo = dto.getBatchNumber() != null ? dto.getBatchNumber().trim() : "";
+                long demould = demouldRejectedCounts.getOrDefault(bNo, demouldRejectedCounts.getOrDefault(dto.getBatchNumber(), 0L));
+                double denominator = total - demould <= 0 ? total : total - demould;
+                if (!(denominator > 0 && tested >= denominator)) underHundred.add(dto.getBatchId());
+            }
+            List<Long> pending = underHundred.stream().distinct().collect(Collectors.toList());
+            for (int i = 0; i < pending.size(); i += 1000) {
+                productionBatchIcLockService.findIssuedIcSleeperNos(pending.subList(i, Math.min(i + 1000, pending.size())))
+                        .forEach((pdId, nos) -> testedSleepersByBatch.computeIfAbsent(pdId, k -> new java.util.HashSet<>()).addAll(nos));
             }
         }
 
