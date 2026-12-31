@@ -318,7 +318,9 @@ public class CaseLetterServiceImpl implements CaseLetterService {
         long inBytes = files == null ? 0 : files.stream().filter(Objects::nonNull).mapToLong(MultipartFile::getSize).sum();
         byte[] merged = mergeUploadedFiles(files);
         long tMerged = System.currentTimeMillis();
-        byte[] compressed = compressForStorage(merged);
+        // Fields of the merged documents (e.g. the e-signed IC's signature field "BSS-<date><no>") get unique names,
+        // so the signing app's new field for this case letter never clashes with one (PKI error PE-99)
+        byte[] compressed = renameExistingFormFields(compressForStorage(merged));
         long tCompressed = System.currentTimeMillis();
         int totalPages = pageCount(compressed);
         log.info("Case letter prepare-sign: {} files {} MB, merge {} ms -> {} MB, compress {} ms -> {} MB, {} pages",
@@ -413,6 +415,31 @@ public class CaseLetterServiceImpl implements CaseLetterService {
             return new float[]{minW, minH};
         } catch (IOException e) {
             throw new IllegalArgumentException("Could not read PDF page sizes: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Renames every form field of the PDF to "SARTHI-<n>-<old name>" (only the field name; pages, stamps and
+     * appearance stay as they are). Returns the input unchanged when it has no fields or can't be processed.
+     */
+    private static byte[] renameExistingFormFields(byte[] pdf) {
+        try (PDDocument doc = Loader.loadPDF(new RandomAccessReadBuffer(pdf))) {
+            org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm form = doc.getDocumentCatalog().getAcroForm();
+            if (form == null || form.getFields().isEmpty()) {
+                return pdf;
+            }
+            int n = 0;
+            for (org.apache.pdfbox.pdmodel.interactive.form.PDField field : form.getFields()) {
+                String name = field.getPartialName();
+                field.setPartialName("SARTHI-" + (++n) + "-" + (name == null ? "field" : name));
+            }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(pdf.length);
+            doc.save(out);
+            log.info("Case letter prepare-sign: renamed {} existing form field(s) before e-sign", n);
+            return out.toByteArray();
+        } catch (Exception e) {
+            log.warn("Case letter prepare-sign: could not rename form fields ({}), sending as is", e.getMessage());
+            return pdf;
         }
     }
 
