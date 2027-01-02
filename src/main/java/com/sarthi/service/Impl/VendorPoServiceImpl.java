@@ -21,6 +21,7 @@ import org.slf4j.LoggerFactory;
 public class VendorPoServiceImpl implements VendorPoService {
 
     private static final Logger logger = LoggerFactory.getLogger(VendorPoServiceImpl.class);
+    private static final String RAIL_IC_ISSUED_STATUS = "SEND_CALL_TO_IBS";
 
     @Autowired
     private PoHeaderRepository poHeaderRepository;
@@ -500,9 +501,17 @@ public class VendorPoServiceImpl implements VendorPoService {
                 .sum();
 
         // Calculate accepted qty from rail_final_inspection_lot_results for matching calls
+        // Accepted counts only once the IC is issued (SEND_CALL_TO_IBS); open calls hold their full offered qty
         int totalAccepted = 0;
+        int openOffered = 0;
         if (lotResultsByCallNo != null) {
             for (com.sarthi.SRailPad.entity.inspectionCall.RailInspectionCall c : matchingCalls) {
+                if (!"DIVERTED_PASSED".equalsIgnoreCase(c.getCallCategory())
+                        && !RAIL_IC_ISSUED_STATUS.equalsIgnoreCase(c.getStatus())) {
+                    openOffered += (isSetUom && c.getNoOfSets() != null && c.getNoOfSets() > 0)
+                            ? c.getNoOfSets() : (c.getTotalQty() != null ? c.getTotalQty() : 0);
+                    continue;
+                }
                 List<com.sarthi.SRailPad.entity.ieVerification.RailFinalInspectionLotResults> lots =
                         lotResultsByCallNo.getOrDefault(c.getCallNo(), List.of());
                 if (lots == null || lots.isEmpty()) {
@@ -549,7 +558,7 @@ public class VendorPoServiceImpl implements VendorPoService {
 
         dto.setOfferedTillNow(offeredQty);
         dto.setAcceptedTillNow(acceptedQty);
-        BigDecimal dueVal = itemQtyExact.subtract(BigDecimal.valueOf(totalAccepted));
+        BigDecimal dueVal = itemQtyExact.subtract(BigDecimal.valueOf((long) totalAccepted + openOffered));
         dto.setDue(dueVal.signum() < 0 ? BigDecimal.ZERO : dueVal);
 
         LocalDate effectiveOdp = resolveEffectiveOriginalDeliveryDate(item);
